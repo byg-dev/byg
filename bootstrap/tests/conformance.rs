@@ -432,3 +432,45 @@ fn postconditions_cover_normal_and_early_returns() {
     let dir = case("function main() returns Integer\n    ensure result\n    return 0");
     invoke(dir.path(), &["check"], 1);
 }
+
+#[test]
+fn match_covers_each_variant_and_extracts_typed_payloads() {
+    let src = include_str!("../../examples/decision.byg");
+    for (available, expected) in [
+        (0, "Sold out"),
+        (1, "Last ticket reserved"),
+        (2, "Reserved"),
+    ] {
+        let d = case(&src.replace("decide(1, 1)", &format!("decide({available}, 1)")));
+        for args in [&["interpret"][..], &["run"], &["run", "--release"]] {
+            assert_eq!(invoke(d.path(), args, 0)["result"]["value"], expected);
+        }
+    }
+    let dir = case(src);
+    invoke(dir.path(), &["test"], 0);
+    fs::write(
+        dir.path().join("main.byg"),
+        src.replace("variant Decision", "variant Decision\n    Expired"),
+    )
+    .expect("add a case");
+    assert_eq!(
+        invoke(dir.path(), &["test"], 1)["diagnostics"][0]["id"],
+        "BYG2014"
+    );
+    for bad in [
+        src.replace("Reserved(remaining)", "Reserved"),
+        src.replace(
+            "NotAvailable\n            return",
+            "NotAvailable(value)\n            return",
+        ),
+        src.replace("Decision.NotAvailable", "Decision.NotAvailable(4)"),
+        src.replace("available - requested", "false"),
+        src.replace(
+            "NotAvailable\n            return",
+            "Reserved(other)\n            return",
+        ),
+    ] {
+        let d = case(&bad);
+        invoke(d.path(), &["check"], 1);
+    }
+}

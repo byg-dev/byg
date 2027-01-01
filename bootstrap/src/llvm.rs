@@ -121,6 +121,26 @@ impl Builder<'_> {
                     operand: self.emit(format!("call {} @byg_{n}({args})", ty.llvm())),
                 }
             }
+            Kind::Variant(name, case, payload) => {
+                let ty = Type::Record(name.clone());
+                let index = self.program.records[name]
+                    .fields
+                    .iter()
+                    .position(|(n, _)| n == case)
+                    .expect("checked case");
+                let mut operand = self.emit(format!(
+                    "insertvalue {} zeroinitializer, i64 {index}, 0",
+                    ty.llvm()
+                ));
+                if let Some(expr) = payload {
+                    let value = self.expr(expr);
+                    operand = self.emit(format!(
+                        "insertvalue {} {operand}, {value}, {index}",
+                        ty.llvm()
+                    ));
+                }
+                Value { ty, operand }
+            }
             Kind::Construct(n, fields) => {
                 let ty = Type::Record(n.clone());
                 let mut operand = "undef".to_owned();
@@ -297,6 +317,45 @@ impl Builder<'_> {
                         }
                     }
                     writeln!(self.text, "  ret {v}").expect("write string");
+                    terminated = true;
+                    break;
+                }
+                Action::Match(arms) => {
+                    let Type::Record(name) = &v.ty else {
+                        unreachable!("checked variant")
+                    };
+                    let record = &self.program.records[name];
+                    let tag = self.emit(format!("extractvalue {v}, 0"));
+                    let invalid = self.fresh();
+                    let mut destinations = Vec::new();
+                    writeln!(self.text, "  switch i64 {tag}, label %{invalid} [")
+                        .expect("write string");
+                    for arm in arms {
+                        let index = record
+                            .fields
+                            .iter()
+                            .position(|(n, _)| n == &arm.case)
+                            .expect("checked case");
+                        let label = self.fresh();
+                        writeln!(self.text, "    i64 {index}, label %{label}")
+                            .expect("write string");
+                        destinations.push((label, index, arm));
+                    }
+                    self.text.push_str("  ]\n");
+                    self.label(&invalid);
+                    self.text.push_str("  unreachable\n");
+                    for (label, i, arm) in destinations {
+                        self.label(&label);
+                        if let Some(n) = &arm.binding {
+                            let ty = record.fields[i].1.clone();
+                            let operand = self.emit(format!("extractvalue {v}, {i}"));
+                            self.vars.insert(n.clone(), Value { ty, operand });
+                        }
+                        self.statements(&arm.body, ensures);
+                        if let Some(n) = &arm.binding {
+                            self.vars.remove(n);
+                        }
+                    }
                     terminated = true;
                     break;
                 }

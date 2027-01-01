@@ -39,9 +39,23 @@ pub struct Record {
     #[serde(skip)]
     pub line: usize,
     pub fields: Vec<(String, Type)>,
+    // For a variant, fields hold the private tag followed by payload slots.
+    // The set marks alternatives without a payload.
+    pub empty_cases: Option<std::collections::BTreeSet<String>>,
 }
 impl Record {
     pub fn declaration(&self, name: &str) -> String {
+        if let Some(empty) = &self.empty_cases {
+            let mut lines = vec![format!("variant {name}")];
+            for (case, ty) in &self.fields[1..] {
+                if empty.contains(case) {
+                    lines.push(format!("    {case}"))
+                } else {
+                    lines.push(format!("    {case} as {ty}"))
+                }
+            }
+            return lines.join("\n");
+        }
         let mut lines = vec![format!("record {name}")];
         for (field, ty) in &self.fields {
             lines.push(format!("    {field} as {ty}"))
@@ -93,6 +107,13 @@ pub enum Action {
     Set(String),
     If(Vec<Statement>, Vec<Statement>),
     While(Vec<Statement>),
+    Match(Vec<Arm>),
+}
+#[derive(Debug, Serialize)]
+pub struct Arm {
+    pub case: String,
+    pub binding: Option<String>,
+    pub body: Vec<Statement>,
 }
 #[derive(Debug, Serialize)]
 pub struct Statement {
@@ -113,6 +134,7 @@ pub enum Kind {
     Number(i64),
     Boolean(bool),
     Name(String),
+    Variant(String, String, Option<Box<Expr>>),
     Construct(String, Vec<(String, Expr)>),
     Field(Box<Expr>, String),
     Call(String, Vec<Expr>),

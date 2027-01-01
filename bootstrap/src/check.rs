@@ -21,11 +21,35 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
             .get(n)
             .cloned()
             .ok_or_else(|| error(format!("unknown binding {n}"))),
+        Kind::Variant(name, case, payload) => {
+            let record = &p.records[name];
+            let empty = record
+                .empty_cases
+                .as_ref()
+                .ok_or_else(|| error(format!("{name} is a record")))?;
+            let (_, ty) = record
+                .fields
+                .iter()
+                .find(|(n, _)| n == case)
+                .ok_or_else(|| error(format!("unknown case {name}.{case}")))?;
+            if empty.contains(case) == payload.is_some() {
+                return Err(error(format!("incorrect payload for {name}.{case}")));
+            }
+            if let Some(value) = payload
+                && &infer(value, vars, p, row)? != ty
+            {
+                return Err(error(format!("{name}.{case} requires {ty}")));
+            }
+            Ok(Type::Record(name.clone()))
+        }
         Kind::Construct(name, fields) => {
             let record = p
                 .records
                 .get(name)
                 .ok_or_else(|| error(format!("unknown record {name}")))?;
+            if record.empty_cases.is_some() {
+                return Err(error(format!("choose a case of {name}")));
+            }
             if fields.len() != record.fields.len() {
                 return Err(error(format!(
                     "{name} expects {} named fields",
@@ -163,10 +187,11 @@ fn check_block(
         let expected = match &s.action {
             Action::Let(n) | Action::Variable(n) => {
                 if n == "result" {
-                    return Err(
-                        Diagnostic::new("BYG2013", "result is reserved for postconditions")
-                            .at(s.line, 5),
-                    );
+                    return Err(Diagnostic::new(
+                        "BYG2013",
+                        "result is reserved for postconditions",
+                    )
+                    .at(s.line, 5));
                 }
                 if matches!(s.action, Action::Variable(_)) {
                     mutable.insert(n.clone());
@@ -189,6 +214,44 @@ fn check_block(
                     .at(s.line, s.expr.column));
                 }
                 vars[n].clone()
+            }
+            Action::Match(arms) => {
+                let error = |msg: String| Diagnostic::new("BYG2014", msg).at(s.line, s.expr.column);
+                let Type::Record(name) = &found else {
+                    return Err(error("match expects a variant".into()));
+                };
+                let record = &p.records[name];
+                let empty = record
+                    .empty_cases
+                    .as_ref()
+                    .ok_or_else(|| error(format!("{name} is a record")))?;
+                let mut missing: BTreeMap<_, _> = record.fields[1..]
+                    .iter()
+                    .map(|(n, t)| (n.as_str(), t))
+                    .collect();
+                for arm in arms {
+                    let case = &arm.case;
+                    let ty = missing
+                        .remove(case.as_str())
+                        .ok_or_else(|| error(format!("unknown or repeated case {case}")))?;
+                    if empty.contains(case) == arm.binding.is_some() {
+                        return Err(error(format!("incorrect binding for {case}")));
+                    }
+                    let mut scope = vars.clone();
+                    if let Some(n) = &arm.binding
+                        && (n == "result" || scope.insert(n.clone(), ty.clone()).is_some())
+                    {
+                        return Err(error(format!("choose a fresh name instead of {n}")));
+                    }
+                    check_block(&arm.body, scope, mutable.clone(), p, result)?;
+                }
+                if !missing.is_empty() {
+                    return Err(error(format!(
+                        "missing cases for {name}: {}",
+                        missing.into_keys().collect::<Vec<_>>().join(", ")
+                    )));
+                }
+                continue;
             }
             Action::If(yes, no) => {
                 check_block(yes, vars.clone(), mutable.clone(), p, result)?;
@@ -219,6 +282,11 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
                 block_calls(yes, names, types);
                 block_calls(no, names, types)
             }
+            Action::Match(arms) => {
+                for arm in arms {
+                    block_calls(&arm.body, names, types)
+                }
+            }
             Action::While(inner) => block_calls(inner, names, types),
             _ => {}
         }
@@ -238,6 +306,12 @@ fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
             types.insert(name.clone());
             for (_, v) in fields {
                 calls(v, names, types)
+            }
+        }
+        Kind::Variant(n, _, payload) => {
+            types.insert(n.clone());
+            if let Some(value) = payload {
+                calls(value, names, types)
             }
         }
         Kind::Field(base, _) => calls(base, names, types),

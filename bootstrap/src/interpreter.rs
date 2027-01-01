@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 enum Value {
     Scalar(i64),
     Text(String),
+    Variant(String, Option<Box<Value>>),
     Record(BTreeMap<String, Value>),
 }
 impl Value {
     fn scalar(self) -> i64 {
         match self {
             Self::Scalar(n) => n,
-            Self::Record(_) | Self::Text(_) => unreachable!("checked scalar"),
+            Self::Record(_) | Self::Text(_) | Self::Variant(..) => unreachable!("checked scalar"),
         }
     }
 }
@@ -32,7 +33,7 @@ impl<'a> Interpreter<'a> {
         match self.invoke("main", &[])? {
             Value::Text(s) => Ok(s.into()),
             Value::Scalar(n) => Ok(n.into()),
-            Value::Record(_) => unreachable!("checked main result"),
+            Value::Record(_) | Value::Variant(..) => unreachable!("checked main result"),
         }
     }
     pub fn call(&mut self, name: &str, args: &[i64]) -> Result<i64> {
@@ -94,6 +95,19 @@ impl<'a> Interpreter<'a> {
                         return Ok(Some(output));
                     }
                 }
+                Action::Match(arms) => {
+                    let Value::Variant(case, payload) = value else {
+                        unreachable!("checked variant")
+                    };
+                    let arm = arms
+                        .iter()
+                        .find(|a| a.case == case)
+                        .expect("exhaustive match");
+                    if let (Some(n), Some(payload)) = (&arm.binding, payload) {
+                        vars.insert(n.clone(), *payload);
+                    }
+                    return self.block(&arm.body, vars);
+                }
                 Action::Require => {
                     if value.scalar() == 0 {
                         return Err(Diagnostic::new("BYG3001", "precondition failed")
@@ -134,6 +148,13 @@ impl<'a> Interpreter<'a> {
             Kind::Number(n) => Ok(Value::Scalar(*n)),
             Kind::Boolean(b) => Ok(Value::Scalar(i64::from(*b))),
             Kind::Name(n) => Ok(vars[n.as_str()].clone()),
+            Kind::Variant(_, case, payload) => {
+                let data = payload
+                    .as_ref()
+                    .map(|e| self.eval(e, vars, line).map(Box::new))
+                    .transpose()?;
+                Ok(Value::Variant(case.clone(), data))
+            }
             Kind::Construct(_, fields) => {
                 let mut values = BTreeMap::new();
                 for (n, value) in fields {

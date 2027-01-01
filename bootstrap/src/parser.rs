@@ -1,10 +1,11 @@
 use crate::model::{
-    Action, Diagnostic, Expr, Function, Kind, Program, Record, Result, Statement, Type,
+    Action, Arm, Diagnostic, Expr, Function, Kind, Program, Record, Result, Statement, Type,
 };
 
 const RESERVED: &[&str] = &[
-    "ensure", "variable", "while", "set", "record", "true", "false", "function", "as", "returns",
-    "return", "let", "require", "if", "else", "and", "or", "module", "take", "change", "read",
+    "variant", "match", "ensure", "variable", "while", "set", "record", "true", "false",
+    "function", "as", "returns", "return", "let", "require", "if", "else", "and", "or", "module",
+    "take", "change", "read",
 ];
 pub fn identifier(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -139,6 +140,14 @@ impl<'src> Tokens<'src> {
         self.index += 1;
         Ok(n.to_owned())
     }
+    fn case(&mut self) -> Result<String> {
+        let name = self.current().1;
+        if !type_name(name) {
+            return Err(self.error("expected a PascalCase case name"));
+        }
+        self.index += 1;
+        Ok(name.to_owned())
+    }
     fn ty(&mut self) -> Result<Type> {
         if self.eat("Text") {
             Ok(Type::Text)
@@ -191,18 +200,30 @@ impl<'src> Tokens<'src> {
             Kind::Number(n)
         } else if type_name(word) {
             self.index += 1;
-            self.expect("(")?;
-            let mut fields = Vec::new();
-            loop {
-                let name = self.name()?;
-                self.expect("=")?;
-                fields.push((name, self.expr(1, depth + 1)?));
-                if self.eat(")") {
-                    break;
+            if self.eat(".") {
+                let case = self.case()?;
+                let payload = if self.eat("(") {
+                    let value = self.expr(1, depth + 1)?;
+                    self.expect(")")?;
+                    Some(Box::new(value))
+                } else {
+                    None
+                };
+                Kind::Variant(word.to_owned(), case, payload)
+            } else {
+                self.expect("(")?;
+                let mut fields = Vec::new();
+                loop {
+                    let name = self.name()?;
+                    self.expect("=")?;
+                    fields.push((name, self.expr(1, depth + 1)?));
+                    if self.eat(")") {
+                        break;
+                    }
+                    self.expect(",")?;
                 }
-                self.expect(",")?;
+                Kind::Construct(word.to_owned(), fields)
             }
-            Kind::Construct(word.to_owned(), fields)
         } else {
             let name = self.name()?;
             if self.eat("(") {
@@ -342,16 +363,53 @@ fn block(
                         .iter()
                         .any(|s: &Statement| !matches!(s.action, Action::Require | Action::Ensure))
                 {
-                    return Err(
-                        Diagnostic::new("BYG1007", "place ensure before the function body")
-                            .at(row, indent + 1),
-                    );
+                    return Err(Diagnostic::new(
+                        "BYG1007",
+                        "place ensure before the function body",
+                    )
+                    .at(row, indent + 1));
                 }
                 Action::Ensure
             }
             ("return", _) => {
                 returns = true;
                 Action::Return
+            }
+            ("match", _) => {
+                let mut arms = Vec::new();
+                while let Some(&(next_line, next)) = lines.get(*index) {
+                    let mut arm = Tokens::new(next_line, next)?;
+                    if arm.current().0 <= indent + 1 {
+                        break;
+                    }
+                    if arm.current().0 != indent + 5 {
+                        return Err(arm.error("indent match cases by four spaces"));
+                    }
+                    let case = arm.case()?;
+                    let binding = if arm.eat("(") {
+                        let n = arm.name()?;
+                        arm.expect(")")?;
+                        Some(n)
+                    } else {
+                        None
+                    };
+                    arm.finish()?;
+                    *index += 1;
+                    let (statements, done) = block(lines, index, indent + 8)?;
+                    if !done {
+                        return Err(arm.error("each match case must return a value"));
+                    }
+                    arms.push(Arm {
+                        case,
+                        binding,
+                        body: statements,
+                    });
+                }
+                if arms.is_empty() {
+                    return Err(t.error("match needs cases"));
+                }
+                returns = true;
+                Action::Match(arms)
             }
             ("while", _) => Action::While(block(lines, index, indent + 4)?.0),
             ("if", _) => {
@@ -390,7 +448,12 @@ fn block(
 fn record(lines: &[(usize, &str)]) -> Result<(String, Record)> {
     let (line, header) = lines[0];
     let mut t = Tokens::new(line, header)?;
-    t.expect("record")?;
+    let mut empty_cases = if t.eat("variant") {
+        Some(std::collections::BTreeSet::new())
+    } else {
+        t.expect("record")?;
+        None
+    };
     let name = t.current().1;
     if !type_name(name) {
         return Err(t.error("expected a PascalCase record name"));
@@ -401,20 +464,41 @@ fn record(lines: &[(usize, &str)]) -> Result<(String, Record)> {
         return Err(t.error("records require at least one field"));
     }
     let mut fields = Vec::new();
+    if empty_cases.is_some() {
+        fields.push(("$tag".to_owned(), Type::Integer))
+    }
     for &(row, text) in &lines[1..] {
         let mut t = Tokens::new(row, text)?;
         if t.current().0 != 5 {
             return Err(t.error("indent fields with four spaces"));
         }
-        let field = t.name()?;
+        let field = if empty_cases.is_some() {
+            t.case()?
+        } else {
+            t.name()?
+        };
         if fields.iter().any(|(n, _)| n == &field) {
             return Err(t.error(format!("duplicate field {field}")));
+        }
+        if let Some(empty) = &mut empty_cases
+            && t.current().1.is_empty()
+        {
+            empty.insert(field.clone());
+            fields.push((field, Type::Bool));
+            continue;
         }
         t.expect("as")?;
         fields.push((field, t.ty()?));
         t.finish()?;
     }
-    Ok((name.to_owned(), Record { line, fields }))
+    Ok((
+        name.to_owned(),
+        Record {
+            line,
+            fields,
+            empty_cases,
+        },
+    ))
 }
 
 pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
@@ -441,7 +525,7 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
             .skip(1)
             .position(|(_, s)| !s.starts_with([' ', '\t']))
             .map_or(rest.len(), |i| i + 1);
-        if rest[0].1.starts_with("record ") {
+        if rest[0].1.starts_with("record ") || rest[0].1.starts_with("variant ") {
             match record(&rest[..end]) {
                 Ok((name, r)) => {
                     if program.records.insert(name.clone(), r).is_some() {

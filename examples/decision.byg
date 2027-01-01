@@ -1,0 +1,24 @@
+variant Decision
+    Reserved as Integer
+    NotAvailable
+
+function decide(available as Integer, requested as Integer) returns Decision
+    require requested > 0
+    if requested > available
+        return Decision.NotAvailable
+    return Decision.Reserved(available - requested)
+
+function describe(decision as Decision) returns Text
+    match decision
+        Reserved(remaining)
+            if remaining == 0
+                return "Last ticket reserved"
+            return "Reserved"
+        NotAvailable
+            return "Sold out"
+
+function main() returns Text
+    return describe(decide(1, 1))
+
+function test_no_tickets() returns Bool
+    return describe(decide(0, 1)) == "Sold out"
