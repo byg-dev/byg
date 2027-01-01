@@ -1,15 +1,29 @@
 use packages.frontend
 use standard.numbers
 
-# Each fragment owns its instructions and names the operand they compute.
 record Fragment
     code as Text
     operand as Text
     end as Integer
 
-function literal(line as Text, start as Integer) returns Fragment
+record Bindings
+    names as Array<Text, 64>
+    values as Array<Text, 64>
+    size as Integer
+
+function lookup(bindings as Bindings, name as Text) returns Integer
+    variable index = 0
+    while index < bindings.size
+        if bindings.names[index] == name
+            return index
+        set index = index + 1
+    return -1
+
+function operand(line as Text, token as Token, bindings as Bindings) returns Fragment
     fails InvalidInput
-    let token = next_token(line, start)
+    let index = lookup(bindings, token.spelling)
+    if index >= 0
+        return Fragment(code = "", operand = bindings.values[index], end = token.end)
     variable last = token
     variable spelling = token.spelling
     if spelling == "-"
@@ -30,35 +44,64 @@ function operation(symbol as Text) returns Text
         return "@div"
     fail InvalidInput
 
-function combine(left as Fragment, operator as Token, right as Fragment) returns Fragment
-    fails InvalidInput
-    let name = join(["%v", decimal(operator.start)])
-    let instruction = join(["  ", name, " = call i64 ", operation(operator.spelling), "(i64 ", left.operand, ", i64 ", right.operand, ")\n"])
-    return Fragment(code = join([left.code, right.code, instruction]), operand = name, end = right.end)
-
-function rank(token as Token) returns Integer
-    if byte_count(token.spelling) == 1
-        return single_operator(byte_at(token.spelling, 0))
+function rank(symbol as Text) returns Integer
+    if byte_count(symbol) == 1
+        return single_operator(byte_at(symbol, 0))
     return 0
 
-function product(line as Text, start as Integer) returns Fragment
+# Operator byte offsets are unique across the source. Never copy a user
+# identifier into LLVM. The stacks cap live values and nesting independently.
+function expression(line as Text, start as Integer, base as Integer, bindings as Bindings) returns Fragment
     fails InvalidInput
-    variable left = literal(line, start)
-    variable operator = next_token(line, left.end)
-    while rank(operator) == 5
-        let right = literal(line, operator.end)
-        set left = combine(left, operator, right)
-        set operator = next_token(line, left.end)
-    return left
-
-function expression(line as Text) returns Fragment
-    fails InvalidInput
-    require token_count(line) < 256 otherwise InvalidInput
-    variable left = product(line, 0)
-    variable operator = next_token(line, left.end)
-    while rank(operator) == 4
-        let right = product(line, operator.end)
-        set left = combine(left, operator, right)
-        set operator = next_token(line, left.end)
-    require operator.spelling == "" otherwise InvalidInput
-    return left
+    require token_count(line) <= 256 otherwise InvalidInput
+    variable operators = repeat("", 64)
+    variable offsets = repeat(0, 64)
+    variable values = repeat("", 65)
+    variable top = 0
+    variable size = 0
+    variable depth = 0
+    variable index = start
+    variable expecting_value = true
+    variable code = ""
+    while true
+        let token = next_token(line, index)
+        let symbol = token.spelling
+        set index = token.end
+        if expecting_value
+            if symbol == "("
+                require top < count(operators) and depth < 40 otherwise InvalidInput
+                set operators[top] = symbol
+                set top = top + 1
+                set depth = depth + 1
+            else
+                let item = operand(line, token, bindings)
+                require size < count(values) otherwise InvalidInput
+                set values[size] = item.operand
+                set size = size + 1
+                set index = item.end
+                set expecting_value = false
+        else
+            let priority = rank(symbol)
+            require symbol == "" or symbol == ")" or priority >= 4 otherwise InvalidInput
+            while top > 0 and operators[top - 1] != "(" and rank(operators[top - 1]) >= priority
+                require size >= 2 otherwise InvalidInput
+                set top = top - 1
+                let name = join(["%v", decimal(offsets[top])])
+                let instruction = join(["  ", name, " = call i64 ", operation(operators[top]), "(i64 ", values[size - 2], ", i64 ", values[size - 1], ")\n"])
+                set code = join([code, instruction])
+                set size = size - 1
+                set values[size - 1] = name
+            if symbol == ""
+                require top == 0 and size == 1 otherwise InvalidInput
+                return Fragment(code = code, operand = values[0], end = index)
+            if symbol == ")"
+                require top > 0 and depth > 0 otherwise InvalidInput
+                set top = top - 1
+                set depth = depth - 1
+            else
+                require top < count(operators) otherwise InvalidInput
+                set operators[top] = symbol
+                set offsets[top] = base + token.start
+                set top = top + 1
+                set expecting_value = true
+    fail InvalidInput

@@ -72,6 +72,32 @@ impl Builder<'_> {
         writeln!(self.text, "  store {array}, {ty}* {slot}").expect("write string");
         slot
     }
+    // Emit a counted fill, keeping IR size independent of the array length.
+    fn repeat(&mut self, item: Value, len: usize) -> Value {
+        let ty = Type::Array(Box::new(item.ty.clone()), len);
+        let array = ty.llvm();
+        let slot = format!("%{}", self.fresh());
+        writeln!(self.allocations, "  {slot} = alloca {array}").expect("write string");
+        let from = self.block.clone();
+        let fill = self.fresh();
+        let done = self.fresh();
+        let next = self.fresh();
+        self.jump(&fill);
+        self.label(&fill);
+        let index = self.emit(format!("phi i64 [0, %{from}], [%{next}, %{fill}]"));
+        let target = self.emit(format!(
+            "getelementptr {array}, {array}* {slot}, i64 0, i64 {index}"
+        ));
+        writeln!(self.text, "  store {item}, {}* {target}", item.ty.llvm()).expect("write string");
+        writeln!(self.text, "  %{next} = add i64 {index}, 1").expect("write string");
+        let more = self.emit(format!("icmp ult i64 %{next}, {len}"));
+        self.branch(&more, &fill, &done);
+        self.label(&done);
+        Value {
+            ty,
+            operand: self.emit(format!("load {array}, {array}* {slot}")),
+        }
+    }
     fn checked_index(&mut self, array: &Type, index: &Expr) -> String {
         let Type::Array(_, len) = array else {
             unreachable!("checked array")
@@ -157,6 +183,13 @@ impl Builder<'_> {
                     ty: Type::Integer,
                     operand,
                 }
+            }
+            Kind::Call(n, args) if n == "repeat" => {
+                let item = self.expr(&args[0]);
+                let Kind::Number(len) = args[1].kind else {
+                    unreachable!("checked count")
+                };
+                self.repeat(item, len as usize)
             }
             Kind::Call(n, args) if n == "join" => {
                 let array = self.expr(&args[0]);

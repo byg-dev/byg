@@ -70,6 +70,7 @@ Binary operators associate to the left. From lowest to highest precedence they a
 
 - `let` creates an immutable binding. `variable` bindings and `change` parameters accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
 - `[12, 14, 16]` has type `Array<Integer, 3>`. Each array holds one scalar type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
+- `repeat(value, length)` evaluates a scalar once, then fills a fixed array with that value. The length must be a literal from 1 through 1024.
 - `set prices[index] = value` writes one element of a variable or `change` parameter. Byg checks the index before evaluating the new value. The element type must match. Copies and active iterations retain their original values.
 - `for price in prices` evaluates the array once, then binds each element in order. The binding is immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
@@ -89,12 +90,13 @@ The [arithmetic compiler](../compiler/services/emit) shares the lexer and preced
 byg build compiler/services/emit --release
 out=compiler/services/emit/.byg
 "$out/bin/main" 'function main() returns Integer
-    return 40 + 6 / 3' > "$out/answer.ll"
+    let group = 2 * (3 + 4)
+    return group * 3' > "$out/answer.ll"
 clang -O3 "$out/answer.ll" -o "$out/answer"
 "$out/answer"
 ```
 
-The result is `42`. The current subset accepts a single `return` with signed decimal Integer literals and `+`, `-`, `*` or `/`. Unsupported input exits with `InvalidInput` (65). The generated program checks overflow and division by zero (42). The Rust conformance tests link the emitted IR at both optimization levels and compare the results with independent expectations. Compiling the compiler itself still requires the Rust bootstrap.
+The result is `42`. The current subset accepts up to 64 immutable `let` bindings followed by a single `return`. Expressions support signed decimal Integer literals, previously defined names, parentheses and `+`, `-`, `*` or `/`. Use four spaces of indentation and one statement per line. Unsupported input exits with `InvalidInput` (65). The generated program checks overflow and division by zero (42). The Rust conformance tests link the emitted IR at both optimization levels and compare the results with independent expectations. Compiling the compiler itself still requires the Rust bootstrap.
 
 ## Standard modules
 

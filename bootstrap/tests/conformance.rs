@@ -1378,15 +1378,23 @@ fn byg_written_emitter_builds_native_arithmetic_programs() {
     let emitter = d.join(built["result"]["artifact"].as_str().expect("path"));
     let ir = d.join("answer.ll");
     let exe = d.join("answer");
-    for (expression, expected) in [
-        ("40 + 6 / 3", Some(42)),
-        ("20 - 3 - 4 * 3 + -9 / 2", Some(1)),
-        ("-9223372036854775808 # minimum", Some(i64::MIN)),
-        ("9223372036854775807 + 1", None),
-        ("-9223372036854775808 / -1", None),
-        ("42 / 0", None),
+    for (declarations, expression, expected) in [
+        ("", "40 + 6 / 3", Some(42)),
+        ("", "(4 + 3) * (10 - 4)", Some(42)),
+        (
+            "    let group = 2 * (3 + 4)\n    let pair = group * 2\n",
+            "group + pair",
+            Some(42),
+        ),
+        ("    let unused = 1 / 0\n", "42", None),
+        ("", "20 - 3 - 4 * 3 + -9 / 2", Some(1)),
+        ("", "-9223372036854775808 # minimum", Some(i64::MIN)),
+        ("", "9223372036854775807 + 1", None),
+        ("", "-9223372036854775808 / -1", None),
+        ("", "42 / 0", None),
     ] {
-        let source = format!("function main() returns Integer\n    return {expression}\n");
+        let source =
+            format!("function main() returns Integer\n{declarations}    return {expression}\n");
         let emitted = Command::new(&emitter)
             .arg(&source)
             .output()
@@ -1419,7 +1427,28 @@ fn byg_written_emitter_builds_native_arithmetic_programs() {
             }
         }
     }
+    for declarations in [
+        "let x = x",
+        "let true = 1",
+        "let x = 1\n    let x = 2",
+        "let 4x = 0",
+        "let x = missing",
+    ] {
+        let source = format!("function main() returns Integer\n    {declarations}\n    return 42");
+        let rejected = Command::new(&emitter)
+            .arg(source)
+            .output()
+            .expect("reject binding");
+        assert_eq!(rejected.status.code(), Some(65));
+        assert!(rejected.stdout.is_empty());
+    }
     for invalid in [
+        "(1",
+        "1)",
+        "1()",
+        "()",
+        "1 (2)",
+        "(1 + )",
         "",
         "1 +",
         "2 3",
@@ -1435,5 +1464,39 @@ fn byg_written_emitter_builds_native_arithmetic_programs() {
             .expect("reject source");
         assert_eq!(rejected.status.code(), Some(65), "{source}");
         assert!(rejected.stdout.is_empty());
+    }
+}
+
+#[test]
+fn repeated_array_evaluates_once_with_checked_length() {
+    compare(
+        r#"function next(change current as Integer) returns Integer
+    set current = current + 1
+    return current
+function main() returns Integer
+    variable n = 0
+    variable values = repeat(next(change n), 1024)
+    set values[1] = 39
+    require repeat(true, 1)[0]
+    require join(repeat("ø", 2)) == "øø"
+    return values[0] + values[1] + values[1023] + n
+"#,
+        Ok(42),
+    );
+    for args in [
+        "false, 0",
+        "42, 1025",
+        "1, -1",
+        "true, 1 + 1",
+        "[1], 2",
+        "1",
+    ] {
+        let d = case(&format!(
+            "function main() returns Integer\n    return count(repeat({args}))"
+        ));
+        assert_eq!(
+            invoke(d.path(), &["check"], 1)["diagnostics"][0]["id"],
+            "BYG2001"
+        );
     }
 }

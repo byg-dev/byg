@@ -308,6 +308,9 @@ impl<'a> Interpreter<'a> {
                             })?;
                         Ok(Value::Scalar(elapsed.as_secs() as i64))
                     }
+                    ("repeat", [value, Value::Scalar(len)]) => {
+                        Ok(Value::Array(vec![value.clone(); *len as usize].into()))
+                    }
                     ("join", [Value::Array(items)]) => {
                         let mut parts = Vec::with_capacity(items.len());
                         let mut available = self.text_remaining;

@@ -50,6 +50,25 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
             }
             Ok(Type::Integer)
         }
+        Kind::Call(n, args) if n == "repeat" => {
+            let [
+                value,
+                Expr {
+                    kind: Kind::Number(len @ 1..=1024),
+                    ..
+                },
+            ] = args.as_slice()
+            else {
+                return Err(error(
+                    "repeat expects a scalar and a literal count from 1 to 1024".into(),
+                ));
+            };
+            let item = infer(value, vars, p, row)?;
+            if !item.scalar() {
+                return Err(error("repeat expects an Integer, Bool or Text".into()));
+            }
+            Ok(Type::Array(Box::new(item), *len as usize))
+        }
         Kind::Call(n, args) if n == "join" => {
             if args.len() != 1
                 || !matches!(infer(&args[0], vars, p, row)?, Type::Array(item, _) if *item == Type::Text)
@@ -498,7 +517,7 @@ fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
         Kind::Call(n, args) => {
             if !matches!(
                 n.as_str(),
-                "byte_count" | "byte_at" | "slice" | "count" | "join"
+                "byte_count" | "byte_at" | "slice" | "count" | "join" | "repeat"
             ) {
                 names.insert(n.clone());
             }
