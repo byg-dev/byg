@@ -2,6 +2,20 @@
 
 **January 1, 2027** · These are design commitments. Each requires evidence before it becomes a claim about a working toolchain.
 
+## What the compiler can know
+
+The [project's north star](../README.md) applies to every feature. The compiler is the authoritative source of engineering knowledge about the application. It tracks declared rules, dependencies, effects and the evidence behind each guarantee. It must distinguish what it proved, what needs a runtime check, what was tested and what remains unknown.
+
+Business intent belongs to the author. A balanced entry can still credit the wrong account. Byg must never infer who deserves the credit, grant missing permissions or invent an explanation for a decision. A missing required policy is an error. A missing rationale stays unspecified.
+
+Readability is a condition for accepting syntax. Ask a reader unfamiliar with Byg to predict an ordinary operation's outcome from the source and its policies. If that requires reconstructing borrow lifetimes, scheduler internals or generated handlers, revise the design.
+
+## Design and build the full platform together
+
+The product includes the compiler, runtime, CLI, package manager, API and storage layers, observability, testing, documentation and deployment from the outset. Define their shared contracts together, implement in dependency order and continuously verify the interactions. A change to an effect declaration, for instance, can change package grants, lint findings, test eligibility, generated Markdown and deployment requirements.
+
+The [reference applications](APPLICATIONS.md) exercise those interactions throughout development. They neither determine the scope of Byg nor block work on the compiler. A capability outside all three examples still belongs on the roadmap and needs independent tests.
+
 ## Byg will be developed in public
 
 The language, specification, roadmap, benchmarks and engineering discussion belong in the open. Apache 2.0 is the project license. The compiler, runtime, CLI, standard library and official integrations should all be available on the same terms. A faster proprietary compiler tier would undermine the ability to reproduce results.
@@ -63,6 +77,17 @@ Provide concise human output and stable machine-readable diagnostics, including 
 
 [Generated Markdown and semantic changelogs](DOCUMENTATION.md) must use the same dependency graph. A reviewer should be able to follow a public method from contract to policy, state transition, observed effects and test evidence.
 
-## Keep the ecosystem in scope without delaying the first proof
+The planned formatter, linter, editor and documentation generator share the compiler's understanding of a program. Each has a distinct job.
 
-Plan for typed tensors, shape checking, inference, data processing, embeddings and structured model calls. Reuse established compute kernels. Broader training and accelerator support follow a reliable native core and a working service. The [roadmap](../ROADMAP.md) defines the sequence.
+| Tool | Responsibility |
+| --- | --- |
+| `byg format` | Apply one canonical layout while preserving meaning. |
+| `byg lint` | Enforce the official style, API conventions and architecture rules. Identify avoidable work such as a separate database query per item. Show the evidence and offer a precise correction when safe. |
+| `byg check` | Reject invalid types, ownership, effects, contracts and capability combinations. Mandatory checks remain active even if someone skips lint. |
+| `byg docs` and `byg docs --check` | Generate Markdown from typed definitions and Protobuf contracts, then detect drift in CI without rewriting files. |
+
+Editors and agents should see the same rule IDs, source ranges and corrections as the CLI. A safe fix can change formatting. It cannot pick an account, change a retention policy or decide which events to discard.
+
+## Numerical computing belongs in the platform
+
+Typed tensors, shape checking, inference, data processing, embeddings and structured model calls share the same ownership, capability and deployment rules. Reuse established compute kernels. Verify device transfers, numerical accuracy and resource budgets independently of the service examples.

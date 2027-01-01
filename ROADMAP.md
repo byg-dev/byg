@@ -2,20 +2,41 @@
 
 **Current stage · Design and planning.** There is no release date. These milestones describe evidence we need before moving on. The full acceptance cases and measurement plan are in [sections 21–24 of the specification](docs/SPECIFICATION.md#21-end-to-end-example-and-acceptance-checks).
 
-## First milestone · Agree on the rules
+## The full platform is the product
 
-Before starting the compiler, turn the illustrative syntax into a small, testable specification. Each accepted rule needs a valid example, a rejected example and an explanation a human or agent can use.
+Design every part of Byg together from day one. Build in dependency order. Verify each component as soon as its inputs exist, then repeat the checks across components as they connect. The [original phases](docs/SPECIFICATION.md#23-implementation-roadmap) describe useful checkpoints. Work on one area can begin while another is still being designed.
 
-- [ ] Define the grammar, indentation, identifiers, precedence, formatter behavior and source extension.
-- [ ] Specify value layout, checked arithmetic, borrowing, moves, mutation, cleanup and task cancellation.
-- [ ] Define effect inference, declared failures, contract enforcement and the boundary between proof and runtime checks.
-- [ ] Pin the API profile, shared types, error registry and compatibility rules. Define how schema-derived operations resolve.
-- [ ] Define the transactional capability, authorization policy, idempotency scope, audit requirements and outbox semantics for the reference service.
-- [ ] Write executable acceptance tests for the two workflows below. Keep the tests independent of the implementation.
-- [ ] Specify definition identity, invalidation, dependency evidence and diagnostic formats. Set initial no-op and body-edit measurement targets before implementation.
-- [ ] Choose a bootstrap language and confirm the proposed Linux x86-64 target. Document the reference execution model for comparison with LLVM.
+### Shared decisions
 
-## First application · TicketService
+- [ ] Define readable syntax, value semantics, ownership, effects, failures, contracts and task lifetimes. Include accepted and rejected examples and ask unfamiliar readers to predict outcomes.
+- [ ] Agree on stable definition identities and how signatures, bodies, schemas, policies and evidence change independently. Include documentation, packages and deployment plans in the graph from the start.
+- [ ] Specify the versioned API profile, capabilities, authorization boundaries, transaction and delivery guarantees, audit requirements and compatibility rules.
+- [ ] Choose the bootstrap language, initial targets, source extension and reference execution model. Set no-op and body-edit measurement targets before implementation.
+
+### Dependencies and evidence
+
+| Area | Builds on | How we verify it |
+| --- | --- | --- |
+| Language and native compiler | Grammar, types, ownership and intermediate representation | Compare a reference interpreter with debug and optimized LLVM output. Check ABI, source locations and allocation budgets. Linux x86-64 is the proposed first target. |
+| Runtime and standard library | Value layout, effects and task lifetimes | Exercise cancellation, backpressure, deterministic cleanup and bounded resource use. Run standalone programs without service infrastructure. |
+| CLI, editor, formatting and lint | Shared syntax tree, type information and diagnostics | Compare human and machine output, check formatting preserves behavior and review proposed fixes against rejected examples. |
+| Package manager and plugins | Module identity, capability grants and version rules | Reproduce an offline locked build and reject missing inputs, unauthorized effects or providers with insufficient guarantees. |
+| APIs and clients | Canonical Protobuf descriptors, Google AIPs and runtime transports | Exercise Connect binary and JSON with independent clients. Check field evolution, annotations, errors and each additional protocol separately. |
+| Persistence, caching and messaging | Provider contracts, typed queries and transactions | Test isolation, schema migrations, duplicate delivery, replay, tenant separation and cache outages against real providers. |
+| Observability and audit | Shared operation identity, error taxonomy and committed state | Trace failures across boundaries, test redaction and verify that required audit failure aborts the associated change. |
+| Testing and incremental CI | Definition graph, effect tracking and immutable inputs | Compare clean and cached results. Vary a fixture, policy, seed, compiler or target and check that all affected cases rerun. |
+| Documentation and releases | Typed declarations, descriptors and verified results | Compare incremental Markdown with a clean render. Reject stale pages, unsupported release claims and misleading status badges. |
+| Packaging and deployment | Verified artifacts, runtime capabilities and environment policy | Promote a tested OCI digest. Exercise Kubernetes readiness, draining, migration compatibility and rollback. |
+| Numerical computing and ML | Typed shapes, memory ownership and native interfaces | Test shape and device errors, numerical accuracy, transfer costs and supported kernels. |
+| Stability and maintenance | Conformance evidence across supported versions and targets | Review compatibility, migrations, release provenance, security, governance and long-running benchmark results. |
+
+Develop tooling alongside each phase. Introduce [semantic linting](docs/DECISIONS.md#the-toolchain-must-explain-itself), editor diagnostics and a TextMate grammar with the first frontend. Generate Markdown from the first typed definitions. Add API pages with descriptor support and require `byg docs --check` in CI as each output becomes available. Changes should be visible in the [release review](docs/DOCUMENTATION.md).
+
+Plan [README badges](docs/DOCUMENTATION.md#readme-badges) with project initialization, package metadata and release reporting. Each status must link to the evidence it describes.
+
+## Reference applications validate the platform
+
+The [ticket service, ledger and data pipeline](docs/APPLICATIONS.md) exercise different combinations of platform guarantees. They can evolve alongside the platform. None is a prerequisite for compiler development or a limit on scope. The ticket cases below preserve the detailed acceptance criteria from the original proposal.
 
 ### Check in a ticket once
 
@@ -42,21 +63,9 @@ Start with one unit of inventory and two eligible buyers. Give them different re
 - Simulate delayed, missing and duplicate invalidations, stale reads and tenant changes. A cached balance cannot authorize a sale.
 - Demonstrate a durable audit receipt, redacted telemetry and idempotent delivery after restart.
 
-## Delivery sequence
+## GitHub language recognition follows adoption
 
-| Phase | Deliverable | Evidence required |
-| --- | --- | --- |
-| 0 | Language semantics and reference fixtures | Accepted and rejected examples cover every MVP rule |
-| 1 | Parser, formatter, typed IR, CLI and LLVM backend | Useful programs run natively on Linux x86-64. Reference, debug and optimized outcomes agree. |
-| 2 | Ownership, effects, contracts, scoped tasks and incremental verification | Invalid programs fail locally. Affected checks agree with full runs. Reuse decisions are explainable. |
-| 3 | Canonical Protobuf and unary ConnectRPC | Standard clients interoperate in binary and JSON. Annotations survive round trips. Breaking field changes fail. |
-| 4 | PostgreSQL, authorization, workflows, audit, caching, telemetry and Kubernetes | Both workflows survive contention, cancellation, crash and retry on separate replicas. |
-| 5 | Reproducible builds and shared CI cache | Clean and cached builds agree. Trusted provenance, locked inputs, CI costs and benchmark budgets are demonstrated. |
-| 6 | More transports, providers and targets | Conformance suites cover each supported combination. |
-| 7 | Numerical computing and ML | Shape errors are rejected and numerical accuracy, portability and resource use are measured. |
-| 8 | Stable platform | Compatibility, migration, security review, governance and sustained benchmark evidence support a release. |
-
-Develop tooling alongside each phase. Function documentation starts with typed definitions. API documentation follows descriptor support. Changes to either should be visible in the [release review](docs/DOCUMENTATION.md).
+Make syntax highlighting useful locally from the start. Once independent projects use Byg, review [Linguist's submission guide](https://github.com/github-linguist/linguist/blob/main/CONTRIBUTING.md#adding-a-language) and its [usage criteria](https://github.com/github-linguist/linguist/blob/main/CONTRIBUTING.md#language-extension-and-filename-usage-requirements). Prepare a compatible grammar, licensed real-world samples and evidence of adoption. Propose `#007AFF` for Byg. GitHub recognition is a separate upstream decision.
 
 ## How to measure progress
 

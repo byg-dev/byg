@@ -2,14 +2,15 @@
 
 The [January 1, 2027 specification](SPECIFICATION.md) is preserved as written. Its version, **0.2**, identifies a design document. It does not identify a compiler release.
 
-Three decisions supersede its opening note and the private-repository recommendation in section 24. The language is **Byg**, the command is **`byg`**, and development is **public under Apache 2.0**. Read `lang` in the original examples as `byg`. The source extension remains open.
+Three decisions supersede its opening note and the private-repository recommendation in section 24. The language is **Byg**, the command is **`byg`**, and development is **public under Apache 2.0**. Read `lang` in the original examples as `byg`. The proposed source extension is `.byg`.
 
 | Document | Role |
 | --- | --- |
 | [Decisions](DECISIONS.md) | Current direction and the reasons behind it |
+| [Reference applications](APPLICATIONS.md) | Readability and failure scenarios for tickets, a ledger and a data pipeline |
 | [Roadmap](../ROADMAP.md) | Work still to do and how to judge it |
 | [Documentation and releases](DOCUMENTATION.md) | Additional requirements for generated artifacts |
-| [Brand brief](BRAND.md) | Direction for the identity and asset kit |
+| [Brand guide](BRAND.md) | Approved identity and README logos |
 | [Contributing](../CONTRIBUTING.md) | How to suggest a change while the design is open |
 
 ## Reading the specification

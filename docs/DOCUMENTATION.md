@@ -22,10 +22,30 @@ Human-authored rationale lives alongside the relevant declarations or in linked 
 
 | Command | Expected behavior |
 | --- | --- |
+| `byg init` | Generate a project README and badge configuration from available repository and workflow metadata. Preserve authored content on subsequent runs. |
 | `byg docs` | Generate deterministic Markdown. Write affected pages and indexes, retire obsolete generated pages and leave authored files intact. |
 | `byg docs --check` | Compare expected output with the checkout without editing it. Fail CI on missing, stale or orphaned generated pages. Report paths and causes. |
 | `byg changes` | Compare two revisions using typed definitions, descriptors, policies, dependencies and evidence. Explain affected consumers. |
 | `byg release plan` | Propose version changes, migration steps and draft release notes for review. Publishing is a separate action. |
+
+## README badges
+
+The README should tell a reader what they can download, what has been verified and where to find the evidence. Today the Byg repository has a detectable license. The other badges are planned.
+
+| Badge | Source and click destination |
+| --- | --- |
+| Release | Latest published stable GitHub release and its release notes |
+| Build | Build workflow on the default branch and its run history |
+| Tests | Required test workflow on the default branch and its results |
+| Docs | Workflow running `byg docs --check` and its validation report |
+| License | Repository license detected by GitHub and the [license file](../LICENSE) |
+| Platforms | Passing target matrix for the named release and its per-target evidence |
+
+Use compact flat badges. Prefer Byg blue for versions and green for verified passes. Give every badge a text label and a link. Use [Shields.io](https://shields.io/) for public repository metadata and [GitHub Actions status badges](https://docs.github.com/en/actions/how-tos/monitor-workflows/add-a-status-badge) for workflows.
+
+The proposed `byg init` should derive the repository, default branch and available checks. Omit unconfigured badges. Keep failures visible once a check is configured. A missing, skipped or partial run cannot be reported as a verified pass. Never send private project details or credentials to a public badge provider.
+
+Keep the generated block separate from authored prose. Check its configuration and destinations deterministically in CI. Fetch live status at display time so a new run does not cause a README commit. When a Byg package registry exists, expose version, download count and documentation status per package from registry records.
 
 ## A review example
 

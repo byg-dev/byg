@@ -7,6 +7,10 @@ Preserve docs/SPECIFICATION.md as the original v0.2 design snapshot. Record late
 decisions separately in docs/DECISIONS.md. The project is public under Apache 2.0.
 Use Byg for the language and byg for the proposed command.
 
+Design the whole platform together. Build in dependency order and verify each
+component continuously. Reference applications validate the design without
+limiting scope. Require readable source and never infer business intent.
+
 Keep illustrative syntax distinct from supported behavior. Include a positive
 case and a rejection case with proposed language rules. Never claim a benchmark,
 proof or integration without evidence. Keep private operational details out of
