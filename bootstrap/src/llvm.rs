@@ -216,7 +216,7 @@ declare i32 @printf(i8*, ...)
         Type::Bool => "zext i1 %value to i64",
         Type::Integer => "add i64 %value, 0",
     };
-    writeln!(b.text,"define i32 @main() {{\n  %value = call {} @byg_{entry}()\n  %result = {conversion}\n  call i32 (ptr, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 %result)\n  ret i32 0\n}}",f.result.llvm()).expect("write string");
+    writeln!(b.text,"define i32 @main() {{\n  %value = call {} @byg_{entry}()\n  %result = {conversion}\n  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 %result)\n  ret i32 0\n}}",f.result.llvm()).expect("write string");
     Ok(b.text)
 }
 

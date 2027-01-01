@@ -29,13 +29,15 @@ jobs:
       - run: test "$(uname -m)" = "${{ matrix.arch }}"
       - run: rustc --version | grep '^rustc 1\.95\.0 '
       - run: rustc -Vv && clang --version
+      - name: Reuse Rust build outputs on this dedicated runner
+        run: echo "CARGO_TARGET_DIR=$RUNNER_WORKSPACE/.byg-target" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
       - run: |
-          target/release/byg lint examples/tickets.byg
-          target/release/byg test examples/tickets.byg --json
-          target/release/byg docs examples/tickets.byg
-          target/release/byg docs examples/tickets.byg --check
-          test "$(target/release/byg run examples/tickets.byg --release)" = 42
+          "$CARGO_TARGET_DIR/release/byg" lint examples/tickets.byg
+          "$CARGO_TARGET_DIR/release/byg" test examples/tickets.byg --json
+          "$CARGO_TARGET_DIR/release/byg" docs examples/tickets.byg
+          "$CARGO_TARGET_DIR/release/byg" docs examples/tickets.byg --check
+          test "$("$CARGO_TARGET_DIR/release/byg" run examples/tickets.byg --release)" = 42
