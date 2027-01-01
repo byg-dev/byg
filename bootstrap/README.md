@@ -98,14 +98,15 @@ The ticket program prints `42`. You can substitute [ticket availability](../exam
 
 | Feature | Byg-written emitter |
 | --- | --- |
-| Types | Integer, Bool, Text, fixed arrays of those scalars and named records. Read-only and exclusive `change` parameters and a zero-argument `main` returning a scalar |
+| Types | Integer, Bool, Text, fixed arrays of those scalars and named records and variants. Read-only and exclusive `change` parameters and a zero-argument `main` returning a scalar |
 | Expressions | Signed literals, escaped UTF-8 text, arithmetic, comparisons, short-circuit logic, nested calls and forward references |
 | Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over an array snapshot, and `return` |
 | Contracts and failures | `require`, `ensure`, `fails`, `fail`, `otherwise`, propagation and exhaustive `match attempt` |
 | Text operations | `byte_count`, `byte_at`, `slice`, `join` and equality |
 | Records | Named constructors in declaration order, nested fields, forward references and checked layout sizes |
+| Variants | Tagged cases with optional payloads, exhaustive `match`, and arm-local bindings |
 | Arrays | Nonempty homogeneous literals, `repeat`, `count`, checked reads and writes, parameters and returns |
-| Bounds | 32 functions, 32 record layouts, 128 fields in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
+| Bounds | 32 functions, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
 
 Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. The emitter still needs the Rust compiler to build itself. It cannot yet compile imports or `take` parameters.
 

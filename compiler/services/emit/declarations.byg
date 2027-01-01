@@ -203,7 +203,7 @@ function declarations(source as Text) returns Functions
                 if line.first.start == 0
                     if size > 0 and ends[size - 1] == byte_count(source)
                         set ends[size - 1] = line.start
-                    if line.first.spelling == "record"
+                    if line.first.spelling == "record" or line.first.spelling == "variant"
                         set layouts = add_layout(layouts, source, line)
                         set index = layouts.next
                     else

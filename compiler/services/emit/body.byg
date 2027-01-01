@@ -12,6 +12,8 @@ function lower_function(source as Text, functions as Functions, caller as Intege
     variable blocks = repeat("", 40)
     variable labels = repeat("", 40)
     variable payloads = repeat("", 40)
+    variable matched = repeat("", 40)
+    variable layouts = repeat(-1, 40)
     variable scopes = repeat(0, 40)
     variable alternative = repeat(false, 40)
     variable returned = repeat(false, 40)
@@ -91,24 +93,46 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                     set contracts = false
                 if action == "for" or action == "fail" or action == "ensure" or action == "match" or action == "@case"
                     if action == "match"
-                        let attempt_word = next_token(line.text, line.first.end)
-                        let name = next_token(line.text, attempt_word.end)
-                        let target = find_function(functions, name.spelling)
-                        require attempt_word.spelling == "attempt" and target >= 0 and functions.failures[target] != "" otherwise InvalidInput
-                        require next_token(line.text, name.end).spelling == "(" otherwise InvalidInput
-                        let pair = expression(line, name.start, bindings, functions, caller, change calls, change globals, change slots, change access)
-                        set payloads[level] = functions.outputs[target]
-                        set code = join([code, dispatch(source, line, functions.failures[target], pair)])
+                        let first = next_token(line.text, line.first.end)
+                        if first.spelling == "attempt"
+                            let name = next_token(line.text, first.end)
+                            let target = find_function(functions, name.spelling)
+                            require target >= 0 and functions.failures[target] != "" otherwise InvalidInput
+                            require next_token(line.text, name.end).spelling == "(" otherwise InvalidInput
+                            let pair = expression(line, name.start, bindings, functions, caller, change calls, change globals, change slots, change access)
+                            set payloads[level] = functions.outputs[target]
+                            set matched[level] = join([pair.kind, " ", pair.operand])
+                            set layouts[level] = -1
+                            set code = join([code, dispatch(source, line, functions.failures[target], pair, functions.layouts, -1)])
+                        else
+                            let item = expression(line, line.first.end, bindings, functions, caller, change calls, change globals, change slots, change access)
+                            let layout = layout_index(functions.layouts, item.kind)
+                            require layout >= 0 otherwise InvalidInput
+                            set matched[level] = join([item.kind, " ", item.operand])
+                            set layouts[level] = layout
+                            set code = join([code, dispatch(source, line, "", item, functions.layouts, layout)])
                     if action == "@case"
-                        let binding = case_binding(line)
+                        let layout = layouts[level - 1]
+                        variable position = 1
+                        variable ty = ""
+                        if layout >= 0
+                            let field = case_index(functions.layouts, layout, line.first.spelling)
+                            set position = field - functions.layouts.offsets[layout]
+                            set ty = functions.layouts.types[field]
+                        else
+                            if line.first.spelling == "Success"
+                                set ty = payloads[level - 1]
+                        let binding = case_binding(line, ty != "")
+                        set code = join([code, "case", id, ":\n"])
                         if binding != ""
                             require size < count(names) and lookup(bindings, binding) == -1 otherwise InvalidInput
+                            let name = join(["%payload", id])
+                            set code = join([code, "  ", name, " = extractvalue ", matched[level - 1], ", ", decimal(position), "\n"])
                             set names[size] = binding
-                            set values[size] = join(["%payload", labels[level - 1]])
-                            set types[size] = payloads[level - 1]
+                            set values[size] = name
+                            set types[size] = ty
                             set mutable[size] = false
                             set size = size + 1
-                        set code = join([code, "case", id, ":\n"])
                     if action == "fail"
                         set code = join([code, fail_statement(line, line.first.end, tags, output)])
                         set terminated = true

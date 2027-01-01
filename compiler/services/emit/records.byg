@@ -45,6 +45,13 @@ function add_layout(layouts as Layouts, source as Text, declaration as Line) ret
     variable end = start
     variable index = declaration.next
     variable definition = join([ty, " = type {"])
+    let tagged = declaration.first.spelling == "variant"
+    if tagged
+        require end < count(fields) otherwise InvalidInput
+        set fields[end] = "$tag"
+        set types[end] = "i64"
+        set end = end + 1
+        set definition = join([definition, "i64"])
     variable done = false
     while index < byte_count(source) and done == false
         let line = source_line(source, index)
@@ -53,22 +60,29 @@ function add_layout(layouts as Layouts, source as Text, declaration as Line) ret
         else
             set index = line.next
             if line.first.spelling != ""
-                require line.first.start == 4 and binding_name(line.first.spelling) and end < count(fields) otherwise InvalidInput
+                require line.first.start == 4 and end < count(fields) otherwise InvalidInput
+                if tagged
+                    require record_type(line.first.spelling) != "" otherwise InvalidInput
+                else
+                    require binding_name(line.first.spelling) otherwise InvalidInput
                 variable prior = start
                 while prior < end
                     require fields[prior] != line.first.spelling otherwise InvalidInput
                     set prior = prior + 1
                 let separator = next_token(line.text, line.first.end)
-                require separator.spelling == "as" otherwise InvalidInput
-                let item = declared_type(line.text, separator.end)
-                require next_token(line.text, item.end).spelling == "" otherwise InvalidInput
+                variable storage = "i1"
+                if tagged == false or separator.spelling != ""
+                    require separator.spelling == "as" otherwise InvalidInput
+                    let item = declared_type(line.text, separator.end)
+                    require next_token(line.text, item.end).spelling == "" otherwise InvalidInput
+                    set types[end] = item.kind
+                    set storage = item.kind
                 set fields[end] = line.first.spelling
-                set types[end] = item.kind
                 if end > start
                     set definition = join([definition, ", "])
-                set definition = join([definition, item.kind])
+                set definition = join([definition, storage])
                 set end = end + 1
-    require end > start otherwise InvalidInput
+    require end > start and (tagged == false or end > start + 1) otherwise InvalidInput
     set names[layouts.size] = ty
     set offsets[layouts.size + 1] = end
     let code = join([layouts.code, definition, "}\n"])
@@ -112,7 +126,7 @@ function validate_layouts(layouts as Layouts) returns Bool
 function field_value(layouts as Layouts, ty as Text, value as Text, field as Text, id as Text) returns Fragment
     fails InvalidInput
     let layout = layout_index(layouts, ty)
-    require layout >= 0 otherwise InvalidInput
+    require layout >= 0 and is_variant(layouts, layout) == false otherwise InvalidInput
     let start = layouts.offsets[layout]
     variable index = start
     while index < layouts.offsets[layout + 1]

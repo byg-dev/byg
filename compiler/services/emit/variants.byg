@@ -1,0 +1,30 @@
+# A variant has an Integer tag followed by one slot per case. Tag values
+# start at one and correspond to the payload's offset in the aggregate.
+function is_variant(layouts as Layouts, layout as Integer) returns Bool
+    return layout >= 0 and layouts.fields[layouts.offsets[layout]] == "$tag"
+
+function case_index(layouts as Layouts, layout as Integer, name as Text) returns Integer
+    fails InvalidInput
+    require is_variant(layouts, layout) otherwise InvalidInput
+    variable field = layouts.offsets[layout] + 1
+    while field < layouts.offsets[layout + 1]
+        if layouts.fields[field] == name
+            return field
+        set field = field + 1
+    fail InvalidInput
+
+function variant_value(layouts as Layouts, field as Integer, id as Text, ty as Text, operand as Text) returns Fragment
+    fails InvalidInput
+    variable layout = 0
+    while layout < layouts.size and field >= layouts.offsets[layout + 1]
+        set layout = layout + 1
+    require layout < layouts.size and ty == layouts.types[field] otherwise InvalidInput
+    let kind = layouts.names[layout]
+    let tag = decimal(field - layouts.offsets[layout])
+    let tagged = join(["%tagged", id])
+    let create = join(["  ", tagged, " = insertvalue ", kind, " zeroinitializer, i64 ", tag, ", 0\n"])
+    if ty == ""
+        return Fragment(code = create, operand = tagged, kind = kind)
+    let name = join(["%case_value", id])
+    let insert = join(["  ", name, " = insertvalue ", kind, " ", tagged, ", ", ty, " ", operand, ", ", tag, "\n"])
+    return Fragment(code = join([create, insert]), operand = name, kind = kind)

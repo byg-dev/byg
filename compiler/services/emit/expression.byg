@@ -99,6 +99,10 @@ function call_instruction(functions as Functions, caller as Integer, target as I
     fails InvalidInput
     if target == -2
         return aggregate(functions.layouts, -1, decimal(offset), values, types, first, end)
+    let case_base = functions.size + 6 + count(functions.layouts.names)
+    if target >= case_base
+        require end == first + 1 otherwise InvalidInput
+        return variant_value(functions.layouts, target - case_base, decimal(offset), types[first], values[first])
     if target >= functions.size + 6
         return aggregate(functions.layouts, target - functions.size - 6, decimal(offset), values, types, first, end)
     if target == -3
@@ -180,23 +184,46 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
             if uppercase(initial)
                 let layout = layout_index(functions.layouts, record_type(symbol))
                 let opening = next_token(line.text, index)
-                require layout >= 0 and opening.spelling == "(" otherwise InvalidInput
-                set target = functions.size + 6 + layout
-                set index = field_start(functions.layouts, layout, 0, line.text, opening.end)
+                require layout >= 0 otherwise InvalidInput
+                if is_variant(functions.layouts, layout)
+                    require opening.spelling == "." otherwise InvalidInput
+                    let name = next_token(line.text, opening.end)
+                    let field = case_index(functions.layouts, layout, name.spelling)
+                    if functions.layouts.types[field] == ""
+                        require size < count(values) otherwise InvalidInput
+                        let item = variant_value(functions.layouts, field, decimal(line.start + token.start), "", "")
+                        set code = join([code, item.code])
+                        set values[size] = item.operand
+                        set types[size] = item.kind
+                        set size = size + 1
+                        set index = name.end
+                        set target = -4
+                    else
+                        let left = next_token(line.text, name.end)
+                        require left.spelling == "(" otherwise InvalidInput
+                        set target = functions.size + 6 + count(functions.layouts.names) + field
+                        set index = left.end
+                else
+                    require opening.spelling == "(" otherwise InvalidInput
+                    set target = functions.size + 6 + layout
+                    set index = field_start(functions.layouts, layout, 0, line.text, opening.end)
             if symbol == "["
                 set target = -2
                 if expecting_value == false
                     require size > 0 otherwise InvalidInput
                     set target = -3
                     set expecting_value = true
-            if symbol == "."
-                require expecting_value == false and size > 0 otherwise InvalidInput
-                let field = next_token(line.text, index)
-                let selected = field_value(functions.layouts, types[size - 1], values[size - 1], field.spelling, decimal(line.start + token.start))
-                set code = join([code, selected.code])
-                set values[size - 1] = selected.operand
-                set types[size - 1] = selected.kind
-                set index = field.end
+            if symbol == "." or target == -4
+                if target == -4
+                    set expecting_value = false
+                else
+                    require expecting_value == false and size > 0 otherwise InvalidInput
+                    let field = next_token(line.text, index)
+                    let selected = field_value(functions.layouts, types[size - 1], values[size - 1], field.spelling, decimal(line.start + token.start))
+                    set code = join([code, selected.code])
+                    set values[size - 1] = selected.operand
+                    set types[size - 1] = selected.kind
+                    set index = field.end
             else
                 if symbol == "(" or target != -1
                     require top < count(operators) and depth < 40 otherwise InvalidInput
@@ -280,6 +307,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 set commas[top - 1] = commas[top - 1] + 1
                 if targets[top - 1] >= functions.size + 6
                     let layout = targets[top - 1] - functions.size - 6
+                    require layout < functions.layouts.size otherwise InvalidInput
                     set index = field_start(functions.layouts, layout, commas[top - 1], line.text, index)
                 set expecting_value = true
             else

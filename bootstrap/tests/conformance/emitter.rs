@@ -45,6 +45,7 @@ fn native_bootstrap_handoff() {
     attempts(&harness);
     exclusive_access(&harness);
     records(&harness);
+    variants(&harness);
     backend_fixed_point(&harness);
 }
 
@@ -362,6 +363,43 @@ fn text_modules(harness: &Harness<'_>) {
     ] {
         let program = format!("function main() returns Integer\n    return {statement}");
         harness.verify(&program, "", 43, "");
+    }
+}
+
+fn variants(harness: &Harness<'_>) {
+    harness.verify(
+        include_str!("../../../examples/decision.byg"),
+        "",
+        0,
+        "Last ticket reserved\n",
+    );
+    let declaration = "variant Result\n    Value as Text\n    Absent";
+    let arms = "        Value(text)\n            return text\n        Absent\n            return \"missing\"";
+    let program = |value: &str, body: &str| {
+        format!("{declaration}\nfunction main() returns Text\n    match {value}\n{body}")
+    };
+    harness.verify(&program("Result.Absent", arms), "", 0, "missing\n");
+    harness.verify(&program("Result.Value(\"Byg\")", arms), "", 0, "Byg\n");
+    for value in [
+        "Result.Unknown",
+        "Result.Absent(0)",
+        "Result.Value",
+        "Result.Value(42)",
+        "Result.Value(\"a\", \"b\")",
+        "Result(Value = \"text\")",
+        "Result.Absent.Value",
+        "true",
+    ] {
+        reject_module(harness.emitter, &program(value, arms));
+    }
+    for body in [
+        arms.replace("Value(text)", "Value"),
+        arms.replace("Absent", "Absent(x)"),
+        arms.replace("Absent", "Other"),
+        format!("{arms}\n        Absent\n            return \"again\""),
+        "        Absent\n            return \"missing\"".to_owned(),
+    ] {
+        reject_module(harness.emitter, &program("Result.Absent", &body));
     }
 }
 

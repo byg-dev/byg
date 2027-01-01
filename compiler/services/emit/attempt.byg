@@ -1,13 +1,17 @@
 # Verify the full case set before emitting a switch. Each label is a source
 # offset, so nested attempts never share destinations or result bindings.
-function dispatch(source as Text, line as Line, tags as Text, pair as Fragment) returns Text
+function dispatch(source as Text, line as Line, tags as Text, pair as Fragment, layouts as Layouts, layout as Integer) returns Text
     fails InvalidInput
     let id = decimal(line.start)
     let status = join(["  %choice", id, " = extractvalue ", pair.kind, " ", pair.operand, ", 0\n"])
-    let payload = join(["  %payload", id, " = extractvalue ", pair.kind, " ", pair.operand, ", 1\n"])
-    variable code = join([pair.code, status, payload, "  switch i32 %choice", id, ", label %invalid", id, " [\n"])
-    variable seen = ""
-    variable success = false
+    variable width = "i32"
+    variable missing = byte_count(tags) + 1
+    if layout >= 0
+        require is_variant(layouts, layout) otherwise InvalidInput
+        set width = "i64"
+        set missing = layouts.offsets[layout + 1] - layouts.offsets[layout] - 1
+    variable code = join([pair.code, status, "  switch ", width, " %choice", id, ", label %invalid", id, " [\n"])
+    variable seen = repeat(false, 128)
     variable index = line.next
     while index < byte_count(source)
         let arm = source_line(source, index)
@@ -16,23 +20,25 @@ function dispatch(source as Text, line as Line, tags as Text, pair as Fragment) 
             if arm.first.start <= line.first.start
                 set index = byte_count(source)
             if arm.first.start == line.first.start + 4
-                variable value = "0"
-                if arm.first.spelling == "Success"
-                    require success == false otherwise InvalidInput
-                    set success = true
+                variable value = 0
+                if layout >= 0
+                    set value = case_index(layouts, layout, arm.first.spelling) - layouts.offsets[layout]
                 else
-                    let tag = failure_tag(arm.first.spelling)
-                    require includes_failures(tags, tag) and includes_failures(seen, tag) == false otherwise InvalidInput
-                    set seen = join([seen, tag])
-                    set value = decimal(byte_at(tag, 0))
-                set code = join([code, "    i32 ", value, ", label %case", decimal(arm.start), "\n"])
-    require success and includes_failures(seen, tags) otherwise InvalidInput
+                    if arm.first.spelling != "Success"
+                        let tag = failure_tag(arm.first.spelling)
+                        require includes_failures(tags, tag) otherwise InvalidInput
+                        set value = byte_at(tag, 0)
+                require seen[value] == false otherwise InvalidInput
+                set seen[value] = true
+                set missing = missing - 1
+                set code = join([code, "    ", width, " ", decimal(value), ", label %case", decimal(arm.start), "\n"])
+    require missing == 0 otherwise InvalidInput
     return join([code, "  ]\ninvalid", id, ":\n  unreachable\n"])
 
-function case_binding(line as Line) returns Text
+function case_binding(line as Line, has_payload as Bool) returns Text
     fails InvalidInput
     let opening = next_token(line.text, line.first.end)
-    if line.first.spelling != "Success"
+    if has_payload == false
         require opening.spelling == "" otherwise InvalidInput
         return ""
     require opening.spelling == "(" otherwise InvalidInput
