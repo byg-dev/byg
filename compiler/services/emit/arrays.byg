@@ -14,20 +14,28 @@ function shape(ty as Text) returns Shape
 function array_type(length as Text, item as Text) returns Text
     return join(["[", length, " x ", item, "]"])
 
-function array_literal(id as Text, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer) returns Fragment
+function aggregate(layouts as Layouts, layout as Integer, id as Text, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer) returns Fragment
     fails InvalidInput
     require first < end otherwise InvalidInput
     let item = types[first]
-    require starts_with(item, "[") == false otherwise InvalidInput
-    let ty = array_type(decimal(end - first), item)
+    variable ty = ""
+    if layout >= 0
+        require end - first == layouts.offsets[layout + 1] - layouts.offsets[layout] otherwise InvalidInput
+        set ty = layouts.names[layout]
+    else
+        require item == "i64" or item == "i1" or item == "%byg.text" otherwise InvalidInput
+        set ty = array_type(decimal(end - first), item)
     variable lines = repeat("", 128)
     variable previous = "undef"
     variable index = first
     while index < end
-        require types[index] == item otherwise InvalidInput
+        variable expected = item
+        if layout >= 0
+            set expected = layouts.types[layouts.offsets[layout] + index - first]
+        require types[index] == expected otherwise InvalidInput
         let position = decimal(index - first)
         let current = join(["%list", id, "_", position])
-        set lines[index] = join(["  ", current, " = insertvalue ", ty, " ", previous, ", ", item, " ", values[index], ", ", position, "\n"])
+        set lines[index] = join(["  ", current, " = insertvalue ", ty, " ", previous, ", ", expected, " ", values[index], ", ", position, "\n"])
         set previous = current
         set index = index + 1
     return Fragment(code = join(lines), operand = previous, kind = ty)
@@ -71,7 +79,7 @@ function array_call(id as Text, ty as Text, value as Text, joining as Bool, chan
 function repeated_array(id as Text, ty as Text, value as Text, length as Text, change slots as Text) returns Fragment
     fails InvalidInput
     let size = parse_integer(length)
-    require size > 0 and size <= 1024 and starts_with(ty, "[") == false otherwise InvalidInput
+    require size > 0 and size <= 1024 and (ty == "i64" or ty == "i1" or ty == "%byg.text") otherwise InvalidInput
     let kind = array_type(length, ty)
     let slot = join(["%array", id])
     set slots = join([slots, "  ", slot, " = alloca ", kind, "\n"])

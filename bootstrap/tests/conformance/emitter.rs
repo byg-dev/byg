@@ -44,6 +44,7 @@ fn native_bootstrap_handoff() {
     contracts(&harness);
     attempts(&harness);
     exclusive_access(&harness);
+    records(&harness);
     backend_fixed_point(&harness);
 }
 
@@ -144,12 +145,7 @@ fn rejected_inputs(emitter: &Path) {
         "let x = missing",
     ] {
         let source = format!("function main() returns Integer\n    {declarations}\n    return 42");
-        let rejected = Command::new(emitter)
-            .arg(source)
-            .output()
-            .expect("reject binding");
-        assert_eq!(rejected.status.code(), Some(65));
-        assert!(rejected.stdout.is_empty());
+        reject_module(emitter, &source);
     }
     for invalid in [
         "(1",
@@ -196,12 +192,7 @@ fn rejected_inputs(emitter: &Path) {
         "1 # comment\n    return 2",
     ] {
         let source = format!("function main() returns Integer\n    return {invalid}");
-        let rejected = Command::new(emitter)
-            .arg(&source)
-            .output()
-            .expect("reject source");
-        assert_eq!(rejected.status.code(), Some(65), "{source}");
-        assert!(rejected.stdout.is_empty());
+        reject_module(emitter, &source);
     }
 
     for source in [
@@ -230,12 +221,7 @@ fn rejected_inputs(emitter: &Path) {
         "function main() returns Integer\n    return 0\nfunction f(a as Integer,a as Integer) returns Integer\n    return 0",
         "function main() returns Integer\n    return 0\nfunction main() returns Integer\n    return 1",
     ] {
-        let rejected = Command::new(emitter)
-            .arg(source)
-            .output()
-            .expect("reject invalid module");
-        assert_eq!(rejected.status.code(), Some(65), "{source}");
-        assert!(rejected.stdout.is_empty());
+        reject_module(emitter, source);
     }
 }
 
@@ -379,6 +365,82 @@ fn text_modules(harness: &Harness<'_>) {
     }
 }
 
+fn records(harness: &Harness<'_>) {
+    harness.verify(
+        concat!(
+            include_str!("../../../examples/inventory/inventory.byg"),
+            "\n",
+            include_str!("../../../examples/inventory/inventory.test.byg"),
+            "\n",
+            include_str!("../../../examples/inventory/main.byg")
+        ),
+        "",
+        0,
+        "42\n",
+    );
+    harness.verify(
+        r#"function read_price(product as Product) returns Integer
+    return product.prices.values[1]
+record Product
+    title as Text
+    prices as Prices
+function main() returns Integer
+    let prices = Prices(values = [21, 42])
+    return read_price(Product(title = "Ticket", prices = prices))
+record Prices
+    values as Array<Integer, 2>
+"#,
+        "",
+        0,
+        "42\n",
+    );
+    let lexer = include_str!("../../../compiler/packages/frontend/lexer.byg")
+        .strip_prefix("module compiler.lexer\n")
+        .expect("lexer module name");
+    let characters = include_str!("../../../compiler/packages/frontend/characters.byg");
+    let program = format!(
+        "{characters}\n{lexer}\nfunction main() returns Bool\n    fails InvalidInput\n    return test_spelling() and test_spans() and test_tokens() and test_unfinished_comparison()"
+    );
+    harness.verify(&program, "", 0, "1\n");
+
+    let record = "record Ticket\n    price as Integer\n    held as Bool";
+    for invalid in [
+        "Ticket(price = 42).price",
+        "Ticket(held = false, price = 42).price",
+        "Ticket(price = 42, price = 1).price",
+        "Ticket(price = false, held = false).price",
+        "Ticket(price = 42, held = false).unknown",
+        "Ticket(price = 42, held = false, extra = 1).price",
+        "Unknown(price = 42).price",
+        "42.price",
+        "count([Ticket(price = 42, held = false)])",
+    ] {
+        let source = format!("{record}\nfunction main() returns Integer\n    return {invalid}");
+        reject_module(harness.emitter, &source);
+    }
+    for declaration in [
+        "record Text\n    value as Integer",
+        "record Ticket",
+        "record Ticket\n    price as Integer\n    price as Integer",
+        "record A\n    b as B\nrecord B\n    a as A",
+        "record A\n    b as Unknown",
+        "record A\n    a as Array<Text, 1024>\n    b as Bool",
+        "function bad(x as Unknown) returns Integer\n    return 0",
+    ] {
+        let source = format!("{declaration}\nfunction main() returns Integer\n    return 0");
+        reject_module(harness.emitter, &source);
+    }
+}
+
+fn reject_module(emitter: &Path, source: &str) {
+    let rejected = Command::new(emitter)
+        .arg(source)
+        .output()
+        .expect("reject invalid module");
+    assert_eq!(rejected.status.code(), Some(65), "{source}");
+    assert!(rejected.stdout.is_empty());
+}
+
 fn exclusive_access(harness: &Harness<'_>) {
     harness.verify(
         r#"function update(change prices as Array<Integer, 2>) returns Integer
@@ -408,12 +470,7 @@ function main() returns Integer
         let source = format!(
             "function add(change x as Integer, by as Integer) returns Integer\n    set x = x + by\n    return x\nfunction main() returns Integer\n    {body}"
         );
-        let result = Command::new(harness.emitter)
-            .arg(source)
-            .output()
-            .expect("reject invalid change");
-        assert_eq!(result.status.code(), Some(65), "{body}");
-        assert!(result.stdout.is_empty());
+        reject_module(harness.emitter, &source);
     }
     harness.verify(
         concat!(
@@ -487,12 +544,7 @@ fn attempts(harness: &Harness<'_>) {
         program("lookup(0) + 1", &arms),
         program("lookup(lookup(0))", &arms),
     ] {
-        let rejected = Command::new(harness.emitter)
-            .arg(&invalid)
-            .output()
-            .expect("reject invalid attempt");
-        assert_eq!(rejected.status.code(), Some(65), "{invalid}");
-        assert!(rejected.stdout.is_empty());
+        reject_module(harness.emitter, &invalid);
     }
 }
 

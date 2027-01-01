@@ -25,7 +25,7 @@ function main(source as Text) returns Text
     fails InvalidInput
     let functions = declarations(source)
     variable calls = repeat(false, 1024)
-    variable code = ""
+    variable code = functions.layouts.code
     variable index = 0
     while index < functions.size
         let definition = lower_function(source, functions, index, change calls)

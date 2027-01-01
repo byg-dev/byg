@@ -3,7 +3,7 @@
 function lower_function(source as Text, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>) returns Text
     fails InvalidInput
     let declaration = source_line(source, functions.starts[caller])
-    let signature = header(declaration)
+    let signature = header(declaration, functions.layouts)
     variable names = signature.parameters.names
     variable values = signature.parameters.values
     variable types = signature.parameters.types
@@ -26,9 +26,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
     variable contracts = true
     variable post = ""
     let opening = join(["define ", output, " @byg.", signature.name, "(", signature.definition, ") {\n"])
-    variable end = byte_count(source)
-    if caller + 1 < functions.size
-        set end = functions.starts[caller + 1]
+    let end = functions.ends[caller]
     variable index = functions.bodies[caller]
     while index < end
         let line = source_line(source, index)

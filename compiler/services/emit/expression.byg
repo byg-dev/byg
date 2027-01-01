@@ -67,7 +67,7 @@ function combine(symbol as Text, offset as Integer, left as Text, right as Text,
         let end = join(["  br label %done", id, "\ndone", id, ":\n  br label %merge", id, "\nmerge", id, ":\n"])
         let phi = join(["  ", name, " = phi i1 [", skip, ", %short", id, "], [", right, ", %done", id, "]\n"])
         return Fragment(code = join([end, phi]), operand = name, kind = "i1")
-    require starts_with(kind, "[") == false otherwise InvalidInput
+    require kind == "i64" or kind == "i1" or kind == "%byg.text" otherwise InvalidInput
     require kind == "i64" or symbol == "==" or symbol == "!=" otherwise InvalidInput
     if kind == "%byg.text"
         let compare = join(["  %cmp", id, " = call i32 @runtime.compare(%byg.text ", left, ", %byg.text ", right, ")\n"])
@@ -98,7 +98,9 @@ function callable(functions as Functions, name as Text) returns Integer
 function call_instruction(functions as Functions, caller as Integer, target as Integer, offset as Integer, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer, attempted as Bool, change slots as Text) returns Fragment
     fails InvalidInput
     if target == -2
-        return array_literal(decimal(offset), values, types, first, end)
+        return aggregate(functions.layouts, -1, decimal(offset), values, types, first, end)
+    if target >= functions.size + 6
+        return aggregate(functions.layouts, target - functions.size - 6, decimal(offset), values, types, first, end)
     if target == -3
         require end == first + 2 and types[first + 1] == "i64" otherwise InvalidInput
         return array_read(decimal(offset), types[first], values[first], values[first + 1], change slots)
@@ -161,77 +163,98 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
         let token = next_token(line.text, index)
         let symbol = token.spelling
         set index = token.end
-        if (expecting_value and symbol != ")") or symbol == "["
+        if (expecting_value and symbol != ")") or symbol == "[" or symbol == "."
             variable target = -1
-            if symbol != "" and lowercase(byte_at(symbol, 0))
-                let following = next_token(line.text, index)
-                if following.spelling == "("
+            variable initial = 0
+            if symbol != ""
+                set initial = byte_at(symbol, 0)
+            if lowercase(initial)
+                # A call needs only one byte of lookahead. Avoid tokenizing
+                # every operator after a name twice.
+                while index < byte_count(line.text) and byte_at(line.text, index) == 32
+                    set index = index + 1
+                if index < byte_count(line.text) and byte_at(line.text, index) == 40
                     set target = callable(functions, symbol)
                     require target >= 0 otherwise InvalidInput
-                    set index = following.end
+                    set index = index + 1
+            if uppercase(initial)
+                let layout = layout_index(functions.layouts, record_type(symbol))
+                let opening = next_token(line.text, index)
+                require layout >= 0 and opening.spelling == "(" otherwise InvalidInput
+                set target = functions.size + 6 + layout
+                set index = field_start(functions.layouts, layout, 0, line.text, opening.end)
             if symbol == "["
                 set target = -2
                 if expecting_value == false
                     require size > 0 otherwise InvalidInput
                     set target = -3
                     set expecting_value = true
-            if symbol == "(" or target != -1
-                require top < count(operators) and depth < 40 otherwise InvalidInput
-                set operators[top] = "("
-                set offsets[top] = line.start + token.start
-                set targets[top] = target
-                set bases[top] = size
-                set commas[top] = 0
-                set top = top + 1
-                set depth = depth + 1
+            if symbol == "."
+                require expecting_value == false and size > 0 otherwise InvalidInput
+                let field = next_token(line.text, index)
+                let selected = field_value(functions.layouts, types[size - 1], values[size - 1], field.spelling, decimal(line.start + token.start))
+                set code = join([code, selected.code])
+                set values[size - 1] = selected.operand
+                set types[size - 1] = selected.kind
+                set index = field.end
             else
-                require size < count(values) otherwise InvalidInput
-                variable binding = lookup(bindings, symbol)
-                if symbol == "change"
-                    require line.first.spelling != "require" and line.first.spelling != "ensure" otherwise InvalidInput
-                    require top > 0 and operators[top - 1] == "(" and targets[top - 1] >= 0 and targets[top - 1] < functions.size otherwise InvalidInput
-                    let name = next_token(line.text, index)
-                    let separator = next_token(line.text, name.end)
-                    require separator.spelling == "," or separator.spelling == ")" otherwise InvalidInput
-                    set binding = lookup(bindings, name.spelling)
-                    require binding >= 0 and bindings.mutable[binding] and access[binding] == 0 otherwise InvalidInput
-                    set index = name.end
-                if binding >= 0
-                    let ty = bindings.types[binding]
-                    let value = bindings.values[binding]
-                    set types[size] = ty
-                    if symbol == "change"
-                        set access[binding] = 2
-                        set types[size] = join([ty, "*"])
-                        set values[size] = value
-                    else
-                        require access[binding] != 2 otherwise InvalidInput
-                        set access[binding] = 1
-                        if bindings.mutable[binding]
-                            let loaded = join(["%load", decimal(line.start + token.start)])
-                            set code = join([code, "  ", loaded, " = load ", ty, ", ", ty, "* ", value, "\n"])
-                            set values[size] = loaded
-                        else
-                            set values[size] = value
+                if symbol == "(" or target != -1
+                    require top < count(operators) and depth < 40 otherwise InvalidInput
+                    set operators[top] = "("
+                    set offsets[top] = line.start + token.start
+                    set targets[top] = target
+                    set bases[top] = size
+                    set commas[top] = 0
+                    set top = top + 1
+                    set depth = depth + 1
                 else
-                    require symbol != "" otherwise InvalidInput
-                    if byte_at(symbol, 0) == 34
-                        set values[size] = text_literal(symbol, line.start + token.start, change globals)
-                        set types[size] = "%byg.text"
-                    else
-                        if symbol == "true" or symbol == "false"
-                            set values[size] = symbol
-                            set types[size] = "i1"
+                    require size < count(values) otherwise InvalidInput
+                    variable binding = lookup(bindings, symbol)
+                    if symbol == "change"
+                        require line.first.spelling != "require" and line.first.spelling != "ensure" otherwise InvalidInput
+                        require top > 0 and operators[top - 1] == "(" and targets[top - 1] >= 0 and targets[top - 1] < functions.size otherwise InvalidInput
+                        let name = next_token(line.text, index)
+                        let separator = next_token(line.text, name.end)
+                        require separator.spelling == "," or separator.spelling == ")" otherwise InvalidInput
+                        set binding = lookup(bindings, name.spelling)
+                        require binding >= 0 and bindings.mutable[binding] and access[binding] == 0 otherwise InvalidInput
+                        set index = name.end
+                    if binding >= 0
+                        let ty = bindings.types[binding]
+                        let value = bindings.values[binding]
+                        set types[size] = ty
+                        if symbol == "change"
+                            set access[binding] = 2
+                            set types[size] = join([ty, "*"])
+                            set values[size] = value
                         else
-                            variable spelling = symbol
-                            if symbol == "-"
-                                let number = next_token(line.text, index)
-                                set spelling = join(["-", number.spelling])
-                                set index = number.end
-                            set values[size] = decimal(parse_integer(spelling))
-                            set types[size] = "i64"
-                set size = size + 1
-                set expecting_value = false
+                            require access[binding] != 2 otherwise InvalidInput
+                            set access[binding] = 1
+                            if bindings.mutable[binding]
+                                let loaded = join(["%load", decimal(line.start + token.start)])
+                                set code = join([code, "  ", loaded, " = load ", ty, ", ", ty, "* ", value, "\n"])
+                                set values[size] = loaded
+                            else
+                                set values[size] = value
+                    else
+                        require symbol != "" otherwise InvalidInput
+                        if byte_at(symbol, 0) == 34
+                            set values[size] = text_literal(symbol, line.start + token.start, change globals)
+                            set types[size] = "%byg.text"
+                        else
+                            if symbol == "true" or symbol == "false"
+                                set values[size] = symbol
+                                set types[size] = "i1"
+                            else
+                                variable spelling = symbol
+                                if symbol == "-"
+                                    let number = next_token(line.text, index)
+                                    set spelling = join(["-", number.spelling])
+                                    set index = number.end
+                                set values[size] = decimal(parse_integer(spelling))
+                                set types[size] = "i64"
+                    set size = size + 1
+                    set expecting_value = false
         else
             if expecting_value
                 require top > 0 and operators[top - 1] == "(" and targets[top - 1] >= 0 and size == bases[top - 1] otherwise InvalidInput
@@ -255,6 +278,9 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     let length = next_token(line.text, index)
                     require parse_integer(length.spelling) > 0 and next_token(line.text, length.end).spelling == ")" otherwise InvalidInput
                 set commas[top - 1] = commas[top - 1] + 1
+                if targets[top - 1] >= functions.size + 6
+                    let layout = targets[top - 1] - functions.size - 6
+                    set index = field_start(functions.layouts, layout, commas[top - 1], line.text, index)
                 set expecting_value = true
             else
                 if symbol == ")" or symbol == "]"

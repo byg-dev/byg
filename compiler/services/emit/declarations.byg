@@ -43,8 +43,10 @@ record ParsedType
 function declared_type(text as Text, start as Integer) returns ParsedType
     fails InvalidInput
     let name = next_token(text, start)
-    if name.spelling != "Array"
+    if name.spelling == "Text" or name.spelling == "Integer" or name.spelling == "Bool"
         return ParsedType(kind = scalar_type(name.spelling), end = name.end)
+    if name.spelling != "Array"
+        return ParsedType(kind = record_type(name.spelling), end = name.end)
     let opening = next_token(text, name.end)
     let item = next_token(text, opening.end)
     let comma = next_token(text, item.end)
@@ -77,7 +79,7 @@ record Header
     output as Text
     definition as Text
 
-function header(line as Line) returns Header
+function header(line as Line, layouts as Layouts) returns Header
     fails InvalidInput
     require line.first.spelling == "function" and line.first.start == 0 otherwise InvalidInput
     require byte_count(line.text) <= 256 or token_count(line.text) <= 256 otherwise InvalidInput
@@ -109,6 +111,7 @@ function header(line as Line) returns Header
         require separator.spelling == "as" otherwise InvalidInput
         let kind = declared_type(line.text, separator.end)
         let ty = kind.kind
+        require starts_with(ty, "%record.") == false or layout_index(layouts, ty) >= 0 otherwise InvalidInput
         let value = join(["%p", decimal(size)])
         set names[size] = token.spelling
         set types[size] = ty
@@ -129,9 +132,10 @@ function header(line as Line) returns Header
     require returns_word.spelling == "returns" otherwise InvalidInput
     let result_type = declared_type(line.text, returns_word.end)
     let output = result_type.kind
+    require starts_with(output, "%record.") == false or layout_index(layouts, output) >= 0 otherwise InvalidInput
     require next_token(line.text, result_type.end).spelling == "" otherwise InvalidInput
     if name.spelling == "main"
-        require size == 0 and starts_with(output, "[") == false otherwise InvalidInput
+        require size == 0 and (output == "i64" or output == "i1" or output == "%byg.text") otherwise InvalidInput
     if starts_with(name.spelling, "test_")
         require output == "i1" and size == 0 otherwise InvalidInput
     let parameters = Bindings(names = names, values = values, types = types, mutable = mutable, size = size)
@@ -141,6 +145,8 @@ record Functions
     names as Array<Text, 32>
     inputs as Array<Text, 32>
     outputs as Array<Text, 32>
+    layouts as Layouts
+    ends as Array<Integer, 32>
     starts as Array<Integer, 32>
     bodies as Array<Integer, 32>
     failures as Array<Text, 32>
@@ -174,6 +180,8 @@ function declarations(source as Text) returns Functions
     variable names = repeat("", 32)
     variable inputs = repeat("", 32)
     variable outputs = repeat("", 32)
+    variable layouts = empty_layouts()
+    variable ends = repeat(byte_count(source), 32)
     variable starts = repeat(0, 32)
     variable bodies = repeat(0, 32)
     variable failures = repeat("", 32)
@@ -193,27 +201,37 @@ function declarations(source as Text) returns Functions
             set index = line.next
             if line.first.spelling != ""
                 if line.first.start == 0
-                    if line.first.spelling == "module"
-                        require named == false and size == 0 and valid_module(line) otherwise InvalidInput
-                        set named = true
+                    if size > 0 and ends[size - 1] == byte_count(source)
+                        set ends[size - 1] = line.start
+                    if line.first.spelling == "record"
+                        set layouts = add_layout(layouts, source, line)
+                        set index = layouts.next
                     else
-                        require size < count(names) otherwise InvalidInput
-                        let signature = header(line)
-                        variable prior = 0
-                        while prior < size
-                            require names[prior] != signature.name otherwise InvalidInput
-                            set prior = prior + 1
-                        if signature.name == "main"
-                            set entry = size
-                        set names[size] = signature.name
-                        set inputs[size] = signature.inputs
-                        set outputs[size] = signature.output
-                        set starts[size] = line.start
-                        let clause = failure_clause(source, line.next)
-                        set failures[size] = clause.tags
-                        set bodies[size] = clause.body
-                        set size = size + 1
+                        if line.first.spelling == "module"
+                            require named == false and size == 0 and layouts.size == 0 and valid_module(line) otherwise InvalidInput
+                            set named = true
+                        else
+                            require line.first.spelling == "function" and size < count(names) otherwise InvalidInput
+                            set starts[size] = line.start
+                            let clause = failure_clause(source, line.next)
+                            set failures[size] = clause.tags
+                            set bodies[size] = clause.body
+                            set size = size + 1
                 else
                     require size > 0 otherwise InvalidInput
-    require size > 0 and (named or entry >= 0) otherwise InvalidInput
-    return Functions(names = names, inputs = inputs, outputs = outputs, starts = starts, bodies = bodies, failures = failures, size = size, entry = entry)
+    require size > 0 and validate_layouts(layouts) otherwise InvalidInput
+    set index = 0
+    while index < size
+        let signature = header(source_line(source, starts[index]), layouts)
+        variable prior = 0
+        while prior < index
+            require names[prior] != signature.name otherwise InvalidInput
+            set prior = prior + 1
+        if signature.name == "main"
+            set entry = index
+        set names[index] = signature.name
+        set inputs[index] = signature.inputs
+        set outputs[index] = signature.output
+        set index = index + 1
+    require named or entry >= 0 otherwise InvalidInput
+    return Functions(names = names, inputs = inputs, outputs = outputs, layouts = layouts, ends = ends, starts = starts, bodies = bodies, failures = failures, size = size, entry = entry)
