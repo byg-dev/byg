@@ -202,7 +202,7 @@ pub fn lower(p: &Program, entry: &str) -> Result<String> {
 declare {i64,i1} @llvm.ssub.with.overflow.i64(i64,i64)
 declare {i64,i1} @llvm.smul.with.overflow.i64(i64,i64)
 declare void @exit(i32) noreturn
-declare i32 @printf(ptr, ...)
+declare i32 @printf(i8*, ...)
 @fmt = private constant [6 x i8] c"%lld\0A\00"
 "#,
         ),
@@ -216,7 +216,7 @@ declare i32 @printf(ptr, ...)
         Type::Bool => "zext i1 %value to i64",
         Type::Integer => "add i64 %value, 0",
     };
-    writeln!(b.text,"define i32 @main() {{\n  %value = call {} @byg_{entry}()\n  %result = {conversion}\n  call i32 (ptr, ...) @printf(ptr @fmt, i64 %result)\n  ret i32 0\n}}",f.result.llvm()).expect("write string");
+    writeln!(b.text,"define i32 @main() {{\n  %value = call {} @byg_{entry}()\n  %result = {conversion}\n  call i32 (ptr, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 %result)\n  ret i32 0\n}}",f.result.llvm()).expect("write string");
     Ok(b.text)
 }
 

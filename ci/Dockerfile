@@ -1,4 +1,4 @@
-FROM rust:1.95.0-slim-bookworm
+FROM rust:1.95.0-slim-bookworm@sha256:d7482085ff5b415f84dba5647ae71606650bdef00db7aeb69f4b3d170c3e4082
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends \
     clang curl ca-certificates git libicu72 libkrb5-3 libssl3 liblttng-ust1 libunwind8 zlib1g \

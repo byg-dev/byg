@@ -6,4 +6,3 @@
 (allow file-read* (subpath (param "TOOLCHAIN")))
 (allow file-read* file-write* (subpath (param "RUNNER")))
 (deny appleevent-send)
-

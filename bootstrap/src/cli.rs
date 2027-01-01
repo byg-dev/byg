@@ -194,7 +194,7 @@ fn verify_workspace(cmd: &str) -> std::result::Result<Value, Vec<Diagnostic>> {
     let single = |e| vec![e];
     let cache = Cache::new(workspace::verify(Path::new("main.byg")).map_err(single)?);
     let mut groups = BTreeMap::new();
-    workspace::discover(Path::new("."), &mut groups).map_err(single)?;
+    workspace::discover(Path::new("."), Path::new("."), &mut groups).map_err(single)?;
     if groups.is_empty() {
         return Err(vec![Diagnostic::new(
             "BYG4008",

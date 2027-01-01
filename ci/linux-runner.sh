@@ -23,4 +23,3 @@ docker run --rm -i "$@" "$image" bash -ec '
         --runnergroup byg-bootstrap --name "$1" --labels "$1" --work _work
 ' bash "$label"
 docker run -d "$@" --name "$label" --restart unless-stopped "$image"
-

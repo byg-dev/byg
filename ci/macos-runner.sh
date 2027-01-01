@@ -10,4 +10,3 @@ exec /usr/bin/sandbox-exec -D ACCOUNT="$HOME" -D PARENT="$(dirname "$root")" \
     PATH="$toolchain/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
     LANG=en_US.UTF-8 DOTNET_CLI_HOME="$root/home" \
     /bin/bash ./run.sh
-

@@ -96,6 +96,8 @@ pub fn verify(path: &Path) -> Result<String> {
                     "manifest or tool drift detected. Review the inputs before running byg lock",
                 ));
             }
+            // A file-scoped invocation cannot bypass the workspace API gate.
+            discover(dir, dir, &mut std::collections::BTreeMap::new())?;
             return Ok(expected);
         }
         if dir.join(".git").try_exists()? {
@@ -204,6 +206,7 @@ pub fn docs(path: &Path, p: &Program, g: &Graph, check: bool) -> Result<Value> {
 }
 
 pub fn discover(
+    root: &Path,
     dir: &Path,
     groups: &mut std::collections::BTreeMap<PathBuf, Vec<PathBuf>>,
 ) -> Result<()> {
@@ -213,10 +216,16 @@ pub fn discover(
         let path = entry.path();
         let kind = entry.file_type()?;
         let name = entry.file_name();
+        if kind.is_symlink()
+            && (dir != root || matches!(name.to_str(), Some("services" | "packages" | "api")))
+        {
+            return Err(Diagnostic::new(
+                "BYG4007",
+                "workspace discovery cannot verify symbolic links",
+            ));
+        }
         if kind.is_dir() {
-            if dir == Path::new(".")
-                && !matches!(name.to_str(), Some("services" | "packages" | "api"))
-            {
+            if dir == root && !matches!(name.to_str(), Some("services" | "packages" | "api")) {
                 continue;
             }
             if name == ".byg" {
@@ -228,7 +237,7 @@ pub fn discover(
                     format!("nested workspace {} is unsupported", path.display()),
                 ));
             }
-            discover(&path, groups)?;
+            discover(root, &path, groups)?;
         } else if path.extension().is_some_and(|s| s == "proto") {
             return Err(Diagnostic::new(
                 "BYG5001",
