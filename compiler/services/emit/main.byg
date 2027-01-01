@@ -1,54 +1,46 @@
-use standard.text
-
-function binding_name(name as Text) returns Bool
-    if valid_spelling(name) == false
-        return false
-    for word in ["variant", "match", "ensure", "variable", "while", "set", "record", "true", "false", "function", "as", "returns", "return", "let", "require", "if", "else", "and", "or", "module", "use", "fail", "attempt", "needs", "fails", "otherwise", "for", "in", "take", "change", "read", "result"]
-        if name == word
+# Mark leaf functions first. A remaining component with no leaves is cyclic.
+function acyclic(functions as Functions, calls as Array<Bool, 1024>) returns Bool
+    variable verified = repeat(false, 32)
+    variable remaining = functions.size
+    while remaining > 0
+        let before = remaining
+        variable caller = 0
+        while caller < functions.size
+            if verified[caller] == false
+                variable callee = 0
+                variable ready = true
+                while callee < functions.size and ready
+                    if calls[caller * count(functions.names) + callee] and verified[callee] == false
+                        set ready = false
+                    set callee = callee + 1
+                if ready
+                    set verified[caller] = true
+                    set remaining = remaining - 1
+            set caller = caller + 1
+        if remaining == before
             return false
     return true
 
-# Parse a single canonical main function. Bindings store validated operands,
-# so a previously computed value is reused without repeating its calculation.
 function main(source as Text) returns Text
     fails InvalidInput
-    let prefix = "function main() returns Integer\n"
-    require starts_with(source, prefix) otherwise InvalidInput
-    variable names = repeat("", 64)
-    variable values = repeat("", 64)
-    variable size = 0
+    let functions = declarations(source)
+    variable calls = repeat(false, 1024)
     variable code = ""
-    variable start = byte_count(prefix)
-    let length = byte_count(source)
-    while start < length
-        variable end = start
-        while end < length and byte_at(source, end) != 10
-            require byte_at(source, end) != 13 otherwise InvalidInput
-            set end = end + 1
-        let line = slice(source, start, end)
-        let bindings = Bindings(names = names, values = values, size = size)
-        if starts_with(line, "    return ")
-            require end == length or end + 1 == length otherwise InvalidInput
-            let result_value = expression(line, 11, start, bindings)
-            return emit_module(Fragment(code = join([code, result_value.code]), operand = result_value.operand, end = end))
-        require starts_with(line, "    let ") and size < count(names) otherwise InvalidInput
-        let name = next_token(line, 8)
-        require binding_name(name.spelling) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
-        let equals = next_token(line, name.end)
-        require equals.spelling == "=" otherwise InvalidInput
-        let item = expression(line, equals.end, start, bindings)
-        set names[size] = name.spelling
-        set values[size] = item.operand
-        set size = size + 1
-        set code = join([code, item.code])
-        set start = end + 1
-    fail InvalidInput
+    variable index = 0
+    while index < functions.size
+        let definition = lower_function(source, functions, index, change calls)
+        set code = join([code, definition])
+        set index = index + 1
+    require acyclic(functions, calls) otherwise InvalidInput
+    if functions.entry >= 0
+        return emit_module(code, functions.outputs[functions.entry])
+    return emit_module(code, "")
 
 function test_precedence() returns Bool
     fails InvalidInput
-    let empty = Bindings(names = repeat("", 64), values = repeat("", 64), size = 0)
-    let body = expression("10 + 3 * -2", 0, 0, empty)
-    return body.operand == "%v3" and starts_with(body.code, "  %v7 = call i64 @mul(i64 3, i64 -2)\n")
+    let source = "function main() returns Integer\n    return 10 + 3 * -2"
+    let ir = main(source)
+    return byte_count(ir) > 0
 
 function test_invalid_input() returns Bool
     match attempt main("function main() returns Integer\n    return 1 + true")

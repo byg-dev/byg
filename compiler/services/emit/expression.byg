@@ -1,36 +1,19 @@
-use packages.frontend
-use standard.numbers
-
 record Fragment
     code as Text
     operand as Text
-    end as Integer
+    kind as Text
 
-record Bindings
-    names as Array<Text, 64>
-    values as Array<Text, 64>
-    size as Integer
-
-function lookup(bindings as Bindings, name as Text) returns Integer
-    variable index = 0
-    while index < bindings.size
-        if bindings.names[index] == name
-            return index
-        set index = index + 1
-    return -1
-
-function operand(line as Text, token as Token, bindings as Bindings) returns Fragment
-    fails InvalidInput
-    let index = lookup(bindings, token.spelling)
-    if index >= 0
-        return Fragment(code = "", operand = bindings.values[index], end = token.end)
-    variable last = token
-    variable spelling = token.spelling
-    if spelling == "-"
-        set last = next_token(line, token.end)
-        set spelling = join(["-", last.spelling])
-    let value = parse_integer(spelling)
-    return Fragment(code = "", operand = decimal(value), end = last.end)
+function rank(symbol as Text) returns Integer
+    if symbol == "or"
+        return 1
+    if symbol == "and"
+        return 2
+    for comparison in ["==", "!=", "<=", ">="]
+        if comparison == symbol
+            return 3
+    if byte_count(symbol) == 1
+        return single_operator(byte_at(symbol, 0))
+    return 0
 
 function operation(symbol as Text) returns Text
     fails InvalidInput
@@ -44,19 +27,80 @@ function operation(symbol as Text) returns Text
         return "@div"
     fail InvalidInput
 
-function rank(symbol as Text) returns Integer
-    if byte_count(symbol) == 1
-        return single_operator(byte_at(symbol, 0))
-    return 0
-
-# Operator byte offsets are unique across the source. Never copy a user
-# identifier into LLVM. The stacks cap live values and nesting independently.
-function expression(line as Text, start as Integer, base as Integer, bindings as Bindings) returns Fragment
+function predicate(symbol as Text) returns Text
     fails InvalidInput
-    require token_count(line) <= 256 otherwise InvalidInput
+    if symbol == "=="
+        return "eq"
+    if symbol == "!="
+        return "ne"
+    if symbol == "<"
+        return "slt"
+    if symbol == ">"
+        return "sgt"
+    if symbol == "<="
+        return "sle"
+    if symbol == ">="
+        return "sge"
+    fail InvalidInput
+
+# Open the conditional before generating the right operand. Both arms use a
+# named final block so nested expressions can branch without changing the phi.
+function open_logical(symbol as Text, left as Text, id as Text) returns Text
+    let short = join(["label %short", id])
+    let evaluate = join(["label %right", id])
+    variable labels = join([evaluate, ", ", short])
+    if symbol == "or"
+        set labels = join([short, ", ", evaluate])
+    return join(["  br i1 ", left, ", ", labels, "\nshort", id, ":\n  br label %merge", id, "\nright", id, ":\n"])
+
+function combine(symbol as Text, offset as Integer, left as Text, right as Text, kind as Text) returns Fragment
+    fails InvalidInput
+    let id = decimal(offset)
+    let name = join(["%v", id])
+    if symbol == "and" or symbol == "or"
+        require kind == "i1" otherwise InvalidInput
+        variable skip = "false"
+        if symbol == "or"
+            set skip = "true"
+        let end = join(["  br label %done", id, "\ndone", id, ":\n  br label %merge", id, "\nmerge", id, ":\n"])
+        let phi = join(["  ", name, " = phi i1 [", skip, ", %short", id, "], [", right, ", %done", id, "]\n"])
+        return Fragment(code = join([end, phi]), operand = name, kind = "i1")
+    require kind == "i64" or symbol == "==" or symbol == "!=" otherwise InvalidInput
+    if rank(symbol) == 3
+        let compare = join(["  ", name, " = icmp ", predicate(symbol), " ", kind, " ", left, ", ", right, "\n"])
+        return Fragment(code = compare, operand = name, kind = "i1")
+    let instruction = join(["  ", name, " = call i64 ", operation(symbol), "(i64 ", left, ", i64 ", right, ")\n"])
+    return Fragment(code = instruction, operand = name, kind = "i64")
+
+function call_instruction(functions as Functions, target as Integer, offset as Integer, values as Array<Text, 65>, types as Array<Text, 65>, first as Integer, end as Integer) returns Fragment
+    fails InvalidInput
+    variable inputs = ""
+    variable arguments = ""
+    variable index = first
+    while index < end
+        if index > first
+            set arguments = join([arguments, ", "])
+        set arguments = join([arguments, types[index], " ", values[index]])
+        set inputs = join([inputs, types[index]])
+        set index = index + 1
+    require inputs == functions.inputs[target] otherwise InvalidInput
+    let name = join(["%v", decimal(offset)])
+    let kind = functions.outputs[target]
+    let instruction = join(["  ", name, " = call ", kind, " @byg.", functions.names[target], "(", arguments, ")\n"])
+    return Fragment(code = instruction, operand = name, kind = kind)
+
+# Use the operator's byte offset as its unique LLVM name. An open parenthesis
+# records how many slots belonged to the surrounding expression.
+function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>) returns Fragment
+    fails InvalidInput
+    require token_count(line.text) <= 256 otherwise InvalidInput
     variable operators = repeat("", 64)
     variable offsets = repeat(0, 64)
+    variable targets = repeat(-1, 64)
+    variable bases = repeat(0, 64)
+    variable commas = repeat(0, 64)
     variable values = repeat("", 65)
+    variable types = repeat("", 65)
     variable top = 0
     variable size = 0
     variable depth = 0
@@ -64,44 +108,90 @@ function expression(line as Text, start as Integer, base as Integer, bindings as
     variable expecting_value = true
     variable code = ""
     while true
-        let token = next_token(line, index)
+        let token = next_token(line.text, index)
         let symbol = token.spelling
         set index = token.end
-        if expecting_value
-            if symbol == "("
+        if expecting_value and symbol != ")"
+            variable target = -1
+            if valid_spelling(symbol)
+                let following = next_token(line.text, index)
+                if following.spelling == "("
+                    set target = find_function(functions, symbol)
+                    require target >= 0 otherwise InvalidInput
+                    set index = following.end
+            if symbol == "(" or target >= 0
                 require top < count(operators) and depth < 40 otherwise InvalidInput
-                set operators[top] = symbol
+                set operators[top] = "("
+                set offsets[top] = line.start + token.start
+                set targets[top] = target
+                set bases[top] = size
+                set commas[top] = 0
                 set top = top + 1
                 set depth = depth + 1
             else
-                let item = operand(line, token, bindings)
                 require size < count(values) otherwise InvalidInput
-                set values[size] = item.operand
+                let binding = lookup(bindings, symbol)
+                if binding >= 0
+                    set values[size] = bindings.values[binding]
+                    set types[size] = bindings.types[binding]
+                else
+                    if symbol == "true" or symbol == "false"
+                        set values[size] = symbol
+                        set types[size] = "i1"
+                    else
+                        variable spelling = symbol
+                        if symbol == "-"
+                            let number = next_token(line.text, index)
+                            set spelling = join(["-", number.spelling])
+                            set index = number.end
+                        set values[size] = decimal(parse_integer(spelling))
+                        set types[size] = "i64"
                 set size = size + 1
-                set index = item.end
                 set expecting_value = false
         else
+            if expecting_value
+                require top > 0 and operators[top - 1] == "(" and targets[top - 1] >= 0 and size == bases[top - 1] otherwise InvalidInput
             let priority = rank(symbol)
-            require symbol == "" or symbol == ")" or priority >= 4 otherwise InvalidInput
+            require symbol == "" or symbol == ")" or symbol == "," or priority > 0 otherwise InvalidInput
             while top > 0 and operators[top - 1] != "(" and rank(operators[top - 1]) >= priority
-                require size >= 2 otherwise InvalidInput
+                require size >= 2 and types[size - 1] == types[size - 2] otherwise InvalidInput
                 set top = top - 1
-                let name = join(["%v", decimal(offsets[top])])
-                let instruction = join(["  ", name, " = call i64 ", operation(operators[top]), "(i64 ", values[size - 2], ", i64 ", values[size - 1], ")\n"])
-                set code = join([code, instruction])
+                let combined = combine(operators[top], offsets[top], values[size - 2], values[size - 1], types[size - 1])
+                set code = join([code, combined.code])
                 set size = size - 1
-                set values[size - 1] = name
+                set values[size - 1] = combined.operand
+                set types[size - 1] = combined.kind
             if symbol == ""
                 require top == 0 and size == 1 otherwise InvalidInput
-                return Fragment(code = code, operand = values[0], end = index)
-            if symbol == ")"
-                require top > 0 and depth > 0 otherwise InvalidInput
-                set top = top - 1
-                set depth = depth - 1
-            else
-                require top < count(operators) otherwise InvalidInput
-                set operators[top] = symbol
-                set offsets[top] = base + token.start
-                set top = top + 1
+                return Fragment(code = code, operand = values[0], kind = types[0])
+            if symbol == ","
+                require top > 0 and targets[top - 1] >= 0 and size == bases[top - 1] + commas[top - 1] + 1 otherwise InvalidInput
+                set commas[top - 1] = commas[top - 1] + 1
                 set expecting_value = true
+            else
+                if symbol == ")"
+                    require top > 0 and depth > 0 otherwise InvalidInput
+                    set top = top - 1
+                    set depth = depth - 1
+                    require expecting_value or size == bases[top] + commas[top] + 1 otherwise InvalidInput
+                    let target = targets[top]
+                    if target >= 0
+                        let first = bases[top]
+                        require first < count(values) otherwise InvalidInput
+                        let call = call_instruction(functions, target, offsets[top], values, types, first, size)
+                        set calls[caller * count(functions.names) + target] = true
+                        set code = join([code, call.code])
+                        set values[first] = call.operand
+                        set types[first] = call.kind
+                        set size = first + 1
+                    set expecting_value = false
+                else
+                    require top < count(operators) otherwise InvalidInput
+                    if symbol == "and" or symbol == "or"
+                        require size > 0 and types[size - 1] == "i1" otherwise InvalidInput
+                        set code = join([code, open_logical(symbol, values[size - 1], decimal(line.start + token.start))])
+                    set operators[top] = symbol
+                    set offsets[top] = line.start + token.start
+                    set top = top + 1
+                    set expecting_value = true
     fail InvalidInput

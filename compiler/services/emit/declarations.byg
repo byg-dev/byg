@@ -1,0 +1,175 @@
+use packages.frontend
+use standard.numbers
+use standard.text
+
+record Line
+    text as Text
+    start as Integer
+    next as Integer
+    first as Token
+
+function source_line(source as Text, start as Integer) returns Line
+    fails InvalidInput
+    let size = byte_count(source)
+    variable end = start
+    while end < size and byte_at(source, end) != 10
+        require byte_at(source, end) != 13 otherwise InvalidInput
+        set end = end + 1
+    let text = slice(source, start, end)
+    return Line(text = text, start = start, next = end + 1, first = next_token(text, 0))
+
+function binding_name(name as Text) returns Bool
+    if valid_spelling(name) == false
+        return false
+    for word in ["variant", "match", "ensure", "variable", "while", "set", "record", "true", "false", "function", "as", "returns", "return", "let", "require", "if", "else", "and", "or", "module", "use", "fail", "attempt", "needs", "fails", "otherwise", "for", "in", "take", "change", "read", "result"]
+        if name == word
+            return false
+    return true
+
+function scalar_type(name as Text) returns Text
+    fails InvalidInput
+    if name == "Integer"
+        return "i64"
+    if name == "Bool"
+        return "i1"
+    fail InvalidInput
+
+record Bindings
+    names as Array<Text, 64>
+    values as Array<Text, 64>
+    types as Array<Text, 64>
+    size as Integer
+
+function lookup(bindings as Bindings, name as Text) returns Integer
+    variable index = 0
+    while index < bindings.size
+        if bindings.names[index] == name
+            return index
+        set index = index + 1
+    return -1
+
+record Header
+    name as Text
+    parameters as Bindings
+    inputs as Text
+    output as Text
+    definition as Text
+
+function header(line as Line) returns Header
+    fails InvalidInput
+    require line.first.spelling == "function" and line.first.start == 0 otherwise InvalidInput
+    require token_count(line.text) <= 256 otherwise InvalidInput
+    let name = next_token(line.text, line.first.end)
+    require binding_name(name.spelling) otherwise InvalidInput
+    for builtin in ["byte_count", "byte_at", "slice", "count", "join", "repeat", "unix_seconds"]
+        require name.spelling != builtin otherwise InvalidInput
+    let opening = next_token(line.text, name.end)
+    require opening.spelling == "(" otherwise InvalidInput
+    variable names = repeat("", 64)
+    variable types = repeat("", 64)
+    variable values = repeat("", 64)
+    variable size = 0
+    variable definition = ""
+    variable inputs = ""
+    variable token = next_token(line.text, opening.end)
+    while token.spelling != ")"
+        require size < count(names) and binding_name(token.spelling) otherwise InvalidInput
+        variable previous = 0
+        while previous < size
+            require names[previous] != token.spelling otherwise InvalidInput
+            set previous = previous + 1
+        let separator = next_token(line.text, token.end)
+        require separator.spelling == "as" otherwise InvalidInput
+        let kind = next_token(line.text, separator.end)
+        let ty = scalar_type(kind.spelling)
+        let value = join(["%p", decimal(size)])
+        set names[size] = token.spelling
+        set types[size] = ty
+        set values[size] = value
+        set inputs = join([inputs, ty])
+        set definition = join([definition, ty, " ", value])
+        set size = size + 1
+        set token = next_token(line.text, kind.end)
+        if token.spelling != ")"
+            require token.spelling == "," otherwise InvalidInput
+            set token = next_token(line.text, token.end)
+            require token.spelling != ")" otherwise InvalidInput
+            set definition = join([definition, ", "])
+    let returns_word = next_token(line.text, token.end)
+    require returns_word.spelling == "returns" otherwise InvalidInput
+    let result_type = next_token(line.text, returns_word.end)
+    let output = scalar_type(result_type.spelling)
+    require next_token(line.text, result_type.end).spelling == "" otherwise InvalidInput
+    if name.spelling == "main"
+        require size == 0 otherwise InvalidInput
+    if starts_with(name.spelling, "test_")
+        require output == "i1" and size == 0 otherwise InvalidInput
+    let parameters = Bindings(names = names, values = values, types = types, size = size)
+    return Header(name = name.spelling, parameters = parameters, inputs = inputs, output = output, definition = definition)
+
+record Functions
+    names as Array<Text, 32>
+    inputs as Array<Text, 32>
+    outputs as Array<Text, 32>
+    starts as Array<Integer, 32>
+    size as Integer
+    entry as Integer
+
+function find_function(functions as Functions, name as Text) returns Integer
+    variable index = 0
+    while index < functions.size
+        if functions.names[index] == name
+            return index
+        set index = index + 1
+    return -1
+
+function valid_module(line as Line) returns Bool
+    fails InvalidInput
+    variable part = next_token(line.text, line.first.end)
+    while binding_name(part.spelling)
+        let separator = next_token(line.text, part.end)
+        if separator.spelling == ""
+            return true
+        if separator.spelling != "."
+            return false
+        set part = next_token(line.text, separator.end)
+    return false
+
+# Collect every signature before checking any call. A named module can be
+# compiled without main and linked into a separate verification harness.
+function declarations(source as Text) returns Functions
+    fails InvalidInput
+    variable names = repeat("", 32)
+    variable inputs = repeat("", 32)
+    variable outputs = repeat("", 32)
+    variable starts = repeat(0, 32)
+    variable size = 0
+    variable entry = -1
+    variable named = false
+    variable index = 0
+    while index < byte_count(source)
+        let line = source_line(source, index)
+        set index = line.next
+        if line.first.spelling != ""
+            if line.first.start == 0
+                if line.first.spelling == "module"
+                    require named == false and size == 0 and valid_module(line) otherwise InvalidInput
+                    set named = true
+                else
+                    require size < count(names) otherwise InvalidInput
+                    let signature = header(line)
+                    variable prior = 0
+                    while prior < size
+                        require names[prior] != signature.name otherwise InvalidInput
+                        set prior = prior + 1
+                    if signature.name == "main"
+                        set entry = size
+                    set names[size] = signature.name
+                    set inputs[size] = signature.inputs
+                    set outputs[size] = signature.output
+                    set starts[size] = line.start
+                    set size = size + 1
+            else
+                require size > 0 otherwise InvalidInput
+    require size > 0 and (named or entry >= 0) otherwise InvalidInput
+    return Functions(names = names, inputs = inputs, outputs = outputs, starts = starts, size = size, entry = entry)

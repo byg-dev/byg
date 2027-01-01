@@ -19,9 +19,14 @@ function division() returns Text
     let check = "  %overflow = and i1 %minimum, %negative\n  %bad = or i1 %zero, %overflow\n  br i1 %bad, label %error, label %ok\n"
     return join([signature, zero, minimum_value, check, checked_result("  %value = sdiv i64 %a, %b\n")])
 
-function emit_module(body as Fragment) returns Text
+function emit_module(code as Text, output as Text) returns Text
     let external = "declare void @exit(i32) noreturn\ndeclare i32 @printf(i8*, ...)\n"
     let format = "@fmt = private constant [6 x i8] c\"%lld\\0A\\00\"\n"
     let operators = join([arithmetic("add"), arithmetic("sub"), arithmetic("mul"), division()])
     let print = "  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 "
-    return join([external, format, operators, "define i32 @main() {\n", body.code, print, body.operand, ")\n  ret i32 0\n}"])
+    if output == ""
+        return join([external, operators, code])
+    variable call = "  %answer = call i64 @byg.main()\n"
+    if output == "i1"
+        set call = "  %flag = call i1 @byg.main()\n  %answer = zext i1 %flag to i64\n"
+    return join([external, format, operators, code, "define i32 @main() {\n", call, print, "%answer)\n  ret i32 0\n}"])

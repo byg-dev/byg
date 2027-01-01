@@ -1,0 +1,98 @@
+# An if keeps the number of visible bindings and a pair of LLVM destinations.
+# A value created inside a branch can never escape to its sibling or parent.
+function lower_function(source as Text, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>) returns Text
+    fails InvalidInput
+    let declaration = source_line(source, functions.starts[caller])
+    let signature = header(declaration)
+    variable names = signature.parameters.names
+    variable values = signature.parameters.values
+    variable types = signature.parameters.types
+    variable size = signature.parameters.size
+    variable labels = repeat("", 40)
+    variable scopes = repeat(0, 40)
+    variable alternative = repeat(false, 40)
+    variable returned = repeat(false, 40)
+    variable depth = 0
+    variable terminated = false
+    variable empty = true
+    variable code = join(["define ", signature.output, " @byg.", signature.name, "(", signature.definition, ") {\n"])
+    variable end = byte_count(source)
+    if caller + 1 < functions.size
+        set end = functions.starts[caller + 1]
+    variable index = declaration.next
+    while index < end
+        let line = source_line(source, index)
+        set index = line.next
+        let action = line.first.spelling
+        if action != ""
+            let indent = line.first.start
+            require indent >= 4 otherwise InvalidInput
+            let level = indent / 4 - 1
+            require level <= depth and indent == (level + 1) * 4 otherwise InvalidInput
+            while depth > level and (action != "else" or depth > level + 1)
+                require empty == false otherwise InvalidInput
+                set depth = depth - 1
+                set size = scopes[depth]
+                let id = labels[depth]
+                if terminated == false
+                    set code = join([code, "  br label %end", id, "\n"])
+                if alternative[depth] == false
+                    set code = join([code, "else", id, ":\n  br label %end", id, "\n"])
+                set terminated = terminated and alternative[depth] and returned[depth]
+                if terminated == false
+                    set code = join([code, "end", id, ":\n"])
+            if action == "else"
+                require depth == level + 1 and empty == false and alternative[level] == false otherwise InvalidInput
+                require next_token(line.text, line.first.end).spelling == "" otherwise InvalidInput
+                set alternative[level] = true
+                set returned[level] = terminated
+                set size = scopes[level]
+                if terminated == false
+                    set code = join([code, "  br label %end", labels[level], "\n"])
+                set code = join([code, "else", labels[level], ":\n"])
+                set terminated = false
+                set empty = true
+            else
+                require terminated == false otherwise InvalidInput
+                set empty = false
+                let bindings = Bindings(names = names, values = values, types = types, size = size)
+                variable start = line.first.end
+                variable binding = ""
+                if action == "let"
+                    let name = next_token(line.text, start)
+                    require size < count(names) and binding_name(name.spelling) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
+                    let equals = next_token(line.text, name.end)
+                    require equals.spelling == "=" otherwise InvalidInput
+                    set start = equals.end
+                    set binding = name.spelling
+                let item = expression(line, start, bindings, functions, caller, change calls)
+                set code = join([code, item.code])
+                if action == "let"
+                    set names[size] = binding
+                    set values[size] = item.operand
+                    set types[size] = item.kind
+                    set size = size + 1
+                if action == "return"
+                    require item.kind == signature.output otherwise InvalidInput
+                    set code = join([code, "  ret ", item.kind, " ", item.operand, "\n"])
+                    set terminated = true
+                if action == "if"
+                    require item.kind == "i1" and depth < count(labels) otherwise InvalidInput
+                    let id = decimal(line.start)
+                    set code = join([code, "  br i1 ", item.operand, ", label %then", id, ", label %else", id, "\nthen", id, ":\n"])
+                    set labels[depth] = id
+                    set scopes[depth] = size
+                    set alternative[depth] = false
+                    set returned[depth] = false
+                    set depth = depth + 1
+                    set empty = true
+                if action == "require"
+                    require item.kind == "i1" otherwise InvalidInput
+                    let id = decimal(line.start)
+                    set code = join([code, "  br i1 ", item.operand, ", label %pass", id, ", label %fail", id, "\nfail", id, ":\n  call void @exit(i32 41)\n  unreachable\npass", id, ":\n"])
+                require action == "let" or action == "return" or action == "if" or action == "require" otherwise InvalidInput
+    require terminated otherwise InvalidInput
+    while depth > 0
+        set depth = depth - 1
+        require alternative[depth] and returned[depth] otherwise InvalidInput
+    return join([code, "}\n"])
