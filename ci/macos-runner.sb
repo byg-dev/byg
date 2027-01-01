@@ -1,0 +1,9 @@
+;; The runner account supplies absolute paths at launch.
+(version 1)
+(allow default)
+(deny file-read* file-write* (subpath "/Users"))
+(allow file-read* (literal "/Users") (literal (param "ACCOUNT")) (literal (param "PARENT")))
+(allow file-read* (subpath (param "TOOLCHAIN")))
+(allow file-read* file-write* (subpath (param "RUNNER")))
+(deny appleevent-send)
+
