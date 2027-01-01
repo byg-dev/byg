@@ -13,7 +13,8 @@ const HELP: &str = "Byg · native bootstrap
   byg init [--dry-run]                create a standalone program here
   byg check [FILE]                    verify types and contracts' shape
   byg explain CODE                    explain a diagnostic and suggest a next step
-  byg cache status [FILE]             preview local check and test reuse without writing\n  byg changes BEFORE AFTER            compare checked sources and list affected tests
+  byg cache status [FILE]             preview local check and test reuse without writing
+  byg changes BEFORE AFTER            compare checked sources and list affected tests
   byg inspect affected packages.NAME.FUNCTION  trace tests across a workspace
   byg inspect [FILE]                  show calls, checks and behavior keys
   byg inspect QUERY NAME [FILE]       symbol, callers, dependencies, effects or affected

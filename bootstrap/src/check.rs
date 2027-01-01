@@ -755,6 +755,14 @@ impl Graph {
         seen
     }
 
+    pub fn callers_of(&self, name: &str) -> impl Iterator<Item = &str> {
+        self.callers
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+    }
+
     pub fn affected<'a>(&'a self, name: &'a str) -> BTreeMap<&'a str, Vec<&'a str>> {
         let mut paths = BTreeMap::from([(name, vec![name])]);
         let mut queue = std::collections::VecDeque::from([name]);
@@ -791,20 +799,12 @@ impl Graph {
             .functions
             .get(name)
             .ok_or_else(|| Diagnostic::new("BYG2008", format!("unknown symbol {name}")))?;
-        let callers = |n: &str| {
-            self.callers
-                .get(n)
-                .into_iter()
-                .flatten()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-        };
         let answer = match kind {
             "symbol" => json!({"line":f.line,"signature":f.signature(name)}),
             "effects" => {
                 json!({"external":if f.needs_clock {vec!["clock"]} else {vec![]},"fails":f.fails,"parameters":f.access,"scope":"bootstrap"})
             }
-            "callers" => json!(callers(name)),
+            "callers" => json!(self.callers_of(name).collect::<Vec<_>>()),
             "dependencies" => json!(self.calls[name]),
             "affected" => {
                 let paths = self.affected(name);

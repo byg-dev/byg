@@ -1567,3 +1567,48 @@ fn cache_preview_covers_workspace_groups_and_does_not_publish_test_results() {
     assert_eq!(actual["result"]["reused"], orders["tests"]["wouldReuse"]);
     assert_eq!(actual["result"]["passed"], json!(["test_total"]));
 }
+
+#[test]
+fn markdown_tracks_calls_contracts_and_failure_codes_without_literal_contents() {
+    let source = r#"function hold(stock as Integer) returns Integer
+    fails NotAvailable
+    ensure result >= 0
+    if stock == 0
+        require false otherwise NotAvailable
+    return stock - 1
+function checkout() returns Integer
+    fails NotAvailable
+    let private_note = "private fixture"
+    return hold(2)
+function test_checkout() returns Bool
+    fails NotAvailable
+    return checkout() == 1
+"#;
+    let dir = case(source);
+    let d = dir.path();
+    invoke(d, &["docs"], 0);
+    let out = d.join(".byg/docs/main.md");
+    let page = fs::read_to_string(&out).expect("generated page");
+    assert!(!page.contains("private fixture"));
+    assert!(page.contains("Calls [`hold`](#hold)."));
+    assert!(page.contains("Called by [`checkout`](#checkout)."));
+    assert!(page.contains("Affected tests include [`test_checkout`](#test_checkout)."));
+    assert!(page.contains("1 `require` and 1 `ensure`"));
+    assert!(page.contains("| `NotAvailable` | `NOT_AVAILABLE` | 9 | 68 |"));
+    assert_eq!(invoke(d, &["docs"], 0)["result"]["changed"], false);
+    fs::write(
+        d.join("main.byg"),
+        source.replace("return hold(2)", "return 1"),
+    )
+    .expect("remove dependency");
+    assert_eq!(
+        invoke(d, &["docs", "--check"], 1)["diagnostics"][0]["id"],
+        "BYG4005"
+    );
+    assert_eq!(fs::read_to_string(&out).expect("unchanged"), page);
+    invoke(d, &["docs"], 0);
+    let updated = fs::read_to_string(&out).expect("new page");
+    assert!(!updated.contains("Called by [`checkout`]"));
+    assert!(!updated.contains("Calls [`hold`]"));
+    invoke(d, &["docs", "--check"], 0);
+}

@@ -36,8 +36,8 @@ impl Failure {
     pub fn from_exit(exit: i32) -> Option<Self> {
         Self::ALL.into_iter().find(|f| *f as i32 == exit)
     }
-    pub fn diagnostic(self) -> Diagnostic {
-        let (code, reason, message) = match self {
+    pub fn details(self) -> (i32, &'static str, &'static str) {
+        match self {
             Self::InvalidInput => (3, "INVALID_INPUT", "Check the supplied input."),
             Self::NotFound => (5, "NOT_FOUND", "Check the resource name."),
             Self::AlreadyExists => (6, "ALREADY_EXISTS", "Choose a different resource name."),
@@ -64,7 +64,11 @@ impl Failure {
                 "Check the permissions for this operation.",
             ),
             Self::NotAuthenticated => (16, "NOT_AUTHENTICATED", "Authenticate before continuing."),
-        };
+        }
+    }
+
+    pub fn diagnostic(self) -> Diagnostic {
+        let (code, reason, message) = self.details();
         let mut diagnostic = Diagnostic::new("BYG3011", format!("{self:?}. {message}"));
         diagnostic.failure = Some(self);
         diagnostic.status = Some(Box::new(serde_json::json!({
