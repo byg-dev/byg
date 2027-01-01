@@ -801,3 +801,28 @@ fn standalone_program_validates_utf8_and_arity_before_entry() {
         Some(2)
     );
 }
+
+#[test]
+fn text_slices_preserve_utf8_and_do_not_read_past_the_end() {
+    let source = r#"function part(text as Text) returns Text
+    let middle = slice(text, 1, 7)
+    require middle == "ø💙"
+    require middle != text
+    require byte_count(middle) == 6
+    require slice(middle, 0, 0) == ""
+    require slice(middle, 6, 6) == ""
+    return slice(middle, 2, 6)
+
+function main() returns Text
+    return part("Aø💙Z")"#;
+    let dir = case(source);
+    for args in [&["interpret"][..], &["run"], &["run", "--release"]] {
+        assert_eq!(invoke(dir.path(), args, 0)["result"]["value"], "💙");
+    }
+    for (start, end) in [(-1, 0), (0, 1), (1, 2), (2, 1), (0, 3)] {
+        compare(
+            &format!("function main() returns Text\n    return slice(\"ø\", {start}, {end})"),
+            Err("BYG3005"),
+        );
+    }
+}

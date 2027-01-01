@@ -289,6 +289,9 @@ impl<'src> Tokens<'src> {
         let kind = if word.starts_with('"') {
             let text: String =
                 serde_json::from_str(word).map_err(|_| self.error("invalid text escape"))?;
+            if text.len() > i32::MAX as usize {
+                return Err(self.error("text literal exceeds the native output limit"));
+            }
             if text.contains('\0') {
                 return Err(self.error("embedded NUL is unsupported in bootstrap Text"));
             }
@@ -414,7 +417,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let mut t = Tokens::new(line, header)?;
     t.expect("function")?;
     let name = t.name()?;
-    if matches!(name.as_str(), "byte_count" | "byte_at" | "count") {
+    if matches!(name.as_str(), "byte_count" | "byte_at" | "slice" | "count") {
         return Err(t.error("reserved built-in operation"));
     }
     t.expect("(")?;

@@ -57,6 +57,7 @@ fn initialize_lexer() -> Result<(), Vec<Diagnostic>> {
     let mut p = parser::parse(include_str!("../../compiler/characters.byg"))?;
     let lexer = parser::parse(include_str!("../../compiler/lexer.byg"))?;
     p.functions.extend(lexer.functions);
+    p.records.extend(lexer.records);
     check::analyze(&p, &Cache::disabled())?;
     let mut interpreter = Interpreter::new(&p);
     let mut classes = [0; 128];

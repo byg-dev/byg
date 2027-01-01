@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 enum Value {
     Array(std::rc::Rc<[Value]>),
     Scalar(i64),
-    Text(String),
+    Text(std::rc::Rc<str>),
     Variant(String, Option<Box<Value>>),
     Record(BTreeMap<String, Value>),
 }
@@ -33,9 +33,12 @@ impl<'a> Interpreter<'a> {
         }
     }
     pub fn main_value(&mut self, inputs: &[String]) -> Result<serde_json::Value> {
-        let values = inputs.iter().cloned().map(Value::Text).collect::<Vec<_>>();
+        let values = inputs
+            .iter()
+            .map(|s| Value::Text(s.as_str().into()))
+            .collect::<Vec<_>>();
         match self.invoke("main", &values)? {
-            Value::Text(s) => Ok(s.into()),
+            Value::Text(s) => Ok(s.as_ref().into()),
             Value::Scalar(n) => Ok(n.into()),
             Value::Array(_) | Value::Record(_) | Value::Variant(..) => {
                 unreachable!("checked main result")
@@ -207,7 +210,7 @@ impl<'a> Interpreter<'a> {
                     Diagnostic::new("BYG3005", "array index outside bounds").at(line, e.column)
                 })
             }
-            Kind::Text(text) => Ok(Value::Text(text.clone())),
+            Kind::Text(text) => Ok(Value::Text(text.as_str().into())),
             Kind::Number(n) => Ok(Value::Scalar(*n)),
             Kind::Boolean(b) => Ok(Value::Scalar(i64::from(*b))),
             Kind::Name(n) => Ok(vars[n.as_str()].clone()),
@@ -238,6 +241,16 @@ impl<'a> Interpreter<'a> {
                 }
                 match (n.as_str(), values.as_slice()) {
                     ("count", [Value::Array(items)]) => Ok(Value::Scalar(items.len() as i64)),
+                    ("slice", [Value::Text(s), Value::Scalar(start), Value::Scalar(end)]) => s
+                        .get(*start as usize..*end as usize)
+                        .map(|part| Value::Text(part.into()))
+                        .ok_or_else(|| {
+                            Diagnostic::new(
+                                "BYG3005",
+                                "slice needs an ordered range on UTF-8 boundaries",
+                            )
+                            .at(line, e.column)
+                        }),
                     ("byte_count", [Value::Text(s)]) => Ok(Value::Scalar(s.len() as i64)),
                     ("byte_at", [Value::Text(s), Value::Scalar(i)]) => s
                         .as_bytes()

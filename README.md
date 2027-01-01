@@ -17,7 +17,7 @@ Byg is an open-source, native programming language designed to make software eas
 
 **Our guiding principles** are readability, human judgment and verifiable behavior. People should be able to read the code and predict what it does. Authors decide the business rules. Byg checks what they declare and shows what remains unverified.
 
-**Status · Experimental bootstrap** — Byg can compile multi-file programs with records, variants, pattern matching, fixed-size arrays, loops and runtime contracts to native executables. The [bootstrap guide](bootstrap/README.md) lists the supported syntax and current limits. The service features below are proposed.
+**Status · Experimental bootstrap** — Byg can compile multi-file programs with records, variants, pattern matching, arrays, typed failures, runtime contracts and UTF-8 inputs to native executables. The [bootstrap guide](bootstrap/README.md) lists the supported syntax and current limits. The service features below are proposed.
 
 ## Try Byg
 

@@ -119,8 +119,10 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
                 .map(|(_, ty)| ty.clone())
                 .ok_or_else(|| error(format!("{name} has no field {field}")))
         }
-        Kind::Call(n, args) if matches!(n.as_str(), "byte_count" | "byte_at") => {
-            let expected: &[Type] = if n == "byte_at" {
+        Kind::Call(n, args) if matches!(n.as_str(), "byte_count" | "byte_at" | "slice") => {
+            let expected: &[Type] = if n == "slice" {
+                &[Type::Text, Type::Integer, Type::Integer]
+            } else if n == "byte_at" {
                 &[Type::Text, Type::Integer]
             } else {
                 &[Type::Text]
@@ -133,7 +135,11 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
                     return Err(error(format!("{n} expects {ty}")));
                 }
             }
-            Ok(Type::Integer)
+            Ok(if n == "slice" {
+                Type::Text
+            } else {
+                Type::Integer
+            })
         }
         Kind::Call(n, args) => {
             let f = p
@@ -421,7 +427,7 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
 fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     match &e.kind {
         Kind::Call(n, args) => {
-            if !matches!(n.as_str(), "byte_count" | "byte_at" | "count") {
+            if !matches!(n.as_str(), "byte_count" | "byte_at" | "slice" | "count") {
                 names.insert(n.clone());
             }
             for a in args {

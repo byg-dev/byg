@@ -62,30 +62,58 @@ function transition(state as Integer, kind as Integer) returns Integer
         return 6
     return 10
 
-# Count tokens using the same transitions that the Rust seed materializes.
-function token_count(line as Text) returns Integer
+record Token
+    spelling as Text
+    start as Integer
+    end as Integer
+
+# A token spans [start, end) in UTF-8 bytes. The empty spelling marks the end.
+function next_token(line as Text, offset as Integer) returns Token
     fails InvalidInput
+    ensure result.end >= offset
+    let size = byte_count(line)
+    require offset >= 0 and offset <= size otherwise InvalidInput
     variable state = 0
-    variable index = 0
-    variable total = 0
-    while index < byte_count(line)
+    variable start = offset
+    variable index = offset
+    while index < size
         let kind = byte_class(byte_at(line, index))
         let next = transition(state, kind)
         if next == 9
-            return total
+            return Token(spelling = "", start = size, end = size)
         require next != 10 otherwise InvalidInput
-        if next == 6 or next == 7
-            set total = total + 1
-        if next >= 6
-            set state = 0
+        if next == 7
+            return Token(spelling = slice(line, start, index), start = start, end = index)
+        set index = index + 1
+        if next == 6
+            return Token(spelling = slice(line, start, index), start = start, end = index)
+        if next == 8
+            set start = index
         else
             set state = next
-        if next != 7
-            set index = index + 1
-    if state == 1 or state == 4
-        return total + 1
-    require state == 0 otherwise InvalidInput
+    require state == 0 or state == 1 or state == 4 otherwise InvalidInput
+    return Token(spelling = slice(line, start, index), start = start, end = index)
+
+function token_count(line as Text) returns Integer
+    fails InvalidInput
+    variable index = 0
+    variable total = 0
+    while index < byte_count(line)
+        let token = next_token(line, index)
+        if token.spelling == ""
+            return total
+        require token.end > index
+        set total = total + 1
+        set index = token.end
     return total
+
+function test_spans() returns Bool
+    fails InvalidInput
+    let line = "  title != \"ø#\" # note"
+    let name = next_token(line, 0)
+    let comparison = next_token(line, name.end)
+    let value = next_token(line, comparison.end)
+    return name.start == 2 and name.spelling == "title" and comparison.spelling == "!=" and value.spelling == "\"ø#\"" and value.end == 16
 
 function test_tokens() returns Bool
     fails InvalidInput

@@ -96,7 +96,7 @@ impl Type {
         match self {
             Self::Integer => "i64".into(),
             Self::Bool => "i1".into(),
-            Self::Text => "i8*".into(),
+            Self::Text => "%byg.text".into(),
             Self::Array(item, len) => format!("[{len} x {}]", item.llvm()),
             Self::Record(n) => format!("%record.{n}"),
         }

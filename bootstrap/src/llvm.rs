@@ -145,7 +145,8 @@ impl Builder<'_> {
                 Value {
                     ty: Type::Text,
                     operand: format!(
-                        "getelementptr ([{len} x i8], [{len} x i8]* @{symbol}, i64 0, i64 0)"
+                        "{{ i8* getelementptr ([{len} x i8], [{len} x i8]* @{symbol}, i64 0, i64 0), i64 {} }}",
+                        text.len()
                     ),
                 }
             }
@@ -169,9 +170,21 @@ impl Builder<'_> {
                     self.vars[n].clone()
                 }
             }
+            Kind::Call(n, args) if n == "slice" => {
+                let text = self.expr(&args[0]);
+                let start = self.expr(&args[1]);
+                let end = self.expr(&args[2]);
+                let operand = self.emit(format!(
+                    "call %byg.text @runtime.slice({text}, {start}, {end})"
+                ));
+                Value {
+                    ty: Type::Text,
+                    operand,
+                }
+            }
             Kind::Call(n, args) if matches!(n.as_str(), "byte_count" | "byte_at") => {
                 let text = self.expr(&args[0]);
-                let len = self.emit(format!("call i64 @strlen({text})"));
+                let len = self.emit(format!("extractvalue {text}, 1"));
                 if n == "byte_count" {
                     return Value {
                         ty: Type::Integer,
@@ -183,7 +196,8 @@ impl Builder<'_> {
                 let cont = self.fresh();
                 self.branch(&valid, &cont, "bounds");
                 self.label(&cont);
-                let pointer = self.emit(format!("getelementptr i8, {text}, {index}"));
+                let base = self.emit(format!("extractvalue {text}, 0"));
+                let pointer = self.emit(format!("getelementptr i8, i8* {base}, {index}"));
                 let byte = self.emit(format!("load i8, i8* {pointer}"));
                 Value {
                     ty: Type::Integer,
@@ -281,7 +295,7 @@ impl Builder<'_> {
                 }
                 let r = self.expr(right);
                 if l.ty == Type::Text {
-                    let cmp = self.emit(format!("call i32 @strcmp({l}, {r})"));
+                    let cmp = self.emit(format!("call i32 @runtime.compare({l}, {r})"));
                     let pred = if op == "==" { "eq" } else { "ne" };
                     return Value {
                         ty: Type::Bool,
@@ -682,7 +696,14 @@ input0:",
 input{i}:"
         )
         .expect("write string");
-        args.push(format!("i8* %arg{i}"));
+        writeln!(
+            text,
+            "  %len{i} = call i64 @strlen(i8* %arg{i})
+  %base{i} = insertvalue %byg.text undef, i8* %arg{i}, 0
+  %text{i} = insertvalue %byg.text %base{i}, i64 %len{i}, 1"
+        )
+        .expect("write string");
+        args.push(format!("%byg.text %text{i}"));
     }
     Ok(args.join(", "))
 }
@@ -701,8 +722,52 @@ declare {i64,i1} @llvm.ssub.with.overflow.i64(i64,i64)
 declare {i64,i1} @llvm.smul.with.overflow.i64(i64,i64)
 declare void @exit(i32) noreturn
 declare i64 @strlen(i8*)
-declare i32 @strcmp(i8*, i8*)
-declare i32 @puts(i8*)
+declare i32 @memcmp(i8*, i8*, i64)
+%byg.text = type {i8*, i64}
+@textfmt = private constant [6 x i8] c"%.*s\0A\00"
+define internal i32 @runtime.compare(%byg.text %a, %byg.text %b) {
+  %alen = extractvalue %byg.text %a, 1
+  %blen = extractvalue %byg.text %b, 1
+  %same = icmp eq i64 %alen, %blen
+  br i1 %same, label %compare, label %different
+compare:
+  %left = extractvalue %byg.text %a, 0
+  %right = extractvalue %byg.text %b, 0
+  %cmp = call i32 @memcmp(i8* %left, i8* %right, i64 %alen)
+  ret i32 %cmp
+different:
+  ret i32 1
+}
+
+; All Text storage is backed by a terminated literal or process argument.
+; Even at the end of a slice, the next byte is addressable.
+define internal %byg.text @runtime.slice(%byg.text %text, i64 %start, i64 %end) {
+  %size = extractvalue %byg.text %text, 1
+  %ordered = icmp ule i64 %start, %end
+  %within = icmp ule i64 %end, %size
+  %safe = and i1 %ordered, %within
+  br i1 %safe, label %check, label %bounds
+check:
+  %base = extractvalue %byg.text %text, 0
+  %first = getelementptr i8, i8* %base, i64 %start
+  %after = getelementptr i8, i8* %base, i64 %end
+  %a = load i8, i8* %first
+  %b = load i8, i8* %after
+  %prefix_a = and i8 %a, -64
+  %prefix_b = and i8 %b, -64
+  %mid_a = icmp eq i8 %prefix_a, -128
+  %mid_b = icmp eq i8 %prefix_b, -128
+  %split = or i1 %mid_a, %mid_b
+  br i1 %split, label %bounds, label %valid
+bounds:
+  call void @exit(i32 43)
+  unreachable
+valid:
+  %length = sub i64 %end, %start
+  %part = insertvalue %byg.text undef, i8* %first, 0
+  %result = insertvalue %byg.text %part, i64 %length, 1
+  ret %byg.text %result
+}
 declare i32 @printf(i8*, ...)
 @fmt = private constant [6 x i8] c"%lld\0A\00"
 "#,
@@ -767,7 +832,11 @@ success:
     }
     let conversion = match f.result {
         Type::Text => {
-            writeln!(b.text, "  call i32 @puts(i8* %value)\n  ret i32 0\n}}")
+            writeln!(b.text, "  %data = extractvalue %byg.text %value, 0
+  %length = extractvalue %byg.text %value, 1
+  %precision = trunc i64 %length to i32
+  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @textfmt, i64 0, i64 0), i32 %precision, i8* %data)
+  ret i32 0\n}}")
                 .expect("write string");
             return Ok(b.text);
         }
