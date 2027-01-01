@@ -23,6 +23,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | --- | --- |
 | `byg run examples/arguments.byg -- Rasmus Aarhus` | Pass two UTF-8 arguments to a native program |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
+| `byg run examples/ownership.byg` | Grant exclusive mutation and transfer a value |
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
 | `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
@@ -41,7 +42,7 @@ record      := "record" TypeName NEWLINE INDENT (name "as" type NEWLINE)+ DEDENT
 variant     := "variant" TypeName NEWLINE INDENT (Case ["as" type] NEWLINE)+ DEDENT
 function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE INDENT [failures] statement+ DEDENT
 failures    := "fails" reason ("," reason)* NEWLINE
-parameter   := name "as" type
+parameter   := ["change" | "take"] name "as" type
 scalar      := "Integer" | "Bool" | "Text"
 type        := scalar | TypeName | "Array" "<" scalar "," length ">"
 block       := INDENT statement+ DEDENT
@@ -60,7 +61,7 @@ Four spaces indent a block. Use ASCII lower-case identifiers with underscores an
 
 Binary operators associate to the left. From lowest to highest precedence they are `or`, `and`, comparisons (`== != < <= > >=`), addition and subtraction, then multiplication and division. Boolean operations short-circuit. Integer arithmetic checks signed 64-bit overflow. Division truncates toward zero.
 
-- `let` creates an immutable binding. Only `variable` bindings accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
+- `let` creates an immutable binding. `variable` bindings and `change` parameters accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
 - `[12, 14, 16]` has type `Array<Integer, 3>`. Each array holds one scalar type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
 - `for price in prices` evaluates the array once, then binds each element in order. The binding is immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
@@ -70,6 +71,29 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. The byte validator is [written in Byg](../runtime/utf8.byg). Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
 The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/lexer.byg). The Rust parser consumes those tables for user code. The Byg implementation of `next_token` returns both the spelling and its byte range. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. Parsing, type checking and LLVM lowering still run in Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+
+## Passing values
+
+```byg
+function increment(change number as Integer) returns Integer
+    set number = number + 1
+    return number
+
+function finish(take number as Integer) returns Integer
+    return number
+
+function main() returns Integer
+    variable count = 41
+    let updated = increment(change count)
+    require updated == count
+    return finish(take count)
+```
+
+A plain parameter is read-only. `change` grants exclusive access to a variable for the call. A function may pass that access onward. Writes are immediately visible, including writes made before a typed failure. There is no implicit transaction.
+
+`take` consumes a named owned binding. The checker rejects later reads until a variable is assigned a new value on every continuing path. A loop must restore any outer binding it consumes before the next iteration. Neither borrowing nor transferring permits a second use of the same binding within that expression. Preconditions and postconditions may only read values. Access modes participate in signature invalidation, Markdown and `inspect effects`.
+
+The bootstrap checks whole bindings and passes ordinary values by value. It has no stored references, partial field moves, heap ownership, destruction hooks or cross-task borrowing yet.
 
 ## Declaring and handling failures
 

@@ -102,11 +102,28 @@ impl Type {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum Access {
+    Read,
+    Change,
+    Take,
+}
+impl Access {
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Read => "",
+            Self::Change => "change ",
+            Self::Take => "take ",
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Function {
     #[serde(skip)]
     pub line: usize,
     pub fails: std::collections::BTreeSet<Failure>,
+    pub access: BTreeMap<String, Access>,
     pub params: Vec<(String, Type)>,
     pub result: Type,
     pub body: Vec<Statement>,
@@ -153,6 +170,7 @@ pub enum Kind {
     Number(i64),
     Boolean(bool),
     Name(String),
+    Access(Access, String),
     Variant(String, String, Option<Box<Expr>>),
     Construct(String, Vec<(String, Expr)>),
     Field(Box<Expr>, String),
@@ -164,7 +182,7 @@ impl Function {
         let params = self
             .params
             .iter()
-            .map(|(n, t)| format!("{n} as {t}"))
+            .map(|(n, t)| format!("{}{n} as {t}", self.access[n].prefix()))
             .collect::<Vec<_>>()
             .join(", ");
         let mut text = format!("function {name}({params}) returns {}", self.result);

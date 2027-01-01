@@ -53,7 +53,7 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
         Kind::Text(_) => Ok(Type::Text),
         Kind::Number(_) => Ok(Type::Integer),
         Kind::Boolean(_) => Ok(Type::Bool),
-        Kind::Name(n) => vars
+        Kind::Name(n) | Kind::Access(_, n) => vars
             .get(n)
             .cloned()
             .ok_or_else(|| error(format!("unknown binding {n}"))),
@@ -204,7 +204,14 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
         )
         .at(f.line, 10));
     }
-    check_block(&f.body, vars, BTreeSet::new(), p, f)
+    let mutable = f
+        .access
+        .iter()
+        .filter(|(_, mode)| **mode == crate::model::Access::Change)
+        .map(|(name, _)| name.clone())
+        .collect();
+    check_block(&f.body, vars, mutable, p, f)?;
+    crate::ownership::verify(name, f, p)
 }
 fn check_block(
     body: &[Statement],
@@ -675,7 +682,9 @@ impl Graph {
         };
         let answer = match kind {
             "symbol" => json!({"line":f.line,"signature":f.signature(name)}),
-            "effects" => json!({"external":[],"fails":f.fails,"scope":"pure bootstrap functions"}),
+            "effects" => {
+                json!({"external":[],"fails":f.fails,"parameters":f.access,"scope":"bootstrap"})
+            }
             "callers" => json!(callers(name)),
             "dependencies" => json!(self.calls[name]),
             "affected" => {

@@ -826,3 +826,86 @@ function main() returns Text
         );
     }
 }
+
+#[test]
+fn change_is_exclusive_and_take_requires_reinitialization() {
+    compare(include_str!("../../examples/ownership.byg"), Ok(42));
+    let helpers = "function consume(take value as Integer) returns Integer\n    return value\nfunction increment(change number as Integer, delta as Integer) returns Integer\n    set number = number + delta\n    return number\n";
+    for (body, id) in [
+        ("variable x = 1\n    return increment(x, 2)", "BYG2022"),
+        ("let x = 1\n    return increment(change x, 2)", "BYG2020"),
+        (
+            "variable x = 1\n    return increment(change x, x)",
+            "BYG2021",
+        ),
+        (
+            "variable x = 1\n    return increment(change x, consume(take x))",
+            "BYG2021",
+        ),
+        (
+            "variable x = 1\n    let y = consume(take x)\n    return x",
+            "BYG2020",
+        ),
+        (
+            "variable x = 1\n    if true\n        let y = consume(take x)\n    return x",
+            "BYG2020",
+        ),
+        (
+            "variable x = 1\n    for i in [1, 2]\n        let y = consume(take x)\n    return 0",
+            "BYG2020",
+        ),
+        (
+            "variable x = 1\n    require increment(change x, 1) == 2\n    return x",
+            "BYG2020",
+        ),
+        ("let x = \"abc\"\n    return byte_count(take x)", "BYG2022"),
+    ] {
+        let d = case(&format!(
+            "{helpers}function main() returns Integer\n    {body}"
+        ));
+        assert_eq!(
+            invoke(d.path(), &["check"], 1)["diagnostics"][0]["id"],
+            id,
+            "{body}"
+        );
+    }
+    for param in ["value", "change value"] {
+        let dir = case(&format!(
+            "{helpers}function leak({param} as Integer) returns Integer\n    return consume(take value)"
+        ));
+        assert_eq!(
+            invoke(dir.path(), &["check"], 1)["diagnostics"][0]["id"],
+            "BYG2020"
+        );
+    }
+    compare(
+        &format!(
+            "{helpers}function main() returns Integer\n    variable x = 40\n    for i in [1, 2]\n        let owned = consume(take x)\n        set x = owned + 1\n    if x < 42\n        return consume(take x)\n    return x"
+        ),
+        Ok(42),
+    );
+}
+
+#[test]
+fn change_forwards_storage_and_failures_preserve_completed_writes() {
+    let source = "record Counter\n    n as Integer\nfunction advance(change counter as Counter) returns Integer\n    fails Conflict\n    set counter = Counter(n = counter.n + 1)\n    fail Conflict\nfunction forward(change current as Counter) returns Integer\n    fails Conflict\n    return advance(change current)\nfunction main() returns Integer\n    variable item = Counter(n = 41)\n    match attempt forward(change item)\n        Success(value)\n            return value\n        Conflict\n            return item.n";
+    compare(source, Ok(42));
+}
+
+#[test]
+fn ownership_is_part_of_the_incremental_signature() {
+    let source = "function read_value(n as Integer) returns Integer\n    return n\nfunction main() returns Integer\n    let n = 1\n    return read_value(n)";
+    let dir = case(source);
+    invoke(dir.path(), &["check"], 0);
+    for mode in ["take", "change"] {
+        fs::write(
+            dir.path().join("main.byg"),
+            source.replace("n as Integer", &format!("{mode} n as Integer")),
+        )
+        .expect("edit");
+        assert_eq!(
+            invoke(dir.path(), &["check"], 1)["diagnostics"][0]["id"],
+            "BYG2022"
+        );
+    }
+}

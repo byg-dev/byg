@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 #[derive(Clone)]
 enum Value {
     Array(std::rc::Rc<[Value]>),
+    Slot(std::rc::Rc<std::cell::RefCell<Value>>),
     Scalar(i64),
     Text(std::rc::Rc<str>),
     Variant(String, Option<Box<Value>>),
@@ -13,7 +14,11 @@ impl Value {
     fn scalar(self) -> i64 {
         match self {
             Self::Scalar(n) => n,
-            Self::Array(_) | Self::Record(_) | Self::Text(_) | Self::Variant(..) => {
+            Self::Slot(_)
+            | Self::Array(_)
+            | Self::Record(_)
+            | Self::Text(_)
+            | Self::Variant(..) => {
                 unreachable!("checked scalar")
             }
         }
@@ -40,7 +45,7 @@ impl<'a> Interpreter<'a> {
         match self.invoke("main", &values)? {
             Value::Text(s) => Ok(s.as_ref().into()),
             Value::Scalar(n) => Ok(n.into()),
-            Value::Array(_) | Value::Record(_) | Value::Variant(..) => {
+            Value::Slot(_) | Value::Array(_) | Value::Record(_) | Value::Variant(..) => {
                 unreachable!("checked main result")
             }
         }
@@ -117,10 +122,18 @@ impl<'a> Interpreter<'a> {
             match &s.action {
                 Action::Let(n) | Action::Variable(n) => {
                     locals.push(n);
+                    let value = if matches!(s.action, Action::Variable(_)) {
+                        Value::Slot(std::rc::Rc::new(std::cell::RefCell::new(value)))
+                    } else {
+                        value
+                    };
                     vars.insert(n.clone(), value);
                 }
                 Action::Set(n) => {
-                    vars.insert(n.clone(), value);
+                    let Value::Slot(slot) = &vars[n] else {
+                        unreachable!("checked mutable binding")
+                    };
+                    *slot.borrow_mut() = value;
                 }
                 Action::If(yes, no) => {
                     let branch = if value.scalar() != 0 { yes } else { no };
@@ -213,7 +226,11 @@ impl<'a> Interpreter<'a> {
             Kind::Text(text) => Ok(Value::Text(text.as_str().into())),
             Kind::Number(n) => Ok(Value::Scalar(*n)),
             Kind::Boolean(b) => Ok(Value::Scalar(i64::from(*b))),
-            Kind::Name(n) => Ok(vars[n.as_str()].clone()),
+            Kind::Access(crate::model::Access::Change, n) => Ok(vars[n].clone()),
+            Kind::Name(n) | Kind::Access(_, n) => match &vars[n] {
+                Value::Slot(slot) => Ok(slot.borrow().clone()),
+                value => Ok(value.clone()),
+            },
             Kind::Variant(_, case, payload) => {
                 let data = payload
                     .as_ref()

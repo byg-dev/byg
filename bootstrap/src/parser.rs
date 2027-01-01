@@ -1,5 +1,5 @@
 use crate::model::{
-    Action, Arm, Diagnostic, Expr, Function, Kind, Program, Record, Result, Statement, Type,
+    Access, Action, Arm, Diagnostic, Expr, Function, Kind, Program, Record, Result, Statement, Type,
 };
 
 const RESERVED: &[&str] = &[
@@ -241,6 +241,15 @@ impl<'src> Tokens<'src> {
         self.index += 1;
         Ok(name.to_owned())
     }
+    fn access(&mut self) -> Access {
+        if self.eat("change") {
+            Access::Change
+        } else if self.eat("take") {
+            Access::Take
+        } else {
+            Access::Read
+        }
+    }
     fn failure(&mut self) -> Result<crate::failure::Failure> {
         let name = self.current().1;
         let failure = crate::failure::Failure::from_name(name)
@@ -363,7 +372,16 @@ impl<'src> Tokens<'src> {
                 let mut args = Vec::new();
                 if !self.eat(")") {
                     loop {
-                        args.push(self.expr(1, depth + 1)?);
+                        let column = self.current().0;
+                        let mode = self.access();
+                        if mode == Access::Read {
+                            args.push(self.expr(1, depth + 1)?);
+                        } else {
+                            args.push(Expr {
+                                column,
+                                kind: Kind::Access(mode, self.name()?),
+                            });
+                        }
                         if self.eat(")") {
                             break;
                         }
@@ -422,9 +440,12 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     }
     t.expect("(")?;
     let mut params = Vec::new();
+    let mut access = std::collections::BTreeMap::new();
     if !t.eat(")") {
         loop {
+            let mode = t.access();
             let param = t.name()?;
+            access.insert(param.clone(), mode);
             if params.iter().any(|(n, _)| n == &param) {
                 return Err(t.error("duplicate parameter"));
             }
@@ -469,6 +490,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
         Function {
             line,
             params,
+            access,
             fails,
             result,
             body,

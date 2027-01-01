@@ -88,7 +88,14 @@ impl Builder<'_> {
     fn call(&mut self, n: &str, args: &[Expr]) -> (String, String) {
         let args = args
             .iter()
-            .map(|a| self.expr(a).to_string())
+            .map(|a| {
+                if let Kind::Access(crate::model::Access::Change, name) = &a.kind {
+                    let slot = &self.slots[name];
+                    format!("{}* {}", slot.ty.llvm(), slot.operand)
+                } else {
+                    self.expr(a).to_string()
+                }
+            })
             .collect::<Vec<_>>()
             .join(", ");
         let result = return_type(&self.program.functions[n]);
@@ -158,7 +165,7 @@ impl Builder<'_> {
                 ty: Type::Bool,
                 operand: b.to_string(),
             },
-            Kind::Name(n) => {
+            Kind::Name(n) | Kind::Access(_, n) => {
                 if let Some(slot) = self.slots.get(n) {
                     let ty = slot.ty.clone();
                     let kind = ty.llvm();
@@ -586,13 +593,19 @@ impl Builder<'_> {
         let mut args = Vec::new();
         self.outcome = (!f.fails.is_empty()).then(|| return_type(f));
         self.vars.clear();
+        self.slots.clear();
         for (i, (name, ty)) in f.params.iter().enumerate() {
             let v = Value {
                 ty: ty.clone(),
                 operand: format!("%arg{i}"),
             };
-            args.push(v.to_string());
-            self.vars.insert(name.clone(), v);
+            if f.access[name] == crate::model::Access::Change {
+                args.push(format!("{}* {}", ty.llvm(), v.operand));
+                self.slots.insert(name.clone(), v);
+            } else {
+                args.push(v.to_string());
+                self.vars.insert(name.clone(), v);
+            }
         }
         writeln!(
             self.text,
@@ -602,7 +615,6 @@ impl Builder<'_> {
         )
         .expect("write string");
         self.label("entry");
-        self.slots.clear();
         let entry = self.text.len();
         let ensures: Vec<_> = f
             .body
@@ -787,7 +799,13 @@ declare i32 @printf(i8*, ...)
             let params = callee
                 .params
                 .iter()
-                .map(|(_, ty)| ty.llvm())
+                .map(|(param, ty)| {
+                    if callee.access[param] == crate::model::Access::Change {
+                        format!("{}*", ty.llvm())
+                    } else {
+                        ty.llvm()
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             writeln!(

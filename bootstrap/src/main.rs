@@ -6,6 +6,7 @@ mod interpreter;
 mod llvm;
 mod model;
 mod native;
+mod ownership;
 mod parser;
 mod precedence;
 mod workspace;
