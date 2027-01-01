@@ -420,3 +420,15 @@ fn scanner_runs_as_native_byg() {
         Ok(1),
     );
 }
+
+#[test]
+fn postconditions_cover_normal_and_early_returns() {
+    for arg in [1, 2] {
+        let src = format!(
+            "function plus_one(x as Integer) returns Integer\n    require x > 0\n    ensure result == x + 1\n    if x == 1\n        return 0\n    return x\nfunction main() returns Integer\n    return plus_one({arg})"
+        );
+        compare(&src, Err("BYG3006"));
+    }
+    let dir = case("function main() returns Integer\n    ensure result\n    return 0");
+    invoke(dir.path(), &["check"], 1);
+}

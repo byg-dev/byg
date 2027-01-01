@@ -238,11 +238,14 @@ impl Builder<'_> {
         .expect("write string")
     }
     // A terminating block already emitted a return on every outgoing path.
-    fn statements(&mut self, body: &[Statement]) -> bool {
+    fn statements(&mut self, body: &[Statement], ensures: &[&Expr]) -> bool {
         let outer = self.vars.clone();
         let slots = self.slots.clone();
         let mut terminated = false;
         for s in body {
+            if matches!(s.action, Action::Ensure) {
+                continue;
+            }
             if let Action::While(inner) = &s.action {
                 let test = self.fresh();
                 let start = self.fresh();
@@ -252,7 +255,7 @@ impl Builder<'_> {
                 let cond = self.expr(&s.expr);
                 self.branch(&cond.operand, &start, &end);
                 self.label(&start);
-                if !self.statements(inner) {
+                if !self.statements(inner, ensures) {
                     self.jump(&test)
                 }
                 self.label(&end);
@@ -282,7 +285,17 @@ impl Builder<'_> {
                     self.branch(&v.operand, &next, "precondition");
                     self.label(&next);
                 }
+                Action::Ensure => unreachable!(),
                 Action::Return => {
+                    if !ensures.is_empty() {
+                        self.vars.insert("result".into(), v.clone());
+                        for contract in ensures {
+                            let ok = self.expr(contract);
+                            let pass = self.fresh();
+                            self.branch(&ok.operand, &pass, "postcondition");
+                            self.label(&pass)
+                        }
+                    }
                     writeln!(self.text, "  ret {v}").expect("write string");
                     terminated = true;
                     break;
@@ -293,12 +306,12 @@ impl Builder<'_> {
                     let end = self.fresh();
                     self.branch(&v.operand, &then_label, &else_label);
                     self.label(&then_label);
-                    let left_returns = self.statements(yes);
+                    let left_returns = self.statements(yes, ensures);
                     if !left_returns {
                         self.jump(&end)
                     }
                     self.label(&else_label);
-                    let right_returns = self.statements(no);
+                    let right_returns = self.statements(no, ensures);
                     if !right_returns {
                         self.jump(&end)
                     }
@@ -337,10 +350,16 @@ impl Builder<'_> {
         self.label("entry");
         self.slots.clear();
         let entry = self.text.len();
-        self.statements(&f.body);
+        let ensures: Vec<_> = f
+            .body
+            .iter()
+            .filter(|s| matches!(s.action, Action::Ensure))
+            .map(|s| &s.expr)
+            .collect();
+        self.statements(&f.body, &ensures);
         self.text.insert_str(entry, &self.allocations);
         self.allocations.clear();
-        self.text.push_str("bounds:\n  call void @exit(i32 43)\n  unreachable\nprecondition:\n  call void @exit(i32 41)\n  unreachable\narithmetic:\n  call void @exit(i32 42)\n  unreachable\n}\n");
+        self.text.push_str("postcondition:\n  call void @exit(i32 44)\n  unreachable\nbounds:\n  call void @exit(i32 43)\n  unreachable\nprecondition:\n  call void @exit(i32 41)\n  unreachable\narithmetic:\n  call void @exit(i32 42)\n  unreachable\n}\n");
     }
 }
 
@@ -422,6 +441,7 @@ pub fn compile(ir: &str, path: &Path, optimization: &str) -> Result<()> {
 pub fn execute(path: &Path, ty: &Type) -> Result<serde_json::Value> {
     let output = Command::new(path).output()?;
     match output.status.code() {
+        Some(44) => Err(Diagnostic::new("BYG3006", "postcondition failed")),
         Some(43) => Err(Diagnostic::new("BYG3005", "text byte index outside bounds")),
         Some(0) if *ty == Type::Text => {
             let value = std::str::from_utf8(&output.stdout)

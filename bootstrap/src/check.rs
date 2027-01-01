@@ -148,9 +148,26 @@ fn check_block(
     result: &Type,
 ) -> Result<()> {
     for s in body {
-        let found = infer(&s.expr, &vars, p, s.line)?;
+        let found = if matches!(s.action, Action::Ensure) {
+            let mut scope = vars.clone();
+            if scope.insert("result".into(), result.clone()).is_some() {
+                return Err(
+                    Diagnostic::new("BYG2013", "result is reserved in postconditions")
+                        .at(s.line, 5),
+                );
+            }
+            infer(&s.expr, &scope, p, s.line)?
+        } else {
+            infer(&s.expr, &vars, p, s.line)?
+        };
         let expected = match &s.action {
             Action::Let(n) | Action::Variable(n) => {
+                if n == "result" {
+                    return Err(
+                        Diagnostic::new("BYG2013", "result is reserved for postconditions")
+                            .at(s.line, 5),
+                    );
+                }
                 if matches!(s.action, Action::Variable(_)) {
                     mutable.insert(n.clone());
                 }
@@ -161,7 +178,7 @@ fn check_block(
                 }
                 continue;
             }
-            Action::Require => Type::Bool,
+            Action::Require | Action::Ensure => Type::Bool,
             Action::Return => result.clone(),
             Action::Set(n) => {
                 if !mutable.contains(n) {

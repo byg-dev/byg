@@ -3,8 +3,8 @@ use crate::model::{
 };
 
 const RESERVED: &[&str] = &[
-    "variable", "while", "set", "record", "true", "false", "function", "as", "returns", "return",
-    "let", "require", "if", "else", "and", "or", "module", "take", "change", "read",
+    "ensure", "variable", "while", "set", "record", "true", "false", "function", "as", "returns",
+    "return", "let", "require", "if", "else", "and", "or", "module", "take", "change", "read",
 ];
 pub fn identifier(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -336,6 +336,19 @@ fn block(
             ("variable", Some(n)) => Action::Variable(n),
             ("set", Some(n)) => Action::Set(n),
             ("require", _) => Action::Require,
+            ("ensure", _) => {
+                if indent != 4
+                    || body
+                        .iter()
+                        .any(|s: &Statement| !matches!(s.action, Action::Require | Action::Ensure))
+                {
+                    return Err(
+                        Diagnostic::new("BYG1007", "place ensure before the function body")
+                            .at(row, indent + 1),
+                    );
+                }
+                Action::Ensure
+            }
             ("return", _) => {
                 returns = true;
                 Action::Return

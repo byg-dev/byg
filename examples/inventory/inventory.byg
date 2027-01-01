@@ -5,6 +5,7 @@ record Inventory
 function hold(stock as Inventory, quantity as Integer) returns Inventory
     require quantity > 0
     require stock.available >= quantity
+    ensure total(result) == total(stock)
     return Inventory(available = stock.available - quantity, held = stock.held + quantity)
 
 function total(stock as Inventory) returns Integer

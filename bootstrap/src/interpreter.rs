@@ -47,8 +47,19 @@ impl<'a> Interpreter<'a> {
             .map(|(n, _)| n.clone())
             .zip(args.iter().cloned())
             .collect();
-        self.block(&f.body, &mut vars)?
-            .ok_or_else(|| Diagnostic::new("BYG9009", "function fell through"))
+        let result = self
+            .block(&f.body, &mut vars)?
+            .ok_or_else(|| Diagnostic::new("BYG9009", "function fell through"))?;
+        for s in &f.body {
+            if matches!(s.action, Action::Ensure) {
+                vars.insert("result".into(), result.clone());
+                if self.eval(&s.expr, &vars, s.line)?.scalar() == 0 {
+                    return Err(Diagnostic::new("BYG3006", "postcondition failed")
+                        .at(s.line, s.expr.column));
+                }
+            }
+        }
+        Ok(result)
     }
     fn block(
         &mut self,
@@ -57,6 +68,9 @@ impl<'a> Interpreter<'a> {
     ) -> Result<Option<Value>> {
         let mut locals = Vec::new();
         for s in body {
+            if matches!(s.action, Action::Ensure) {
+                continue;
+            }
             if let Action::While(inner) = &s.action {
                 while self.eval(&s.expr, vars, s.line)?.scalar() != 0 {
                     if let Some(value) = self.block(inner, vars)? {
@@ -87,7 +101,7 @@ impl<'a> Interpreter<'a> {
                     }
                 }
                 Action::Return => return Ok(Some(value)),
-                Action::While(_) => unreachable!(),
+                Action::Ensure | Action::While(_) => unreachable!(),
             }
         }
         for n in locals {

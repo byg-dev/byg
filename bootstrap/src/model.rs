@@ -87,6 +87,7 @@ pub struct Function {
 pub enum Action {
     Let(String),
     Require,
+    Ensure,
     Return,
     Variable(String),
     Set(String),
