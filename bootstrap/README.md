@@ -15,31 +15,56 @@ byg build examples/tickets.byg
 examples/.byg/bin/tickets
 ```
 
-All three executions should print 42. Run `byg ir examples/tickets.byg` to see the generated LLVM. The current development compiler supports a single source file for native execution. The ticket example covers pure arithmetic. Reservation APIs and distributed coordination are still design work.
+All three executions should print 42. Run `byg ir examples/tickets.byg` to see the LLVM IR. The arithmetic examples model local decisions. Reservation APIs and distributed coordination are still design work.
+
+## What you can write
+
+| Try this | What it demonstrates |
+| --- | --- |
+| `byg run examples/hello.byg` | UTF-8 text and equality |
+| `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
+| `byg test examples/inventory --native` | Multiple files, immutable records and runtime contracts |
+| `byg run examples/decision.byg` | A closed variant and exhaustive handling of every case |
+| `byg test compiler --native` | The rules used to classify identifier characters and rank operators |
+
+The default test engine interprets pure tests and reuses matching passes. `--native` runs each test again from source, then compiles and executes it at both `-O0` and `-O3`. A test must return true in all three modes. The Rust conformance suite adds separate expected outputs and diagnostics.
 
 ## Current grammar
 
 ```text
-file      := ["module" dotted_name NEWLINE] function+
-function  := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE
-             INDENT statement* "return" expression NEWLINE DEDENT
-parameter := name "as" type
-type      := "Integer" | "Bool"
-statement := ("let" name "=" expression | "require" expression) NEWLINE
-           | "if" expression NEWLINE INDENT "return" expression NEWLINE DEDENT
+file        := ["module" dotted_name NEWLINE] (record | variant | function)+
+record      := "record" TypeName NEWLINE INDENT (name "as" type NEWLINE)+ DEDENT
+variant     := "variant" TypeName NEWLINE INDENT (Case ["as" type] NEWLINE)+ DEDENT
+function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE block
+parameter   := name "as" type
+type        := "Integer" | "Bool" | "Text" | TypeName
+block       := INDENT statement+ DEDENT
+statement   := ("let" | "variable" | "set") name "=" expression NEWLINE
+             | ("return" | "require" | "ensure") expression NEWLINE
+             | "if" expression NEWLINE block ["else" NEWLINE block]
+             | "while" expression NEWLINE block
+             | "match" expression NEWLINE INDENT arm+ DEDENT
+arm         := Case ["(" name ")"] NEWLINE block
 ```
 
-Four spaces indent a block. Use ASCII lower-case identifiers with underscores and digits, decimal integers, `true`, `false`, local names, calls and parenthesized expressions. A hash starts a comment. A minus sign can prefix an integer literal. The module header currently validates a name only. The parser recovers at top-level declarations.
+Four spaces indent a block. Use ASCII lower-case identifiers with underscores and digits, PascalCase type and case names, signed decimal integers, `true`, `false`, local names, calls and parenthesized expressions. A hash outside a quoted literal starts a comment. A minus sign can prefix an integer literal. The module header currently validates a name only. The parser recovers at top-level declarations.
 
-Binary operators associate to the left. From lowest to highest precedence they are `or`, `and`, comparisons (`== != < <= > >=`), addition and subtraction, then multiplication and division. Boolean operations short-circuit. Integer arithmetic checks signed 64-bit overflow. Division truncates toward zero. Preconditions must be Boolean. Native binaries print Boolean results as 0 or 1. Failed requirements exit 41 and arithmetic faults exit 42.
+Binary operators associate to the left. From lowest to highest precedence they are `or`, `and`, comparisons (`== != < <= > >=`), addition and subtraction, then multiplication and division. Boolean operations short-circuit. Integer arithmetic checks signed 64-bit overflow. Division truncates toward zero.
 
-The Rust seed parser reads [the first Byg compiler module](../compiler/precedence.byg) using compound comparisons and logical operators. The reference evaluator derives the single-character operator table before parsing user code. The remainder of the compiler is still Rust. The bootstrap rejects recursion, calls deeper than 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+- `let` creates an immutable binding. Only `variable` bindings accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
+- Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
+- Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.
+- Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. Text is backed by immutable literals. Embedded NUL is unsupported.
+- `require` checks a Boolean predicate when reached. Put `ensure` clauses before executable statements. They can refer to the parameters and `result`, and run on every successful return. These checks are dynamic.
+- `main()` returns Integer, Bool or Text. Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid byte index or failed postcondition respectively.
+
+The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator derives the operator and identifier tables before parsing user code. The remainder of the compiler is still Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
 
 ## Project and query behavior
 
 In an empty directory run `byg init`. Review changes to `byg.toml` before updating `byg.lock` with `byg lock`. A standalone file works without either file. Optional tool pins use a declared version and an executable basename under `[tools.NAME]`. The lock records the SHA-256 digest of the first matching file on PATH. It does not execute the tool or independently verify its declared version. Pins are host-specific until cross-target resolution is implemented.
 
-With a manifest, bare `check`, `inspect`, `lint` and `test` scan the root and the services, packages and api trees. Each directory is one function namespace. Tests live beside their functions and start with `test_`. Foreign apps keep their own build tools. Discovered Protobuf contracts block verification with BYG5001 until the required evidence can be produced. Explicit files narrow semantic analysis to that file. There is no dependency download or external client generation yet.
+With a manifest, bare `check`, `inspect`, `lint`, `test`, `fmt` and `docs` scan the root and the services, packages and api trees. Each directory is one function namespace. Tests live beside their functions and start with `test_`. Foreign apps keep their own build tools. Discovered Protobuf contracts block verification with BYG5001 until the required evidence can be produced. Pass a directory to load its immediate Byg files as one unit. An explicit file in a manifest workspace includes its siblings for semantic analysis. A standalone file outside a workspace stays isolated. Select an executable directory with `byg build services/tickets` or `byg run services/tickets`. There is no dependency download or external client generation yet.
 
 Use `byg inspect` with `symbol`, `callers`, `dependencies`, `effects` or `affected`, a function name and a file. Affected paths show which tests could observe an edit. Type results depend on the caller body and callee signatures. Passing pure interpreter tests additionally depend on transitive behavior. Positions and comments are excluded. Results are local to the compiler binary and lock inputs under `~/.cache/byg/bootstrap`. Set `BYG_NO_CACHE=1` for fresh verification. The local user owns this trust boundary.
 

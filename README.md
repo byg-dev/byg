@@ -17,7 +17,7 @@ Byg is an open-source, native programming language designed to make software eas
 
 **Our guiding principles** are readability, human judgment and verifiable behavior. People should be able to read the code and predict what it does. Authors decide the business rules. Byg checks what they declare and shows what remains unverified.
 
-**Status · Experimental bootstrap** — Byg can check and compile pure functions to native executables. The [bootstrap guide](bootstrap/README.md) lists the supported syntax and current limits. The service features below are proposed.
+**Status · Experimental bootstrap** — Byg can compile multi-file programs with records, variants, pattern matching, loops and runtime contracts to native executables. The [bootstrap guide](bootstrap/README.md) lists the supported syntax and current limits. The service features below are proposed.
 
 ## Try Byg
 
@@ -25,12 +25,23 @@ With rustup and Clang installed, run these commands from the repository root.
 
 ```sh
 cargo install --path bootstrap --locked
-byg run examples/tickets.byg --release
-byg test examples/tickets.byg
-byg inspect affected remaining examples/tickets.byg --json
+byg run examples/hello.byg
+byg run examples/decision.byg --release
+byg test examples/inventory --native
+byg inspect affected hold examples/inventory --json
 ```
 
-The [example](examples/tickets.byg) starts with 43 seats and returns 42. The last command shows which tests depend on the inventory calculation.
+[The inventory example](examples/inventory/inventory.byg) keeps the total number of seats constant when a buyer places a hold.
+
+```byg
+function hold(stock as Inventory, quantity as Integer) returns Inventory
+    require quantity > 0
+    require stock.available >= quantity
+    ensure total(result) == total(stock)
+    return Inventory(available = stock.available - quantity, held = stock.held + quantity)
+```
+
+The last command shows which tests depend on `hold`.
 
 ## Two buyers. One ticket.
 
