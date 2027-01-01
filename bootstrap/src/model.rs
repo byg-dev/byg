@@ -53,6 +53,10 @@ pub struct Program {
     #[serde(skip)]
     pub origins: BTreeMap<String, std::path::PathBuf>,
     pub imports: std::collections::BTreeSet<String>,
+    #[serde(skip)]
+    pub owners: BTreeMap<String, String>,
+    #[serde(skip)]
+    pub dependencies: BTreeMap<String, std::collections::BTreeSet<String>>,
     pub functions: BTreeMap<String, Function>,
     pub records: BTreeMap<String, Record>,
 }

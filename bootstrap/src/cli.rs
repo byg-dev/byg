@@ -14,6 +14,7 @@ const HELP: &str = "Byg · native bootstrap
   byg check [FILE]                    verify types and contracts' shape
   byg explain CODE                    explain a diagnostic and suggest a next step
   byg changes BEFORE AFTER            compare checked sources and list affected tests
+  byg inspect affected packages.NAME.FUNCTION  trace tests across a workspace
   byg inspect [FILE]                  show calls, checks and behavior keys
   byg inspect QUERY NAME [FILE]       symbol, callers, dependencies, effects or affected
   byg interpret [FILE] [-- ARGS...]  evaluate main with the reference interpreter
@@ -138,6 +139,12 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     } else {
         Mode::Write
     };
+    if let Some(("affected", name)) = query
+        && file.is_none()
+        && name.starts_with("packages.")
+    {
+        return workspace_impact(name);
+    }
     if query.is_none()
         && file.is_none()
         && Path::new("byg.toml")
@@ -149,11 +156,11 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     }
     let (target, files, context) = selection(file, cmd)?;
     let path = target.as_path();
-    let program = Program::load(&files, cmd, mode)?;
+    let program = Program::load(&files, cmd, mode, &context)?;
     if cmd == "fmt" {
         return Ok(json!({"files":files}));
     }
-    let cache = Cache::new(context);
+    let cache = Cache::new(context.lock);
     let graph = check::analyze(&program, &cache)?;
     if matches!(cmd, "run" | "interpret")
         && let Some(main) = program.functions.get("main")
@@ -338,6 +345,21 @@ impl Program {
         files: &[PathBuf],
         cmd: &str,
         mode: Mode,
+        context: &workspace::Verified,
+    ) -> std::result::Result<Self, Vec<Diagnostic>> {
+        let mut program = Self::directory(files, cmd, mode)?;
+        if cmd != "fmt" && !program.imports.is_empty() {
+            program.resolve_modules(context, files, |paths| {
+                Self::directory(paths, "check", Mode::Check)
+            })?;
+        }
+        Ok(program)
+    }
+
+    fn directory(
+        files: &[PathBuf],
+        cmd: &str,
+        mode: Mode,
     ) -> std::result::Result<Self, Vec<Diagnostic>> {
         let mut program = Program::default();
 
@@ -375,53 +397,67 @@ impl Program {
             program.records.extend(parsed.records);
             program.functions.extend(parsed.functions);
         }
-        // Imports are shared by the immediate directory, just like local
-        // declarations. Only embedded, versioned library sources are eligible.
-        for module in &program.imports {
-            let (source, path) = match module.as_str() {
-                "standard.numbers" => (
-                    include_str!("../../standard/numbers/numbers.byg"),
-                    "standard/numbers/numbers.byg",
-                ),
-                "standard.text" => (
-                    include_str!("../../standard/text/text.byg"),
-                    "standard/text/text.byg",
-                ),
-                _ => {
-                    return Err(vec![Diagnostic::new(
-                        "BYG2017",
-                        format!("unknown module {module}"),
-                    )]);
-                }
-            };
-            let library = parser::parse(source)?;
-            for name in library.functions.keys().chain(library.records.keys()) {
-                if let Some(first) = program.origins.insert(name.clone(), PathBuf::from(path)) {
-                    return Err(vec![Diagnostic::new(
-                        "BYG1004",
-                        format!(
-                            "{module} exports {name}, already defined in {}",
-                            first.display()
-                        ),
-                    )]);
-                }
-            }
-            program.records.extend(library.records);
-            program.functions.extend(library.functions);
-        }
         Ok(program)
     }
 }
+fn workspace_impact(symbol: &str) -> std::result::Result<Value, Vec<Diagnostic>> {
+    let (module, name) = symbol.rsplit_once('.').expect("qualified package symbol");
+    let context = workspace::verify(Path::new("main.byg")).map_err(|e| vec![e])?;
+    let unknown = || {
+        vec![Diagnostic::new(
+            "BYG2008",
+            format!("unknown package function {symbol}"),
+        )]
+    };
+    let owner = context.packages.get(module).ok_or_else(unknown)?;
+    let cache = Cache::new(context.lock.clone());
+    let mut paths = BTreeMap::new();
+    let mut file = None;
+    for (dir, files) in &context.groups {
+        let program = Program::load(files, "inspect", Mode::Check, &context)?;
+        if dir == owner {
+            if !program.functions.contains_key(name) || program.owners.contains_key(name) {
+                return Err(unknown());
+            }
+            file = Some(program.origins[name].clone());
+        } else if program.owners.get(name).map(String::as_str) != Some(module) {
+            continue;
+        }
+        let graph = check::analyze(&program, &cache)?;
+        let relative = dir.strip_prefix(".").unwrap_or(dir);
+        let label = if relative.as_os_str().is_empty() {
+            "."
+        } else {
+            relative
+                .to_str()
+                .ok_or_else(|| vec![Diagnostic::new("BYG4007", "expected UTF-8 directory names")])?
+        };
+        for (test, path) in graph.affected(name) {
+            if test.starts_with("test_") {
+                let qualify = |n: &str| match program.owners.get(n) {
+                    Some(owner) => format!("{}::{n}", owner.replace('.', "/")),
+                    None => format!("{label}::{n}"),
+                };
+                paths.insert(
+                    qualify(test),
+                    path.into_iter().map(qualify).collect::<Vec<_>>(),
+                );
+            }
+        }
+    }
+    let tests = paths.keys().collect::<Vec<_>>();
+    Ok(json!({"query":"affected","name":symbol,"file":file,"answer":{"tests":tests,"paths":paths}}))
+}
+
 fn verify_workspace(
     cmd: &str,
     mode: Mode,
     engine: Engine,
 ) -> std::result::Result<Value, Vec<Diagnostic>> {
     let single = |e| vec![e];
-    let cache = Cache::new(workspace::verify(Path::new("main.byg")).map_err(single)?);
-    let mut groups = BTreeMap::new();
-    workspace::discover(Path::new("."), Path::new("."), &mut groups).map_err(single)?;
-    if groups.is_empty() {
+    let context = workspace::verify(Path::new("main.byg")).map_err(single)?;
+    let cache = Cache::new(context.lock.clone());
+    if context.groups.is_empty() {
         return Err(vec![Diagnostic::new(
             "BYG4008",
             "no Byg files in root, services or packages",
@@ -430,8 +466,8 @@ fn verify_workspace(
     let mut result = BTreeMap::new();
     let mut checked = Vec::new();
     let mut reused = Vec::new();
-    for (dir, files) in groups {
-        let program = Program::load(&files, cmd, mode)?;
+    for (dir, files) in &context.groups {
+        let program = Program::load(files, cmd, mode, &context)?;
         if cmd == "fmt" {
             result.insert(dir, json!({"files":files}));
             continue;
@@ -471,7 +507,7 @@ fn verify_workspace(
 fn selection(
     file: Option<&str>,
     cmd: &str,
-) -> std::result::Result<(PathBuf, Vec<PathBuf>, String), Vec<Diagnostic>> {
+) -> std::result::Result<(PathBuf, Vec<PathBuf>, workspace::Verified), Vec<Diagnostic>> {
     let single = |e| vec![e];
     let selected = Path::new(file.unwrap_or("main.byg"));
     let directory = selected.is_dir();
@@ -489,7 +525,7 @@ fn selection(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let files = if directory || (!context.is_empty() && cmd != "fmt") {
+    let files = if directory || (!context.lock.is_empty() && cmd != "fmt") {
         if !directory && file.is_some() && !path.is_file() {
             return Err(vec![Diagnostic::new(
                 "BYG9001",
@@ -506,8 +542,8 @@ fn selection(
 
 fn snapshot(path: &str) -> std::result::Result<crate::changes::Snapshot, Vec<Diagnostic>> {
     let (_, files, context) = selection(Some(path), "changes")?;
-    let program = Program::load(&files, "changes", Mode::Check)?;
-    let cache = Cache::new(context);
+    let program = Program::load(&files, "changes", Mode::Check, &context)?;
+    let cache = Cache::new(context.lock);
     let graph = check::analyze(&program, &cache)?;
     Ok(crate::changes::Snapshot {
         program,

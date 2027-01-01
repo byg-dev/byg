@@ -21,6 +21,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 
 | Try this | What it demonstrates |
 | --- | --- |
+| `byg run examples/store/services/tickets -- 3` | Use two local packages and the standard number parser |
 | `byg run examples/quantity.byg -- " 3 "` | Import two Byg modules, parse input and calculate a price |
 | `byg run examples/arguments.byg -- Rasmus Aarhus` | Pass two UTF-8 arguments to a native program |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
@@ -88,6 +89,24 @@ The compiler ships with Byg source for two modules. A `use` line after the optio
 | [`use standard.text`](../standard/text/text.byg) | `is_empty`, `starts_with`, `ends_with`, `ascii_space`, `trim_ascii` |
 
 `parse_integer` accepts ASCII decimal digits with an optional leading minus. It reports `InvalidInput` on overflow, non-digits or a missing number. `clamp` reports `InvalidInput` when the lower bound exceeds the upper bound. Text comparisons are byte-exact. `trim_ascii` removes spaces and ASCII bytes 9 through 13 at both ends.
+
+## Shared code in a monorepo
+
+A locked workspace resolves `use packages.pricing` to the Byg files in `packages/pricing/`. Nested paths work too. Each part must be a Byg identifier. A directory can import a package once for all its files. The directory path determines the import name. Source files can omit the module header. Local packages need no manifest entries, network access or lock updates when their bodies change.
+
+Each directory must import the packages whose declarations it names. Importing two packages that depend on the same third package loads that dependency once for the program. Names must be unique across the full dependency closure. Byg rejects missing imports, cycles, undeclared dependencies and imported entry points. Package tests stay in their defining directory.
+
+Try the [store workspace](../examples/store) from the repository root.
+
+```sh
+cd examples/store
+byg test --native
+byg run services/tickets -- 3
+byg inspect affected packages.pricing.total --json
+byg test --json
+```
+
+The example calculates the price of three tickets. The qualified query shows a path to the pricing test and another through checkout. Changing the rate invalidates those two tests. The inventory test stays reusable. A plain `byg test` at the workspace root runs all groups with cache reuse. Selecting one directory runs only that directory's tests. The bootstrap still parses dependencies again for each consuming group.
 
 ## Passing values
 

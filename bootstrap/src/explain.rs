@@ -47,7 +47,7 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         }
         "BYG2016" => "Match a fallible call with Success(value) and one arm per declared failure.",
         "BYG2017" => {
-            "Use standard.numbers or standard.text. Other import paths are unavailable in this compiler."
+            "Use standard.numbers, standard.text or an existing packages.NAME directory in the locked workspace."
         }
         "BYG2020" => {
             "Check ownership on every path. Reassign a consumed variable before reading it again."
@@ -57,6 +57,10 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         }
         "BYG2022" => {
             "Match change and take at the call site with the parameter modes in the signature."
+        }
+        "BYG2024" => "Remove the circular import or move shared code into a lower-level package.",
+        "BYG2025" => {
+            "Import the defining package directly. Keep main and test_ functions local to their own directory."
         }
         "BYG2023" => {
             "Declare needs clock on every caller. Pass a captured timestamp to pure calculations and contracts."

@@ -1,0 +1,11 @@
+function test_checkout() returns Bool
+    match attempt main("3")
+        Success(value)
+            return value == 42
+        InvalidInput
+            return false
+        NotAvailable
+            return false
+
+function test_inventory() returns Bool
+    return in_stock(25) and in_stock(26) == false

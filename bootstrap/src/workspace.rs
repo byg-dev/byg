@@ -3,6 +3,7 @@ use crate::model::{Diagnostic, Program, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -85,7 +86,14 @@ fn resolve(dir: &Path) -> Result<String> {
 pub fn relock(check: bool) -> Result<Value> {
     update(Path::new("byg.lock"), &resolve(Path::new("."))?, check)
 }
-pub fn verify(path: &Path) -> Result<String> {
+#[derive(Default)]
+pub struct Verified {
+    pub lock: String,
+    pub groups: BTreeMap<PathBuf, Vec<PathBuf>>,
+    pub packages: BTreeMap<String, PathBuf>,
+}
+
+pub fn verify(path: &Path) -> Result<Verified> {
     let absolute = std::path::absolute(path)?;
     for dir in absolute.ancestors().skip(1) {
         if dir.join("byg.toml").try_exists()? {
@@ -97,14 +105,41 @@ pub fn verify(path: &Path) -> Result<String> {
                 ));
             }
             // A file-scoped invocation cannot bypass the workspace API gate.
-            discover(dir, dir, &mut std::collections::BTreeMap::new())?;
-            return Ok(expected);
+            let root = if dir == std::env::current_dir()? {
+                Path::new(".")
+            } else {
+                dir
+            };
+            let mut verified = Verified {
+                lock: expected,
+                ..Verified::default()
+            };
+            discover(root, root, &mut verified.groups)?;
+            // Only index actual directories accepted by discovery. Never turn
+            // an import string into an unchecked path on the filesystem.
+            for path in verified.groups.keys() {
+                let relative = path.strip_prefix(root).expect("workspace path");
+                if !relative.starts_with("packages") {
+                    continue;
+                }
+                let Some(parts) = relative
+                    .iter()
+                    .map(|s| s.to_str())
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    continue;
+                };
+                if parts.len() > 1 && parts.iter().all(|part| crate::parser::identifier(part)) {
+                    verified.packages.insert(parts.join("."), path.clone());
+                }
+            }
+            return Ok(verified);
         }
         if dir.join(".git").try_exists()? {
             break;
         }
     }
-    Ok(String::new())
+    Ok(Verified::default())
 }
 pub fn init(dry_run: bool) -> Result<Value> {
     let raw = "[project]\nname = \"hello\"\nversion = \"0.1.0\"\n";

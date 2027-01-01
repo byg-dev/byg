@@ -1,0 +1,2 @@
+function in_stock(quantity as Integer) returns Bool
+    return quantity > 0 and quantity <= 25

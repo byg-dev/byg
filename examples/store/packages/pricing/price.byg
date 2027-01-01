@@ -1,0 +1,4 @@
+function total(quantity as Integer) returns Integer
+    fails InvalidInput
+    require quantity > 0 otherwise InvalidInput
+    return quantity * 14

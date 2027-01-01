@@ -1151,3 +1151,150 @@ fn clock_is_explicit_across_calls_and_cache_boundaries() {
         );
     }
 }
+
+fn pricing_workspace() -> TempDir {
+    let dir = tempfile::tempdir().expect("workspace");
+    let d = dir.path();
+    invoke(d, &["init"], 0);
+    for (folder, source) in [
+        (
+            "packages/rates/base",
+            "function price() returns Integer\n    return 14\nfunction test_base() returns Bool\n    return price() > 0",
+        ),
+        (
+            "packages/fees",
+            "use packages.rates.base\nfunction fee() returns Integer\n    return price() / 2",
+        ),
+        (
+            "packages/tickets",
+            "use packages.rates.base\nfunction subtotal() returns Integer\n    return price() * 2",
+        ),
+        (
+            "services/orders",
+            "use packages.fees\nuse packages.tickets\nfunction main() returns Integer\n    return subtotal() + fee()\nfunction test_total() returns Bool\n    return main() > 0\nfunction test_other() returns Bool\n    return true",
+        ),
+        (
+            "services/display",
+            "use packages.tickets\nfunction test_display() returns Bool\n    return subtotal() > 0",
+        ),
+        (
+            "services/other",
+            "function price() returns Integer\n    return 100\nfunction test_other() returns Bool\n    return price() == 100",
+        ),
+    ] {
+        fs::create_dir_all(d.join(folder)).expect("create group");
+        fs::write(d.join(folder).join("logic.byg"), source).expect("group source");
+    }
+    dir
+}
+
+#[test]
+fn shared_packages_invalidate_only_dependent_behavior_and_native_objects() {
+    let dir = pricing_workspace();
+    let d = dir.path();
+    let query = invoke(d, &["inspect", "affected", "packages.rates.base.price"], 0);
+    assert_eq!(
+        query["result"]["answer"]["tests"],
+        json!([
+            "packages/rates/base::test_base",
+            "services/display::test_display",
+            "services/orders::test_total"
+        ])
+    );
+    assert_eq!(
+        query["result"]["answer"]["paths"]["services/display::test_display"],
+        json!([
+            "packages/rates/base::price",
+            "packages/tickets::subtotal",
+            "services/display::test_display"
+        ])
+    );
+    let orders = "services/orders";
+    let suite = invoke(d, &["test", orders, "--native"], 0);
+    assert_eq!(
+        suite["result"]["passed"],
+        json!(["test_other", "test_total"])
+    );
+    invoke(d, &["test"], 0);
+    for args in [
+        &["interpret", orders][..],
+        &["run", orders],
+        &["run", orders, "--release"],
+    ] {
+        assert_eq!(invoke(d, args, 0)["result"]["value"], 35);
+    }
+    let base = d.join("packages/rates/base/logic.byg");
+    fs::write(
+        &base,
+        fs::read_to_string(&base)
+            .expect("source")
+            .replace("14", "16"),
+    )
+    .expect("change rate");
+    let checked = invoke(d, &["check", orders], 0);
+    assert_eq!(checked["result"]["checked"], json!(["price"]));
+    let results = invoke(d, &["test"], 0);
+    let groups = &results["result"]["groups"];
+    assert_eq!(groups["./services/orders"]["passed"], json!(["test_total"]));
+    assert_eq!(groups["./services/orders"]["reused"], json!(["test_other"]));
+    assert_eq!(
+        groups["./services/display"]["passed"],
+        json!(["test_display"])
+    );
+    assert_eq!(groups["./services/other"]["passed"], json!([]));
+    let run = invoke(d, &["run", orders], 0);
+    assert_eq!(run["result"]["value"], 40);
+    assert_eq!(run["result"]["codegen"]["compiled"], json!(["price"]));
+}
+
+#[test]
+fn package_visibility_and_cycles_are_checked_on_warm_runs() {
+    let dir = pricing_workspace();
+    let d = dir.path();
+    let target = d.join("packages/tickets/logic.byg");
+    let service = d.join("services/orders/logic.byg");
+    let src = fs::read_to_string(&service).expect("source");
+    let check = || invoke(d, &["check", "services/orders"], 1)["diagnostics"][0]["id"].clone();
+    invoke(d, &["check", "services/orders"], 0);
+    fs::write(
+        &target,
+        "function subtotal() returns Integer\n    return price() * 2",
+    )
+    .expect("remove direct import");
+    assert_eq!(check(), "BYG2025");
+    fs::write(
+        &target,
+        "use packages.rates.base\nfunction subtotal() returns Integer\n    return main()",
+    )
+    .expect("illegal caller reference");
+    assert_eq!(check(), "BYG2025");
+    fs::write(
+        &target,
+        "use packages.rates.base\nfunction subtotal() returns Integer\n    return price() * 2",
+    )
+    .expect("restore");
+    fs::write(&service,format!("use packages.rates.base\n{src}\nfunction test_use() returns Bool\n    return test_base()")).expect("private test");
+    assert_eq!(check(), "BYG2001");
+    fs::write(&service, format!("{src}\nrecord Amount\n    unit as Unit")).expect("private type");
+    let base = d.join("packages/rates/base/logic.byg");
+    fs::write(
+        &base,
+        "record Unit\n    code as Integer\nfunction price() returns Integer\n    return 14",
+    )
+    .expect("export type");
+    assert_eq!(check(), "BYG2025");
+    fs::write(
+        &base,
+        "use packages.tickets\nfunction price() returns Integer\n    return 14",
+    )
+    .expect("import cycle");
+    assert_eq!(check(), "BYG2024");
+    fs::write(&base, "function main() returns Integer\n    return 14").expect("invalid export");
+    assert_eq!(check(), "BYG2025");
+    fs::write(
+        &base,
+        "use packages.missing\nfunction price() returns Integer\n    return 14",
+    )
+    .expect("invalid import");
+    assert_eq!(check(), "BYG2017");
+}

@@ -7,6 +7,7 @@ mod failure;
 mod interpreter;
 mod llvm;
 mod model;
+mod modules;
 mod native;
 mod ownership;
 mod parser;

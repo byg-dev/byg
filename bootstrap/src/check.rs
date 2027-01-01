@@ -536,6 +536,7 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
             let mut complete = true;
             for (_, ty) in &r.fields {
                 if let Type::Record(n) = ty {
+                    p.check_import(name, n, r.line)?;
                     if !p.records.contains_key(n) {
                         return Err(Diagnostic::new(
                             "BYG2010",
@@ -603,6 +604,11 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
         let mut deps = BTreeSet::new();
         block_calls(&f.body, &mut deps, &mut types);
         deps.remove("unix_seconds");
+        for symbol in deps.iter().chain(&types) {
+            if let Err(e) = p.check_import(name, symbol, f.line) {
+                errors.push(e);
+            }
+        }
         let signatures: Vec<_> = deps
             .iter()
             .map(|n| p.functions.get(n).map(|d| d.signature(n)))
@@ -719,6 +725,29 @@ impl Graph {
         seen
     }
 
+    pub fn affected<'a>(&'a self, name: &'a str) -> BTreeMap<&'a str, Vec<&'a str>> {
+        let mut paths = BTreeMap::from([(name, vec![name])]);
+        let mut queue = std::collections::VecDeque::from([name]);
+        while let Some(node) = queue.pop_front() {
+            for caller in self
+                .callers
+                .get(node)
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+            {
+                if paths.contains_key(caller) {
+                    continue;
+                }
+                let mut next = paths[node].clone();
+                next.push(caller);
+                queue.push_back(caller);
+                paths.insert(caller, next);
+            }
+        }
+        paths
+    }
+
     pub fn query(&self, p: &Program, kind: &str, name: &str) -> Result<serde_json::Value> {
         use serde_json::json;
         if kind == "symbol"
@@ -748,20 +777,7 @@ impl Graph {
             "callers" => json!(callers(name)),
             "dependencies" => json!(self.calls[name]),
             "affected" => {
-                let mut paths = BTreeMap::new();
-                let mut queue = std::collections::VecDeque::from([vec![name]]);
-                while let Some(path) = queue.pop_front() {
-                    let node = *path.last().expect("nonempty path");
-                    if paths.contains_key(node) {
-                        continue;
-                    }
-                    for caller in callers(node) {
-                        let mut next = path.clone();
-                        next.push(caller);
-                        queue.push_back(next)
-                    }
-                    paths.insert(node, path);
-                }
+                let paths = self.affected(name);
                 let tests: Vec<_> = paths.keys().filter(|n| n.starts_with("test_")).collect();
                 json!({"paths":paths,"tests":tests})
             }
