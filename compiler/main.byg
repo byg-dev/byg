@@ -1,0 +1,6 @@
+module compiler.frontend
+
+# Exercise the lexer on one source line from the command line.
+function main(line as Text) returns Integer
+    fails InvalidInput
+    return token_count(line)

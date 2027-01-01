@@ -28,6 +28,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
 | `byg test examples/inventory --native` | Multiple files, immutable records and runtime contracts |
 | `byg run examples/decision.byg` | A closed variant and exhaustive handling of every case |
+| `byg run compiler -- 'let seats = [1, 2]'` | Count the tokens on a source line with a Byg program |
 | `byg test compiler --native` | The rules used to classify identifier characters and rank operators |
 
 The default test engine interprets pure tests and reuses matching passes. `--native` runs each test again from source, then compiles and executes it at both `-O0` and `-O3`. A test must return true in all three modes. The Rust conformance suite adds separate expected outputs and diagnostics.
@@ -68,7 +69,7 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `require` checks a Boolean predicate when reached. Put `ensure` clauses before executable statements. They can refer to the parameters and `result`, and run on every successful return. These checks are dynamic.
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. The byte validator is [written in Byg](../runtime/utf8.byg). Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
-The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator derives the operator and identifier tables before parsing user code. The remainder of the compiler is still Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/lexer.byg). The Rust parser consumes those tables for user code. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. Parsing, type checking and LLVM lowering still run in Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
 
 ## Declaring and handling failures
 

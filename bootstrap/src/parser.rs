@@ -63,6 +63,10 @@ fn separate_comment(line: &str) -> (&str, Option<&str>) {
     (line, None)
 }
 
+fn seed_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
 struct Tokens<'src> {
     tokens: Vec<(usize, &'src str)>,
     index: usize,
@@ -71,6 +75,69 @@ struct Tokens<'src> {
 }
 impl<'src> Tokens<'src> {
     fn new(line: usize, s: &'src str) -> Result<Self> {
+        let Some(lexer) = crate::precedence::lexer() else {
+            return Self::seed(line, s);
+        };
+        let mut tokens = Vec::new();
+        let mut state = 0;
+        let mut start = 0;
+        let mut i = 0;
+        while i < s.len() || state != 0 {
+            if state == 0 {
+                start = i;
+            }
+            let action = match s.as_bytes().get(i) {
+                Some(byte) => lexer.next(state, *byte),
+                None => match state {
+                    1 | 4 => 7,
+                    2 | 3 => {
+                        return Err(Diagnostic::new("BYG1006", "unterminated text literal")
+                            .at(line, start + 1));
+                    }
+                    _ => 10,
+                },
+            };
+            match action {
+                1..=5 => {
+                    state = action;
+                    i += 1;
+                }
+                6 | 7 => {
+                    if action == 6 {
+                        i += 1;
+                    }
+                    let token = s.get(start..i).ok_or_else(|| {
+                        Diagnostic::new("BYG1001", "invalid token boundary").at(line, start + 1)
+                    })?;
+                    tokens.push((start + 1, token));
+                    if tokens.len() > 256 {
+                        return Err(Diagnostic::new(
+                            "BYG1002",
+                            "split this line into smaller expressions",
+                        )
+                        .at(line, start + 1));
+                    }
+                    state = 0;
+                }
+                8 => i += 1,
+                9 => break,
+                _ => {
+                    return Err(
+                        Diagnostic::new("BYG1001", "unexpected character").at(line, start + 1)
+                    );
+                }
+            }
+        }
+        Ok(Self {
+            tokens,
+            index: 0,
+            line,
+            end: s.len() + 1,
+        })
+    }
+
+    // Only the embedded Byg definitions are read before the lexer is ready.
+    fn seed(line: usize, s: &'src str) -> Result<Self> {
         let mut tokens = Vec::new();
         let mut i = 0;
         while i < s.len() {
@@ -103,8 +170,8 @@ impl<'src> Tokens<'src> {
                         Diagnostic::new("BYG1006", "unterminated text literal").at(line, start + 1)
                     );
                 }
-            } else if crate::precedence::word(c) {
-                while i < s.len() && crate::precedence::word(s.as_bytes()[i]) {
+            } else if seed_word(c) {
+                while i < s.len() && seed_word(s.as_bytes()[i]) {
                     i += 1
                 }
             } else if b"<>=!".contains(&c) && s.as_bytes().get(i) == Some(&b'=') {
@@ -745,4 +812,39 @@ pub fn canonical(source: &str) -> Result<String> {
 }
 fn code_prefix(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches(' ').len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Tokens, separate_comment};
+
+    #[test]
+    fn generated_lexer_matches_seed_for_every_ascii_pair() {
+        crate::precedence::initialize().expect("compiler tables");
+        for a in 0u8..=127 {
+            for b in 0u8..=127 {
+                let input = format!("{}{}", char::from(a), char::from(b));
+                let code = separate_comment(&input).0;
+                let seed = Tokens::seed(1, code)
+                    .map(|t| t.tokens)
+                    .map_err(|e| (e.id, e.column));
+                let generated = Tokens::new(1, code)
+                    .map(|t| t.tokens)
+                    .map_err(|e| (e.id, e.column));
+                assert_eq!(generated, seed, "{input:?}");
+            }
+        }
+        for source in [
+            include_str!("../../compiler/lexer.byg"),
+            include_str!("../../compiler/characters.byg"),
+            include_str!("../../runtime/utf8.byg"),
+        ] {
+            for (row, line) in source.lines().enumerate() {
+                let code = separate_comment(line).0;
+                let generated = Tokens::new(row + 1, code).expect("generated");
+                let seed = Tokens::seed(row + 1, code).expect("seed");
+                assert_eq!(generated.tokens, seed.tokens, "{line}");
+            }
+        }
+    }
 }

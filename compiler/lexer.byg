@@ -1,0 +1,99 @@
+module compiler.lexer
+
+# Byte classes for a single source line. Bytes outside ASCII have class 0.
+function byte_class(code as Integer) returns Integer
+    if word_character(code)
+        return 1
+    if code == 32
+        return 2
+    if code == 34
+        return 3
+    if code == 92
+        return 4
+    if code == 35
+        return 5
+    if code == 61
+        return 6
+    if code == 33
+        return 7
+    if code == 60 or code == 62
+        return 8
+    for punctuation in [91, 93, 46, 40, 41, 44, 43, 45, 42, 47]
+        if code == punctuation
+            return 9
+    return 0
+
+# States 0 to 5 start a token, scan a word, scan a quote, consume an escape,
+# wait for an optional equals sign, or wait for a mandatory equals sign.
+# Actions 6 to 10 finish after this byte, finish before it, skip a space,
+# start a comment, or report a bad token.
+function transition(state as Integer, kind as Integer) returns Integer
+    if state == 1
+        if kind == 1
+            return 1
+        return 7
+    if state == 2
+        if kind == 3
+            return 6
+        if kind == 4
+            return 3
+        return 2
+    if state == 3
+        return 2
+    if state == 4 or state == 5
+        if kind == 6
+            return 6
+        if state == 5
+            return 10
+        return 7
+    if kind == 1
+        return 1
+    if kind == 2
+        return 8
+    if kind == 3
+        return 2
+    if kind == 5
+        return 9
+    if kind == 6 or kind == 8
+        return 4
+    if kind == 7
+        return 5
+    if kind == 9
+        return 6
+    return 10
+
+# Count tokens using the same transitions that the Rust seed materializes.
+function token_count(line as Text) returns Integer
+    fails InvalidInput
+    variable state = 0
+    variable index = 0
+    variable total = 0
+    while index < byte_count(line)
+        let kind = byte_class(byte_at(line, index))
+        let next = transition(state, kind)
+        if next == 9
+            return total
+        require next != 10 otherwise InvalidInput
+        if next == 6 or next == 7
+            set total = total + 1
+        if next >= 6
+            set state = 0
+        else
+            set state = next
+        if next != 7
+            set index = index + 1
+    if state == 1 or state == 4
+        return total + 1
+    require state == 0 otherwise InvalidInput
+    return total
+
+function test_tokens() returns Bool
+    fails InvalidInput
+    return token_count("let words = [\"#\", \"ø\"] # note") == 8 and token_count("a!=b") == 3
+
+function test_unfinished_comparison() returns Bool
+    match attempt token_count("x !")
+        Success(total)
+            return false
+        InvalidInput
+            return true

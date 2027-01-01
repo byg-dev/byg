@@ -29,30 +29,63 @@ pub fn initialize() -> Result<(), Vec<Diagnostic>> {
         table[usize::from(byte)] = rank as u8;
     }
     TABLE.set(table).expect("initialize the parser once");
-    initialize_words()
+    initialize_lexer()
 }
 
-static WORD: OnceLock<[bool; 128]> = OnceLock::new();
-pub fn word(byte: u8) -> bool {
-    if !byte.is_ascii() {
-        return false;
-    }
-    match WORD.get() {
-        Some(table) => table[usize::from(byte)],
-        None => byte.is_ascii_alphanumeric() || byte == b'_',
+#[derive(Debug)]
+pub struct Lexer {
+    classes: [usize; 128],
+    transitions: [[u8; 10]; 6],
+}
+
+static LEXER: OnceLock<Lexer> = OnceLock::new();
+pub fn lexer() -> Option<&'static Lexer> {
+    LEXER.get()
+}
+
+impl Lexer {
+    pub fn next(&self, state: u8, byte: u8) -> u8 {
+        let kind = self
+            .classes
+            .get(usize::from(byte))
+            .copied()
+            .unwrap_or_default();
+        self.transitions[usize::from(state)][kind]
     }
 }
-fn initialize_words() -> Result<(), Vec<Diagnostic>> {
-    let p = parser::parse(include_str!("../../compiler/characters.byg"))?;
+fn initialize_lexer() -> Result<(), Vec<Diagnostic>> {
+    let mut p = parser::parse(include_str!("../../compiler/characters.byg"))?;
+    let lexer = parser::parse(include_str!("../../compiler/lexer.byg"))?;
+    p.functions.extend(lexer.functions);
     check::analyze(&p, &Cache::disabled())?;
     let mut interpreter = Interpreter::new(&p);
-    let mut table = [false; 128];
-    for (byte, accepted) in table.iter_mut().enumerate() {
-        *accepted = interpreter
-            .call("word_character", &[byte as i64])
-            .map_err(|e| vec![e])?
-            == 1;
+    let mut classes = [0; 128];
+    for (byte, kind) in classes.iter_mut().enumerate() {
+        let value = interpreter
+            .call("byte_class", &[byte as i64])
+            .map_err(|e| vec![e])?;
+        if !(0..10).contains(&value) {
+            return Err(vec![Diagnostic::new("BYG9007", "invalid lexer byte class")]);
+        }
+        *kind = value as usize;
     }
-    WORD.set(table).expect("initialize the lexer once");
+    let mut transitions = [[0; 10]; 6];
+    for (state, row) in transitions.iter_mut().enumerate() {
+        for (kind, action) in row.iter_mut().enumerate() {
+            let value = interpreter
+                .call("transition", &[state as i64, kind as i64])
+                .map_err(|e| vec![e])?;
+            if !(1..=10).contains(&value) || (state == 0 && value == 7) {
+                return Err(vec![Diagnostic::new("BYG9007", "invalid lexer transition")]);
+            }
+            *action = value as u8;
+        }
+    }
+    LEXER
+        .set(Lexer {
+            classes,
+            transitions,
+        })
+        .expect("initialize the lexer once");
     Ok(())
 }
