@@ -639,3 +639,99 @@ fn failed_batch_never_publishes_tentative_test_passes() {
         );
     }
 }
+
+#[test]
+fn shared_failure_reasons_keep_business_and_service_errors_distinct() {
+    for (reason, code, wire) in [
+        ("NotAvailable", 9, "NOT_AVAILABLE"),
+        ("ServiceUnavailable", 14, "SERVICE_UNAVAILABLE"),
+        ("Conflict", 10, "CONFLICT"),
+        ("InvalidInput", 3, "INVALID_INPUT"),
+        ("AlreadyCompleted", 9, "ALREADY_COMPLETED"),
+        ("QuotaExceeded", 8, "QUOTA_EXCEEDED"),
+        ("NotAuthorized", 7, "NOT_AUTHORIZED"),
+        ("NotAuthenticated", 16, "NOT_AUTHENTICATED"),
+        ("NotFound", 5, "NOT_FOUND"),
+        ("AlreadyExists", 6, "ALREADY_EXISTS"),
+    ] {
+        let d = case(&format!(
+            "function reserve() returns Text\n    fails {reason}\n    require false otherwise {reason}\n    return \"ok\"\nfunction main() returns Integer\n    fails {reason}\n    return byte_count(reserve())"
+        ));
+        for args in [&["interpret"][..], &["run"], &["run", "--release"]] {
+            let r = invoke(d.path(), args, 1);
+            let error = &r["diagnostics"][0];
+            assert_eq!(error["id"], "BYG3011");
+            assert_eq!(error["status"]["code"], code);
+            assert_eq!(error["status"]["details"][0]["reason"], wire);
+            assert_eq!(error["status"]["details"][0]["domain"], "runtime.byg.dev");
+        }
+    }
+}
+
+#[test]
+fn attempt_is_exhaustive_and_intercepts_only_the_requested_call() {
+    let source = "function choose(value as Integer) returns Integer\n    fails NotAvailable\n    require value > 0 otherwise NotAvailable\n    return 42 / value\nfunction main() returns Integer\n    match attempt choose(0)\n        Success(number)\n            return number\n        NotAvailable\n            return 7";
+    compare(source, Ok(7));
+    compare(&source.replace("choose(0)", "choose(1)"), Ok(42));
+    compare(
+        &source
+            .replace("42 / value", "42 / 0")
+            .replace("choose(0)", "choose(1)"),
+        Err("BYG3002"),
+    );
+    for (edit, id) in [
+        (source.replace("choose(0)", "choose(choose(0))"), "BYG2015"),
+        (
+            source.replace(
+                "NotAvailable\n            return 7",
+                "InvalidInput\n            return 7",
+            ),
+            "BYG2016",
+        ),
+        (source.replace("Success(number)", "Success"), "BYG2016"),
+        (
+            source.replace("fails NotAvailable", "fails UnknownReason"),
+            "BYG1003",
+        ),
+        (
+            source.replace("fails NotAvailable", "fails NotAvailable, NotAvailable"),
+            "BYG1003",
+        ),
+        (source.replace("    fails NotAvailable\n", ""), "BYG2015"),
+    ] {
+        assert_eq!(
+            invoke(case(&edit).path(), &["check"], 1)["diagnostics"][0]["id"],
+            id
+        );
+    }
+    let dir = case(source);
+    invoke(dir.path(), &["check"], 0);
+    fs::write(
+        dir.path().join("main.byg"),
+        source.replace("fails NotAvailable", "fails NotAvailable, Conflict"),
+    )
+    .expect("change failure set");
+    assert_eq!(
+        invoke(dir.path(), &["check"], 1)["diagnostics"][0]["id"],
+        "BYG2016"
+    );
+}
+
+#[test]
+fn failure_contracts_are_visible_to_agents_and_documentation() {
+    let d = case(include_str!("../../examples/availability.byg"));
+    invoke(d.path(), &["fmt", "--check"], 0);
+    invoke(d.path(), &["test", "--native"], 0);
+    assert_eq!(invoke(d.path(), &["run"], 0)["result"]["value"], "Sold out");
+    let effects = invoke(d.path(), &["inspect", "effects", "remaining"], 0);
+    assert_eq!(
+        effects["result"]["answer"]["fails"],
+        json!(["InvalidInput", "NotAvailable"])
+    );
+    invoke(d.path(), &["docs"], 0);
+    assert!(
+        fs::read_to_string(d.path().join(".byg/docs/main.md"))
+            .expect("docs")
+            .contains("fails InvalidInput, NotAvailable")
+    );
+}

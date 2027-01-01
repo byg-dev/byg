@@ -198,19 +198,19 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
         )
         .at(f.line, 10));
     }
-    check_block(&f.body, vars, BTreeSet::new(), p, &f.result)
+    check_block(&f.body, vars, BTreeSet::new(), p, f)
 }
 fn check_block(
     body: &[Statement],
     mut vars: BTreeMap<String, Type>,
     mut mutable: BTreeSet<String>,
     p: &Program,
-    result: &Type,
+    f: &Function,
 ) -> Result<()> {
     for s in body {
         let found = if matches!(s.action, Action::Ensure) {
             let mut scope = vars.clone();
-            if scope.insert("result".into(), result.clone()).is_some() {
+            if scope.insert("result".into(), f.result.clone()).is_some() {
                 return Err(
                     Diagnostic::new("BYG2013", "result is reserved in postconditions")
                         .at(s.line, 5),
@@ -220,6 +220,40 @@ fn check_block(
         } else {
             infer(&s.expr, &vars, p, s.line)?
         };
+        // An attempt handles the outer call only. Evaluate argument expressions
+        // normally, including calls to the very same fallible function.
+        let mut deps = BTreeSet::new();
+        let mut types = BTreeSet::new();
+        let mut attempted = None;
+        if matches!(s.action, Action::Attempt(_)) {
+            let Kind::Call(name, args) = &s.expr.kind else {
+                return Err(
+                    Diagnostic::new("BYG2016", "match attempt needs a fallible call")
+                        .at(s.line, s.expr.column),
+                );
+            };
+            let Some(target) = p
+                .functions
+                .get(name)
+                .filter(|target| !target.fails.is_empty())
+            else {
+                return Err(
+                    Diagnostic::new("BYG2016", "expected a function with a fails clause")
+                        .at(s.line, s.expr.column),
+                );
+            };
+            attempted = Some(target);
+            for a in args {
+                calls(a, &mut deps, &mut types);
+            }
+        } else {
+            calls(&s.expr, &mut deps, &mut types);
+        }
+        for dep in deps {
+            if let Some(reason) = p.functions[&dep].fails.difference(&f.fails).next() {
+                return Err(Diagnostic::new("BYG2015",format!("{dep} can fail with {reason:?}. Handle it with match attempt or declare it in fails.")).at(s.line,s.expr.column));
+            }
+        }
         let expected = match &s.action {
             Action::Let(n) | Action::Variable(n) => {
                 if n == "result" {
@@ -239,8 +273,15 @@ fn check_block(
                 }
                 continue;
             }
-            Action::Require | Action::Ensure => Type::Bool,
-            Action::Return => result.clone(),
+            Action::Fail(reason) | Action::Require(Some(reason)) if !f.fails.contains(reason) => {
+                return Err(Diagnostic::new(
+                    "BYG2015",
+                    format!("Declare {reason:?} in this function's fails clause."),
+                )
+                .at(s.line, s.expr.column));
+            }
+            Action::Fail(_) | Action::Require(_) | Action::Ensure => Type::Bool,
+            Action::Return => f.result.clone(),
             Action::Set(n) => {
                 if !mutable.contains(n) {
                     return Err(Diagnostic::new(
@@ -250,6 +291,39 @@ fn check_block(
                     .at(s.line, s.expr.column));
                 }
                 vars[n].clone()
+            }
+            Action::Attempt(arms) => {
+                let error =
+                    |message: String| Diagnostic::new("BYG2016", message).at(s.line, s.expr.column);
+                let mut missing = attempted
+                    .expect("attempt target")
+                    .fails
+                    .iter()
+                    .map(|reason| format!("{reason:?}"))
+                    .collect::<BTreeSet<_>>();
+                missing.insert("Success".to_owned());
+                for arm in arms {
+                    if !missing.remove(&arm.case) {
+                        return Err(error(format!("unknown or repeated outcome {}", arm.case)));
+                    }
+                    if (arm.case == "Success") != arm.binding.is_some() {
+                        return Err(error("only Success must bind the return value".into()));
+                    }
+                    let mut scope = vars.clone();
+                    if let Some(n) = &arm.binding
+                        && (n == "result" || scope.insert(n.clone(), found.clone()).is_some())
+                    {
+                        return Err(error(format!("choose a fresh name instead of {n}")));
+                    }
+                    check_block(&arm.body, scope, mutable.clone(), p, f)?;
+                }
+                if !missing.is_empty() {
+                    return Err(error(format!(
+                        "missing outcomes: {}",
+                        missing.into_iter().collect::<Vec<_>>().join(", ")
+                    )));
+                }
+                continue;
             }
             Action::Match(arms) => {
                 let error = |msg: String| Diagnostic::new("BYG2014", msg).at(s.line, s.expr.column);
@@ -279,7 +353,7 @@ fn check_block(
                     {
                         return Err(error(format!("choose a fresh name instead of {n}")));
                     }
-                    check_block(&arm.body, scope, mutable.clone(), p, result)?;
+                    check_block(&arm.body, scope, mutable.clone(), p, f)?;
                 }
                 if !missing.is_empty() {
                     return Err(error(format!(
@@ -290,8 +364,8 @@ fn check_block(
                 continue;
             }
             Action::If(yes, no) => {
-                check_block(yes, vars.clone(), mutable.clone(), p, result)?;
-                check_block(no, vars.clone(), mutable.clone(), p, result)?;
+                check_block(yes, vars.clone(), mutable.clone(), p, f)?;
+                check_block(no, vars.clone(), mutable.clone(), p, f)?;
                 Type::Bool
             }
             Action::For(n, body) => {
@@ -307,11 +381,11 @@ fn check_block(
                     )
                     .at(s.line, s.expr.column));
                 }
-                check_block(body, scope, mutable.clone(), p, result)?;
+                check_block(body, scope, mutable.clone(), p, f)?;
                 continue;
             }
             Action::While(body) => {
-                check_block(body, vars.clone(), mutable.clone(), p, result)?;
+                check_block(body, vars.clone(), mutable.clone(), p, f)?;
                 Type::Bool
             }
         };
@@ -334,7 +408,7 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
                 block_calls(yes, names, types);
                 block_calls(no, names, types)
             }
-            Action::Match(arms) => {
+            Action::Attempt(arms) | Action::Match(arms) => {
                 for arm in arms {
                     block_calls(&arm.body, names, types)
                 }
@@ -595,7 +669,7 @@ impl Graph {
         };
         let answer = match kind {
             "symbol" => json!({"line":f.line,"signature":f.signature(name)}),
-            "effects" => json!({"external":[],"scope":"pure bootstrap functions"}),
+            "effects" => json!({"external":[],"fails":f.fails,"scope":"pure bootstrap functions"}),
             "callers" => json!(callers(name)),
             "dependencies" => json!(self.calls[name]),
             "affected" => {

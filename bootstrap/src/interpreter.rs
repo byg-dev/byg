@@ -85,6 +85,30 @@ impl<'a> Interpreter<'a> {
                 }
                 continue;
             }
+            if let Action::Attempt(arms) = &s.action {
+                let Kind::Call(name, args) = &s.expr.kind else {
+                    unreachable!("checked attempt")
+                };
+                let values = args
+                    .iter()
+                    .map(|arg| self.eval(arg, vars, s.line))
+                    .collect::<Result<Vec<_>>>()?;
+                let (case, result) = match self.invoke(name, &values) {
+                    Ok(value) => ("Success".to_owned(), Some(value)),
+                    Err(err) => match err.failure {
+                        Some(reason) => (format!("{reason:?}"), None),
+                        None => return Err(err),
+                    },
+                };
+                let arm = arms
+                    .iter()
+                    .find(|arm| arm.case == case)
+                    .expect("exhaustive attempt");
+                if let (Some(n), Some(value)) = (&arm.binding, result) {
+                    vars.insert(n.clone(), value);
+                }
+                return self.block(&arm.body, vars);
+            }
             let value = self.eval(&s.expr, vars, s.line)?;
             match &s.action {
                 Action::Let(n) | Action::Variable(n) => {
@@ -125,8 +149,13 @@ impl<'a> Interpreter<'a> {
                     }
                     return self.block(&arm.body, vars);
                 }
-                Action::Require => {
+                Action::Fail(reason) => return Err(reason.diagnostic().at(s.line, s.expr.column)),
+                Action::Attempt(_) => unreachable!("handled before expression evaluation"),
+                Action::Require(reason) => {
                     if value.scalar() == 0 {
+                        if let Some(reason) = reason {
+                            return Err(reason.diagnostic().at(s.line, s.expr.column));
+                        }
                         return Err(Diagnostic::new("BYG3001", "precondition failed")
                             .at(s.line, s.expr.column));
                     }

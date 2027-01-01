@@ -16,7 +16,17 @@ impl std::fmt::Display for Value {
         write!(f, "{} {}", self.ty.llvm(), self.operand)
     }
 }
+fn return_type(f: &crate::model::Function) -> String {
+    let ty = f.result.llvm();
+    if f.fails.is_empty() {
+        ty
+    } else {
+        format!("{{i32, {ty}}}")
+    }
+}
+
 struct Builder<'a> {
+    outcome: Option<String>,
     program: &'a Program,
     vars: BTreeMap<String, Value>,
     text: String,
@@ -42,6 +52,11 @@ impl Builder<'_> {
     }
     fn branch(&mut self, flag: &str, yes: &str, no: &str) {
         writeln!(self.text, "  br i1 {flag}, label %{yes}, label %{no}").expect("write string")
+    }
+    fn fail(&mut self, code: &str) {
+        let ty = self.outcome.clone().expect("checked propagation");
+        let value = self.emit(format!("insertvalue {ty} zeroinitializer, i32 {code}, 0"));
+        writeln!(self.text, "  ret {ty} {value}").expect("write string");
     }
     fn guard(&mut self, bad: &str) {
         let cont = self.fresh();
@@ -69,6 +84,16 @@ impl Builder<'_> {
             ty: *item.clone(),
             operand: self.emit(format!("load {kind}, {kind}* {pointer}")),
         }
+    }
+    fn call(&mut self, n: &str, args: &[Expr]) -> (String, String) {
+        let args = args
+            .iter()
+            .map(|a| self.expr(a).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let result = return_type(&self.program.functions[n]);
+        let call = self.emit(format!("call {result} @byg_{n}({args})"));
+        (result, call)
     }
     fn expr(&mut self, e: &Expr) -> Value {
         match &e.kind {
@@ -166,15 +191,23 @@ impl Builder<'_> {
                 }
             }
             Kind::Call(n, args) => {
-                let args = args
-                    .iter()
-                    .map(|a| self.expr(a).to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let ty = self.program.functions[n].result.clone();
+                let f = &self.program.functions[n];
+                let ty = f.result.clone();
+                let (result, call) = self.call(n, args);
+                if f.fails.is_empty() {
+                    return Value { ty, operand: call };
+                }
+                let code = self.emit(format!("extractvalue {result} {call}, 0"));
+                let ok = self.emit(format!("icmp eq i32 {code}, 0"));
+                let success = self.fresh();
+                let failed = self.fresh();
+                self.branch(&ok, &success, &failed);
+                self.label(&failed);
+                self.fail(&code);
+                self.label(&success);
                 Value {
-                    ty: ty.clone(),
-                    operand: self.emit(format!("call {} @byg_{n}({args})", ty.llvm())),
+                    ty,
+                    operand: self.emit(format!("extractvalue {result} {call}, 1")),
                 }
             }
             Kind::Variant(name, case, payload) => {
@@ -337,6 +370,50 @@ impl Builder<'_> {
                 self.label(&end);
                 continue;
             }
+            if let Action::Attempt(arms) = &s.action {
+                let Kind::Call(name, args) = &s.expr.kind else {
+                    unreachable!("checked attempt")
+                };
+                let (result, call) = self.call(name, args);
+                let tag = self.emit(format!("extractvalue {result} {call}, 0"));
+                let invalid = self.fresh();
+                writeln!(self.text, "  switch i32 {tag}, label %{invalid} [")
+                    .expect("write string");
+                let mut destinations = Vec::new();
+                for arm in arms {
+                    let code = if arm.case == "Success" {
+                        0
+                    } else {
+                        crate::failure::Failure::from_name(&arm.case).expect("checked reason")
+                            as i32
+                    };
+                    let label = self.fresh();
+                    writeln!(self.text, "    i32 {code}, label %{label}").expect("write string");
+                    destinations.push((label, arm));
+                }
+                self.text.push_str("  ]\n");
+                self.label(&invalid);
+                self.text.push_str("  unreachable\n");
+                for (label, arm) in destinations {
+                    self.label(&label);
+                    if let Some(n) = &arm.binding {
+                        let operand = self.emit(format!("extractvalue {result} {call}, 1"));
+                        self.vars.insert(
+                            n.clone(),
+                            Value {
+                                ty: self.program.functions[name].result.clone(),
+                                operand,
+                            },
+                        );
+                    }
+                    self.statements(&arm.body, ensures);
+                    if let Some(n) = &arm.binding {
+                        self.vars.remove(n);
+                    }
+                }
+                terminated = true;
+                break;
+            }
             let v = self.expr(&s.expr);
             match &s.action {
                 Action::Let(name) => {
@@ -356,9 +433,22 @@ impl Builder<'_> {
                     self.store(name, &v);
                 }
                 Action::Set(name) => self.store(name, &v),
-                Action::Require => {
+                Action::Attempt(_) => unreachable!("handled before expression evaluation"),
+                Action::Fail(reason) => {
+                    self.fail(&(*reason as i32).to_string());
+                    terminated = true;
+                    break;
+                }
+                Action::Require(reason) => {
                     let next = self.fresh();
-                    self.branch(&v.operand, &next, "precondition");
+                    if let Some(reason) = reason {
+                        let failed = self.fresh();
+                        self.branch(&v.operand, &next, &failed);
+                        self.label(&failed);
+                        self.fail(&(*reason as i32).to_string());
+                    } else {
+                        self.branch(&v.operand, &next, "precondition");
+                    }
                     self.label(&next);
                 }
                 Action::Ensure => unreachable!(),
@@ -372,7 +462,13 @@ impl Builder<'_> {
                             self.label(&pass)
                         }
                     }
-                    writeln!(self.text, "  ret {v}").expect("write string");
+                    if let Some(outcome) = self.outcome.clone() {
+                        let result =
+                            self.emit(format!("insertvalue {outcome} zeroinitializer, {v}, 1"));
+                        writeln!(self.text, "  ret {outcome} {result}").expect("write string");
+                    } else {
+                        writeln!(self.text, "  ret {v}").expect("write string");
+                    }
                     terminated = true;
                     break;
                 }
@@ -474,6 +570,7 @@ impl Builder<'_> {
     fn function(&mut self, n: &str, linkage: &str) {
         let f = &self.program.functions[n];
         let mut args = Vec::new();
+        self.outcome = (!f.fails.is_empty()).then(|| return_type(f));
         self.vars.clear();
         for (i, (name, ty)) in f.params.iter().enumerate() {
             let v = Value {
@@ -486,7 +583,7 @@ impl Builder<'_> {
         writeln!(
             self.text,
             "define {linkage} {} @byg_{n}({}) {{",
-            f.result.llvm(),
+            return_type(f),
             args.join(", ")
         )
         .expect("write string");
@@ -523,6 +620,7 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
     })?;
     let mut b = Builder {
         program: p,
+        outcome: None,
         vars: BTreeMap::new(),
         text: String::from(
             r#"declare {i64,i1} @llvm.sadd.with.overflow.i64(i64,i64)
@@ -563,7 +661,7 @@ declare i32 @printf(i8*, ...)
             writeln!(
                 b.text,
                 "declare {} @byg_{name}({params})",
-                callee.result.llvm()
+                return_type(callee)
             )
             .expect("write string");
         }
@@ -577,16 +675,36 @@ declare i32 @printf(i8*, ...)
     if separate && entry != "main" {
         return Ok(b.text);
     }
+    b.text.push_str("define i32 @main() {\n");
+    if f.fails.is_empty() {
+        writeln!(b.text, "  %value = call {} @byg_{entry}()", f.result.llvm())
+            .expect("write string");
+    } else {
+        let ty = return_type(f);
+        writeln!(
+            b.text,
+            "  %outcome = call {ty} @byg_{entry}()
+  %code = extractvalue {ty} %outcome, 0
+  %ok = icmp eq i32 %code, 0
+  br i1 %ok, label %success, label %failed
+failed:
+  ret i32 %code
+success:
+  %value = extractvalue {ty} %outcome, 1"
+        )
+        .expect("write string");
+    }
     let conversion = match f.result {
         Type::Text => {
-            writeln!(b.text,"define i32 @main() {{\n  %value = call i8* @byg_{entry}()\n  call i32 @puts(i8* %value)\n  ret i32 0\n}}").expect("write string");
+            writeln!(b.text, "  call i32 @puts(i8* %value)\n  ret i32 0\n}}")
+                .expect("write string");
             return Ok(b.text);
         }
         Type::Array(..) | Type::Record(_) => unreachable!("checked main result"),
         Type::Bool => "zext i1 %value to i64",
         Type::Integer => "add i64 %value, 0",
     };
-    writeln!(b.text,"define i32 @main() {{\n  %value = call {} @byg_{entry}()\n  %result = {conversion}\n  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 %result)\n  ret i32 0\n}}",f.result.llvm()).expect("write string");
+    writeln!(b.text,"  %result = {conversion}\n  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 %result)\n  ret i32 0\n}}").expect("write string");
     Ok(b.text)
 }
 
@@ -634,6 +752,9 @@ pub fn execute(path: &Path, ty: &Type) -> Result<serde_json::Value> {
     stdout.rewind()?;
     let mut bytes = Vec::new();
     stdout.read_to_end(&mut bytes)?;
+    if let Some(reason) = status.code().and_then(crate::failure::Failure::from_exit) {
+        return Err(reason.diagnostic());
+    }
     match status.code() {
         Some(44) => Err(Diagnostic::new("BYG3006", "postcondition failed")),
         Some(43) => Err(Diagnostic::new("BYG3005", "index outside bounds")),

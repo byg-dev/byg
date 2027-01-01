@@ -3,9 +3,35 @@ use crate::model::{
 };
 
 const RESERVED: &[&str] = &[
-    "variant", "match", "ensure", "variable", "while", "set", "record", "true", "false",
-    "function", "as", "returns", "return", "let", "require", "if", "else", "and", "or", "module",
-    "for", "in", "take", "change", "read",
+    "variant",
+    "match",
+    "ensure",
+    "variable",
+    "while",
+    "set",
+    "record",
+    "true",
+    "false",
+    "function",
+    "as",
+    "returns",
+    "return",
+    "let",
+    "require",
+    "if",
+    "else",
+    "and",
+    "or",
+    "module",
+    "fail",
+    "attempt",
+    "fails",
+    "otherwise",
+    "for",
+    "in",
+    "take",
+    "change",
+    "read",
 ];
 pub fn identifier(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -147,6 +173,13 @@ impl<'src> Tokens<'src> {
         }
         self.index += 1;
         Ok(name.to_owned())
+    }
+    fn failure(&mut self) -> Result<crate::failure::Failure> {
+        let name = self.current().1;
+        let failure = crate::failure::Failure::from_name(name)
+            .ok_or_else(|| self.error(format!("unknown failure reason {name}")))?;
+        self.index += 1;
+        Ok(failure)
     }
     fn ty(&mut self) -> Result<Type> {
         if self.eat("Array") {
@@ -315,7 +348,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     t.expect("function")?;
     let name = t.name()?;
     if matches!(name.as_str(), "byte_count" | "byte_at" | "count") {
-        return Err(t.error("reserved text operation"));
+        return Err(t.error("reserved built-in operation"));
     }
     t.expect("(")?;
     let mut params = Vec::new();
@@ -337,6 +370,23 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let result = t.ty()?;
     t.finish()?;
     let mut index = 1;
+    let mut fails = std::collections::BTreeSet::new();
+    if let Some(&(row, text)) = lines.get(index) {
+        let mut declaration = Tokens::new(row, text)?;
+        if declaration.current().0 == 5 && declaration.eat("fails") {
+            loop {
+                let reason = declaration.failure()?;
+                if !fails.insert(reason) {
+                    return Err(declaration.error(format!("repeated failure {reason:?}")));
+                }
+                if !declaration.eat(",") {
+                    break;
+                }
+            }
+            declaration.finish()?;
+            index += 1;
+        }
+    }
     let (body, returns) = block(lines, &mut index, 4)?;
     if index != lines.len() {
         return Err(Diagnostic::new("BYG1003", "unexpected indentation").at(lines[index].0, 1));
@@ -349,6 +399,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
         Function {
             line,
             params,
+            fails,
             result,
             body,
         },
@@ -391,18 +442,38 @@ fn block(
         } else {
             None
         };
+        let attempt = keyword == "match" && t.eat("attempt");
+        if keyword == "fail" {
+            let reason = t.failure()?;
+            t.finish()?;
+            returns = true;
+            body.push(Statement {
+                line: row,
+                action: Action::Fail(reason),
+                expr: Expr {
+                    column: indent + 1,
+                    kind: Kind::Boolean(false),
+                },
+            });
+            continue;
+        }
         let expr = t.expr(1, 0)?;
+        let reason = if keyword == "require" && t.eat("otherwise") {
+            Some(t.failure()?)
+        } else {
+            None
+        };
         t.finish()?;
         let action = match (keyword, binding) {
             ("let", Some(n)) => Action::Let(n),
             ("variable", Some(n)) => Action::Variable(n),
             ("set", Some(n)) => Action::Set(n),
-            ("require", _) => Action::Require,
+            ("require", _) => Action::Require(reason),
             ("ensure", _) => {
                 if indent != 4
-                    || body
-                        .iter()
-                        .any(|s: &Statement| !matches!(s.action, Action::Require | Action::Ensure))
+                    || body.iter().any(|s: &Statement| {
+                        !matches!(s.action, Action::Require(_) | Action::Ensure)
+                    })
                 {
                     return Err(Diagnostic::new(
                         "BYG1007",
@@ -450,7 +521,11 @@ fn block(
                     return Err(t.error("match needs cases"));
                 }
                 returns = true;
-                Action::Match(arms)
+                if attempt {
+                    Action::Attempt(arms)
+                } else {
+                    Action::Match(arms)
+                }
             }
             ("for", Some(n)) => Action::For(n, block(lines, index, indent + 4)?.0),
             ("while", _) => Action::While(block(lines, index, indent + 4)?.0),

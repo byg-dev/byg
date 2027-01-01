@@ -1,0 +1,26 @@
+function remaining(stock as Integer, requested as Integer) returns Integer
+    fails InvalidInput, NotAvailable
+    ensure result >= 0
+    require requested > 0 otherwise InvalidInput
+    require stock >= requested otherwise NotAvailable
+    return stock - requested
+
+function describe(stock as Integer) returns Text
+    fails InvalidInput
+    match attempt remaining(stock, 1)
+        Success(left)
+            if left == 0
+                return "Last ticket"
+            return "Tickets available"
+        NotAvailable
+            return "Sold out"
+        InvalidInput
+            fail InvalidInput
+
+function main() returns Text
+    fails InvalidInput
+    return describe(0)
+
+function test_sold_out() returns Bool
+    fails InvalidInput
+    return describe(0) == "Sold out" and describe(1) == "Last ticket"

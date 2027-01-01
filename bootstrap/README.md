@@ -22,6 +22,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | Try this | What it demonstrates |
 | --- | --- |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
+| `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
 | `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
 | `byg test examples/inventory --native` | Multiple files, immutable records and runtime contracts |
@@ -36,17 +37,20 @@ The default test engine interprets pure tests and reuses matching passes. `--nat
 file        := ["module" dotted_name NEWLINE] (record | variant | function)+
 record      := "record" TypeName NEWLINE INDENT (name "as" type NEWLINE)+ DEDENT
 variant     := "variant" TypeName NEWLINE INDENT (Case ["as" type] NEWLINE)+ DEDENT
-function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE block
+function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE INDENT [failures] statement+ DEDENT
+failures    := "fails" reason ("," reason)* NEWLINE
 parameter   := name "as" type
 scalar      := "Integer" | "Bool" | "Text"
 type        := scalar | TypeName | "Array" "<" scalar "," length ">"
 block       := INDENT statement+ DEDENT
 statement   := ("let" | "variable" | "set") name "=" expression NEWLINE
-             | ("return" | "require" | "ensure") expression NEWLINE
+             | ("return" | "ensure") expression NEWLINE
+             | "require" expression ["otherwise" reason] NEWLINE
+             | "fail" reason NEWLINE
              | "if" expression NEWLINE block ["else" NEWLINE block]
              | "for" name "in" expression NEWLINE block
              | "while" expression NEWLINE block
-             | "match" expression NEWLINE INDENT arm+ DEDENT
+             | "match" ["attempt"] expression NEWLINE INDENT arm+ DEDENT
 arm         := Case ["(" name ")"] NEWLINE block
 ```
 
@@ -64,6 +68,41 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `main()` returns Integer, Bool or Text. Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
 The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator derives the operator and identifier tables before parsing user code. The remainder of the compiler is still Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+
+## Declaring and handling failures
+
+```byg
+function check_stock(remaining as Integer) returns Integer
+    fails NotAvailable
+    require remaining > 0 otherwise NotAvailable
+    return remaining
+
+function main() returns Integer
+    match attempt check_stock(0)
+        Success(count)
+            return count
+        NotAvailable
+            return 0
+```
+
+A function lists its possible business failures directly below its signature. `fail NotAvailable` returns the failure immediately. A false `require` with an `otherwise` reason does the same. A call propagates its declared reasons unless handled. The compiler rejects missing declarations (BYG2015) and missing, duplicate or invented outcomes (BYG2016). To handle the call, cover `Success(value)` and each reason exactly once. An arm can propagate a reason with `fail`.
+
+Arguments evaluate before the attempted call. Failures during argument evaluation propagate to the caller. Plain preconditions, arithmetic errors, bounds and postcondition failures cannot be caught as business failures. Postconditions run on success only.
+
+Use `byg inspect effects remaining examples/availability.byg --json` to see the failure set. An unhandled reason reaching the program boundary produces BYG3011 in the CLI with a numeric status and an ErrorInfo detail. This is local execution. The bootstrap does not serve RPC requests. A standalone executable reports the reason via its exit code.
+
+| Reason | Process exit | Canonical status |
+| --- | --- | --- |
+| InvalidInput | 65 | INVALID_ARGUMENT (3) |
+| NotFound | 66 | NOT_FOUND (5) |
+| AlreadyExists | 67 | ALREADY_EXISTS (6) |
+| NotAvailable | 68 | FAILED_PRECONDITION (9) |
+| ServiceUnavailable | 69 | UNAVAILABLE (14) |
+| Conflict | 70 | ABORTED (10) |
+| AlreadyCompleted | 71 | FAILED_PRECONDITION (9) |
+| QuotaExceeded | 72 | RESOURCE_EXHAUSTED (8) |
+| NotAuthorized | 73 | PERMISSION_DENIED (7) |
+| NotAuthenticated | 74 | UNAUTHENTICATED (16) |
 
 ## Project and query behavior
 

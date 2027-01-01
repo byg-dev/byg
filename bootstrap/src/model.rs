@@ -1,8 +1,13 @@
+use crate::failure::Failure;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Serialize)]
 pub struct Diagnostic {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<Box<serde_json::Value>>,
+    #[serde(skip)]
+    pub failure: Option<Failure>,
     pub id: &'static str,
     pub message: String,
     pub line: usize,
@@ -11,6 +16,8 @@ pub struct Diagnostic {
 impl Diagnostic {
     pub fn new(id: &'static str, message: impl Into<String>) -> Self {
         Self {
+            status: None,
+            failure: None,
             id,
             message: message.into(),
             line: 0,
@@ -99,6 +106,7 @@ impl Type {
 pub struct Function {
     #[serde(skip)]
     pub line: usize,
+    pub fails: std::collections::BTreeSet<Failure>,
     pub params: Vec<(String, Type)>,
     pub result: Type,
     pub body: Vec<Statement>,
@@ -106,7 +114,7 @@ pub struct Function {
 #[derive(Debug, Serialize)]
 pub enum Action {
     Let(String),
-    Require,
+    Require(Option<Failure>),
     Ensure,
     Return,
     Variable(String),
@@ -115,6 +123,8 @@ pub enum Action {
     For(String, Vec<Statement>),
     While(Vec<Statement>),
     Match(Vec<Arm>),
+    Attempt(Vec<Arm>),
+    Fail(Failure),
 }
 #[derive(Debug, Serialize)]
 pub struct Arm {
@@ -157,6 +167,16 @@ impl Function {
             .map(|(n, t)| format!("{n} as {t}"))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("function {name}({params}) returns {}", self.result)
+        let mut text = format!("function {name}({params}) returns {}", self.result);
+        if !self.fails.is_empty() {
+            let names = self
+                .fails
+                .iter()
+                .map(|f| format!("{f:?}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            text.push_str(&format!("\n    fails {names}"));
+        }
+        text
     }
 }

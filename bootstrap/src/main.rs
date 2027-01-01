@@ -1,6 +1,7 @@
 mod cache;
 mod check;
 mod cli;
+mod failure;
 mod interpreter;
 mod llvm;
 mod model;
