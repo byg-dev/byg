@@ -4,6 +4,10 @@ record Fragment
     kind as Text
 
 function rank(symbol as Text) returns Integer
+    if byte_count(symbol) == 1
+        return single_operator(byte_at(symbol, 0))
+    if symbol == ""
+        return 0
     if symbol == "or"
         return 1
     if symbol == "and"
@@ -11,8 +15,6 @@ function rank(symbol as Text) returns Integer
     for comparison in ["==", "!=", "<=", ">="]
         if comparison == symbol
             return 3
-    if byte_count(symbol) == 1
-        return single_operator(byte_at(symbol, 0))
     return 0
 
 function operation(symbol as Text) returns Text
@@ -93,7 +95,7 @@ function callable(functions as Functions, name as Text) returns Integer
         return functions.size + 5
     return find_function(functions, name)
 
-function call_instruction(functions as Functions, target as Integer, offset as Integer, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer, change slots as Text) returns Fragment
+function call_instruction(functions as Functions, caller as Integer, target as Integer, offset as Integer, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer, attempted as Bool, change slots as Text) returns Fragment
     fails InvalidInput
     if target == -2
         return array_literal(decimal(offset), values, types, first, end)
@@ -122,6 +124,12 @@ function call_instruction(functions as Functions, target as Integer, offset as I
         require inputs == functions.inputs[target] otherwise InvalidInput
         set kind = functions.outputs[target]
         set callee = join(["@byg.", functions.names[target]])
+        if attempted
+            set kind = outcome_type(kind, functions.failures[target])
+        if attempted == false and functions.failures[target] != ""
+            let allowed = functions.failures[caller]
+            require includes_failures(allowed, functions.failures[target]) otherwise InvalidInput
+            return propagate(decimal(offset), callee, arguments, kind, outcome_type(functions.outputs[caller], allowed))
     else
         let builtin = target - functions.size
         require inputs == ["%byg.text", "%byg.texti64", "%byg.texti64i64"][builtin] otherwise InvalidInput
@@ -133,9 +141,9 @@ function call_instruction(functions as Functions, target as Integer, offset as I
 # Use the operator's byte offset as its unique LLVM name. An open parenthesis
 # records how many slots belonged to the surrounding expression. Negative
 # targets mark a group (-1), an array literal (-2) or a subscript (-3).
-function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>, change globals as Text, change slots as Text) returns Fragment
+function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>, change globals as Text, change slots as Text, change access as Array<Integer, 64>) returns Fragment
     fails InvalidInput
-    require token_count(line.text) <= 256 otherwise InvalidInput
+    require byte_count(line.text) <= 256 or token_count(line.text) <= 256 otherwise InvalidInput
     variable operators = repeat("", 64)
     variable offsets = repeat(0, 64)
     variable targets = repeat(-1, 64)
@@ -155,7 +163,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
         set index = token.end
         if (expecting_value and symbol != ")") or symbol == "["
             variable target = -1
-            if valid_spelling(symbol)
+            if symbol != "" and lowercase(byte_at(symbol, 0))
                 let following = next_token(line.text, index)
                 if following.spelling == "("
                     set target = callable(functions, symbol)
@@ -178,17 +186,33 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 set depth = depth + 1
             else
                 require size < count(values) otherwise InvalidInput
-                let binding = lookup(bindings, symbol)
+                variable binding = lookup(bindings, symbol)
+                if symbol == "change"
+                    require line.first.spelling != "require" and line.first.spelling != "ensure" otherwise InvalidInput
+                    require top > 0 and operators[top - 1] == "(" and targets[top - 1] >= 0 and targets[top - 1] < functions.size otherwise InvalidInput
+                    let name = next_token(line.text, index)
+                    let separator = next_token(line.text, name.end)
+                    require separator.spelling == "," or separator.spelling == ")" otherwise InvalidInput
+                    set binding = lookup(bindings, name.spelling)
+                    require binding >= 0 and bindings.mutable[binding] and access[binding] == 0 otherwise InvalidInput
+                    set index = name.end
                 if binding >= 0
                     let ty = bindings.types[binding]
                     let value = bindings.values[binding]
                     set types[size] = ty
-                    if bindings.mutable[binding]
-                        let loaded = join(["%load", decimal(line.start + token.start)])
-                        set code = join([code, "  ", loaded, " = load ", ty, ", ", ty, "* ", value, "\n"])
-                        set values[size] = loaded
-                    else
+                    if symbol == "change"
+                        set access[binding] = 2
+                        set types[size] = join([ty, "*"])
                         set values[size] = value
+                    else
+                        require access[binding] != 2 otherwise InvalidInput
+                        set access[binding] = 1
+                        if bindings.mutable[binding]
+                            let loaded = join(["%load", decimal(line.start + token.start)])
+                            set code = join([code, "  ", loaded, " = load ", ty, ", ", ty, "* ", value, "\n"])
+                            set values[size] = loaded
+                        else
+                            set values[size] = value
                 else
                     require symbol != "" otherwise InvalidInput
                     if byte_at(symbol, 0) == 34
@@ -245,7 +269,10 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                         if target == -3
                             set first = first - 1
                         require first >= 0 and first < count(values) otherwise InvalidInput
-                        let call = call_instruction(functions, target, offsets[top], values, types, first, size, change slots)
+                        let attempted = line.first.spelling == "match" and offsets[top] == line.start + start
+                        if attempted
+                            require next_token(line.text, index).spelling == "" otherwise InvalidInput
+                        let call = call_instruction(functions, caller, target, offsets[top], values, types, first, size, attempted, change slots)
                         if target >= 0 and target < functions.size
                             set calls[caller * count(functions.names) + target] = true
                         set code = join([code, call.code])

@@ -35,7 +35,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | `byg test examples/inventory --native` | Multiple files, immutable records and runtime contracts |
 | `byg run examples/decision.byg` | A closed variant and exhaustive handling of every case |
 | `byg run compiler -- 'let seats = [1, 2]'` | Count the tokens on a source line with a Byg program |
-| `(cd compiler && byg test --native)` | Check the lexer, operator rules and Byg-written arithmetic compiler |
+| `(cd compiler && byg test --native)` | Check the lexer, operator rules and Byg-written LLVM emitter |
 
 The default test engine interprets pure tests and reuses matching passes. `--native` runs each test again from source. It compiles the suite and its reachable dependencies once at `-O0` and once at `-O3`, then runs both binaries. A test must return true in all three modes. The Rust conformance suite adds separate expected outputs and diagnostics.
 
@@ -94,20 +94,21 @@ clang -Wno-override-module -O3 "$out/answer.ll" -o "$out/answer"
 "$out/answer"
 ```
 
-The ticket program prints `42`. You can substitute [arrays](../examples/arrays.byg), [loops](../examples/loops.byg) or [a greeting](../examples/hello.byg). Named modules without `main` produce library IR. Compile those with `clang -c`.
+The ticket program prints `42`. You can substitute [ticket availability](../examples/availability.byg), [arrays](../examples/arrays.byg), [loops](../examples/loops.byg) or [a greeting](../examples/hello.byg). Named modules without `main` produce library IR. Compile those with `clang -c`.
 
 | Feature | Byg-written emitter |
 | --- | --- |
-| Types | Integer, Bool, Text and fixed arrays of those scalars. Read-only parameters and a zero-argument `main` returning a scalar |
+| Types | Integer, Bool, Text and fixed arrays of those scalars. Read-only and exclusive `change` parameters and a zero-argument `main` returning a scalar |
 | Expressions | Signed literals, escaped UTF-8 text, arithmetic, comparisons, short-circuit logic, nested calls and forward references |
 | Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over an array snapshot, and `return` |
+| Contracts and failures | `require`, `ensure`, `fails`, `fail`, `otherwise`, propagation and exhaustive `match attempt` |
 | Text operations | `byte_count`, `byte_at`, `slice`, `join` and equality |
 | Arrays | Nonempty homogeneous literals, `repeat`, `count`, checked reads and writes, parameters and returns |
 | Bounds | 32 functions per input, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
 
-Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43) and exhausted text storage (46). The emitter still needs the Rust compiler to build itself. It cannot yet compile its own records, imports or fallible functions.
+Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. The emitter still needs the Rust compiler to build itself. It cannot yet compile its own records, imports or `take` parameters.
 
-Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted and native emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
+Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted and native emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It runs both standard library modules and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 
 ## Standard modules
 

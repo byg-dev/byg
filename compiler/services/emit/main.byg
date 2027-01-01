@@ -33,8 +33,8 @@ function main(source as Text) returns Text
         set index = index + 1
     require acyclic(functions, calls) otherwise InvalidInput
     if functions.entry >= 0
-        return emit_module(code, functions.outputs[functions.entry])
-    return emit_module(code, "")
+        return emit_module(code, functions.outputs[functions.entry], functions.failures[functions.entry])
+    return emit_module(code, "", "")
 
 function test_precedence() returns Bool
     fails InvalidInput

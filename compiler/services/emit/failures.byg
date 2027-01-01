@@ -1,0 +1,94 @@
+# One byte per declared failure. Each byte is the corresponding standalone
+# exit code, so a subset check also verifies the native propagation contract.
+function failure_tag(name as Text) returns Text
+    fails InvalidInput
+    let vocabulary = ["InvalidInput", "NotFound", "AlreadyExists", "NotAvailable", "ServiceUnavailable", "Conflict", "AlreadyCompleted", "QuotaExceeded", "NotAuthorized", "NotAuthenticated"]
+    variable index = 0
+    while index < count(vocabulary)
+        if vocabulary[index] == name
+            return slice("ABCDEFGHIJ", index, index + 1)
+        set index = index + 1
+    fail InvalidInput
+
+function includes_failures(allowed as Text, requested as Text) returns Bool
+    variable index = 0
+    while index < byte_count(requested)
+        variable offset = 0
+        while offset < byte_count(allowed) and byte_at(allowed, offset) != byte_at(requested, index)
+            set offset = offset + 1
+        if offset == byte_count(allowed)
+            return false
+        set index = index + 1
+    return true
+
+record FailureClause
+    tags as Text
+    body as Integer
+
+function failure_clause(source as Text, start as Integer) returns FailureClause
+    fails InvalidInput
+    variable index = start
+    while index < byte_count(source)
+        let line = source_line(source, index)
+        set index = line.next
+        if line.first.spelling != ""
+            if line.first.spelling != "fails"
+                return FailureClause(tags = "", body = start)
+            require line.first.start == 4 otherwise InvalidInput
+            variable tags = ""
+            variable position = line.first.end
+            while true
+                let name = next_token(line.text, position)
+                let tag = failure_tag(name.spelling)
+                require includes_failures(tags, tag) == false otherwise InvalidInput
+                set tags = join([tags, tag])
+                let separator = next_token(line.text, name.end)
+                if separator.spelling == ""
+                    return FailureClause(tags = tags, body = index)
+                require separator.spelling == "," otherwise InvalidInput
+                set position = separator.end
+    return FailureClause(tags = "", body = start)
+
+function outcome_type(ty as Text, tags as Text) returns Text
+    if tags == ""
+        return ty
+    return join(["{i32, ", ty, "}"])
+
+function success_return(id as Text, ty as Text, operand as Text, tags as Text) returns Text
+    if tags == ""
+        return join(["  ret ", ty, " ", operand, "\n"])
+    let outcome = outcome_type(ty, tags)
+    let name = join(["%ok", id])
+    return join(["  ", name, " = insertvalue ", outcome, " zeroinitializer, ", ty, " ", operand, ", 1\n  ret ", outcome, " ", name, "\n"])
+
+function failure_return(id as Text, ty as Text, status as Text) returns Text
+    let name = join(["%failed", id])
+    return join(["  ", name, " = insertvalue ", ty, " zeroinitializer, i32 ", status, ", 0\n  ret ", ty, " ", name, "\n"])
+
+function fail_statement(line as Line, start as Integer, allowed as Text, output as Text) returns Text
+    fails InvalidInput
+    let name = next_token(line.text, start)
+    let tag = failure_tag(name.spelling)
+    require includes_failures(allowed, tag) and next_token(line.text, name.end).spelling == "" otherwise InvalidInput
+    return failure_return(decimal(line.start), output, decimal(byte_at(tag, 0)))
+
+function propagate(id as Text, callee as Text, arguments as Text, output as Text, caller_type as Text) returns Fragment
+    let ty = join(["{i32, ", output, "}"])
+    let call = join(["  %outcome", id, " = call ", ty, " ", callee, "(", arguments, ")\n"])
+    let status = join(["%status", id])
+    let test = join(["  ", status, " = extractvalue ", ty, " %outcome", id, ", 0\n  %success", id, " = icmp eq i32 ", status, ", 0\n"])
+    let branch = join(["  br i1 %success", id, ", label %continue", id, ", label %propagate", id, "\npropagate", id, ":\n"])
+    let failed = failure_return(id, caller_type, status)
+    let name = join(["%v", id])
+    let extract = join(["continue", id, ":\n  ", name, " = extractvalue ", ty, " %outcome", id, ", 1\n"])
+    return Fragment(code = join([call, test, branch, failed, extract]), operand = name, kind = output)
+
+function contract_check(id as Text, operand as Text, failure as Text) returns Text
+    return join(["  br i1 ", operand, ", label %pass", id, ", label %fail", id, "\nfail", id, ":\n", failure, "pass", id, ":\n"])
+
+function otherwise_token(line as Line) returns Token
+    fails InvalidInput
+    variable token = next_token(line.text, line.first.end)
+    while token.spelling != "" and token.spelling != "otherwise"
+        set token = next_token(line.text, token.end)
+    return token

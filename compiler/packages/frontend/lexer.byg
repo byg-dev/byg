@@ -2,10 +2,10 @@ module compiler.lexer
 
 # Byte classes for a single source line. Bytes outside ASCII have class 0.
 function byte_class(code as Integer) returns Integer
-    if word_character(code)
-        return 1
     if code == 32
         return 2
+    if word_character(code)
+        return 1
     if code == 34
         return 3
     if code == 92
@@ -75,10 +75,17 @@ function next_token(line as Text, offset as Integer) returns Token
     require offset >= 0 and offset <= size otherwise InvalidInput
     variable state = 0
     variable start = offset
-    variable index = offset
+    while start < size and byte_at(line, start) == 32
+        set start = start + 1
+    variable index = start
     while index < size
-        let kind = byte_class(byte_at(line, index))
-        let next = transition(state, kind)
+        let byte = byte_at(line, index)
+        variable next = 1
+        if state == 1
+            if word_character(byte) == false
+                set next = 7
+        else
+            set next = transition(state, byte_class(byte))
         if next == 9
             return Token(spelling = "", start = size, end = size)
         require next != 10 otherwise InvalidInput

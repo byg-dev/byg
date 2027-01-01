@@ -41,6 +41,9 @@ fn native_bootstrap_handoff() {
     compiler_precedence(&harness);
     text_modules(&harness);
     arrays(&harness);
+    contracts(&harness);
+    attempts(&harness);
+    exclusive_access(&harness);
     backend_fixed_point(&harness);
 }
 
@@ -126,6 +129,14 @@ fn rejected_inputs(emitter: &Path) {
         "variable a = [1]\n    set a[0] = true",
         "variable a = [1]\n    set a[] = 2",
         "variable a = 1\n    set a[0] = 2",
+        "let x = 1\n    ensure true",
+        "ensure result",
+        "ensure missing == 0",
+        "fails InvalidInput, InvalidInput",
+        "fails Unknown",
+        "fails InvalidInput\n    require false otherwise NotFound",
+        "require false otherwise InvalidInput",
+        "require true otherwise",
         "let x = x",
         "let true = 1",
         "let x = 1\n    let x = 2",
@@ -198,6 +209,8 @@ fn rejected_inputs(emitter: &Path) {
         "function main() returns Bool\n    return [1] == [1]",
         "function main() returns Integer\n    return f([1])\nfunction f(x as Array<Integer, 2>) returns Integer\n    return 0",
         "function main() returns Integer\n    return f([1])\nfunction f(x as Array<Bool, 1>) returns Integer\n    return 0",
+        "function main() returns Integer\n    fail InvalidInput",
+        "function main() returns Integer\n    fails NotFound\n    return read_stock()\nfunction read_stock() returns Integer\n    fails NotFound, NotAvailable\n    return 3",
         "function main() returns Bool\n    return 0",
         "function main() returns Integer\n    if 1\n        return 2\n    return 3",
         "function main() returns Integer\n    if true\n        return 1",
@@ -364,6 +377,171 @@ fn text_modules(harness: &Harness<'_>) {
         let program = format!("function main() returns Integer\n    return {statement}");
         harness.verify(&program, "", 43, "");
     }
+}
+
+fn exclusive_access(harness: &Harness<'_>) {
+    harness.verify(
+        r#"function update(change prices as Array<Integer, 2>) returns Integer
+    set prices[1] = prices[0] + prices[1]
+    return prices[1]
+function relay(change data as Array<Integer, 2>) returns Integer
+    return update(change data)
+function main() returns Integer
+    variable values = [20, 22]
+    let price = relay(change values)
+    require price == values[1]
+    return values[1]
+"#,
+        "",
+        0,
+        "42\n",
+    );
+    for body in [
+        "let x = 1\n    return add(change x, 1)",
+        "variable x = 1\n    return add(x, 1)",
+        "variable x = 1\n    return add(change x, x)",
+        "variable x = 1\n    return x + add(change x, 2)",
+        "variable x = 1\n    require add(change x, 1) > 0\n    return x",
+        "variable x = 1\n    return add(change x, add(change x, 1))",
+        "variable x = 1\n    return add(change x + 1, 1)",
+    ] {
+        let source = format!(
+            "function add(change x as Integer, by as Integer) returns Integer\n    set x = x + by\n    return x\nfunction main() returns Integer\n    {body}"
+        );
+        let result = Command::new(harness.emitter)
+            .arg(source)
+            .output()
+            .expect("reject invalid change");
+        assert_eq!(result.status.code(), Some(65), "{body}");
+        assert!(result.stdout.is_empty());
+    }
+    harness.verify(
+        concat!(
+            include_str!("../../../standard/numbers/numbers.byg"),
+            "\n",
+            include_str!("../../../compiler/services/emit/literals.byg"),
+            r#"
+function main() returns Text
+    fails InvalidInput
+    variable globals = ""
+    let operand = text_literal("\"Ø\\ud83d\\udc99\"", 42, change globals)
+    require byte_count(operand) > 0
+    return globals
+"#
+        ),
+        "",
+        0,
+        "@literal42 = private unnamed_addr constant [7 x i8] c\"\\C3\\98\\F0\\9F\\92\\99\\00\"\n\n",
+    );
+}
+
+fn attempts(harness: &Harness<'_>) {
+    harness.verify(
+        include_str!("../../../examples/availability.byg"),
+        "",
+        0,
+        "Sold out\n",
+    );
+    harness.verify(
+        concat!(
+            include_str!("../../../standard/numbers/numbers.byg"),
+            "\n",
+            include_str!("../../../standard/numbers/numbers.test.byg"),
+            "\nfunction main() returns Bool\n    fails InvalidInput\n    return test_limits() and test_invalid_numbers() and test_clamping() and test_decimal()"
+        ),
+        "",
+        0,
+        "1\n",
+    );
+    let lookup = "function lookup(value as Integer) returns Integer\n    fails NotFound\n    require value > 0 otherwise NotFound\n    return value";
+    let success = "        Success(found)\n            return found";
+    let missing = "        NotFound\n            return 0";
+    let program = |call: &str, arms: &str| {
+        format!("{lookup}\nfunction main() returns Integer\n    match attempt {call}\n{arms}")
+    };
+    harness.verify(
+        &program("lookup(42)", &format!("{missing}\n{success}")),
+        "",
+        0,
+        "42\n",
+    );
+    harness.verify(
+        &program(
+            "lookup(42)",
+            &format!("        Success(first)\n            match attempt lookup(first)\n                Success(second)\n                    return second\n                NotFound\n                    return -1\n{missing}"),
+        ),
+        "",
+        0,
+        "42\n",
+    );
+    let arms = format!("{success}\n{missing}");
+    for invalid in [
+        program("lookup(0)", success),
+        program("lookup(0)", missing),
+        program("lookup(0)", &format!("{arms}\n{missing}")),
+        program("lookup(0)", &arms.replace("NotFound", "NotAvailable")),
+        program("lookup(0)", &arms.replace("NotFound", "NotFound(x)")),
+        program("lookup(0)", &arms.replace("Success(found)", "Success")),
+        program("lookup(0)", &arms.replace("return 0", "return found")),
+        program("lookup(0)", &arms.replace("return found", "let x = found")),
+        program("lookup(0) + 1", &arms),
+        program("lookup(lookup(0))", &arms),
+    ] {
+        let rejected = Command::new(harness.emitter)
+            .arg(&invalid)
+            .output()
+            .expect("reject invalid attempt");
+        assert_eq!(rejected.status.code(), Some(65), "{invalid}");
+        assert!(rejected.stdout.is_empty());
+    }
+}
+
+fn contracts(harness: &Harness<'_>) {
+    harness.verify(
+        concat!(include_str!("../../../standard/numbers/numbers.byg"),
+            "\nfunction main() returns Text\n    fails InvalidInput\n    let n = parse_integer(\"-9223372036854775808\")\n    require clamp(n, 0, 100) == 0\n    return decimal(n)"),
+        "", 0, "-9223372036854775808\n",
+    );
+    harness.verify(
+        r#"function main() returns Integer
+    fails InvalidInput, NotAvailable
+    ensure result == 42
+    return validate(-2) + 1
+function validate(quantity as Integer) returns Integer
+    fails InvalidInput
+    ensure result > 0
+    require quantity > 0 otherwise InvalidInput
+    return quantity
+"#,
+        "",
+        65,
+        "",
+    );
+    harness.verify(
+        r#"function main() returns Bool
+    fails NotAvailable
+    ensure result
+    return true or unavailable()
+function unavailable() returns Bool
+    fails NotAvailable
+    fail NotAvailable
+"#,
+        "",
+        0,
+        "1\n",
+    );
+    harness.verify(
+        "function main() returns Text\n    fails Conflict\n    fail Conflict",
+        "",
+        70,
+        "",
+    );
+    harness.verify(
+        "function main() returns Integer\n    ensure result > 0\n    ensure result < 42\n    if false\n        return 2\n    return 42",
+        "",
+        44,
+        "",
+    );
 }
 
 fn arrays(harness: &Harness<'_>) {

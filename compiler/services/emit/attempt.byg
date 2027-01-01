@@ -1,0 +1,43 @@
+# Verify the full case set before emitting a switch. Each label is a source
+# offset, so nested attempts never share destinations or result bindings.
+function dispatch(source as Text, line as Line, tags as Text, pair as Fragment) returns Text
+    fails InvalidInput
+    let id = decimal(line.start)
+    let status = join(["  %choice", id, " = extractvalue ", pair.kind, " ", pair.operand, ", 0\n"])
+    let payload = join(["  %payload", id, " = extractvalue ", pair.kind, " ", pair.operand, ", 1\n"])
+    variable code = join([pair.code, status, payload, "  switch i32 %choice", id, ", label %invalid", id, " [\n"])
+    variable seen = ""
+    variable success = false
+    variable index = line.next
+    while index < byte_count(source)
+        let arm = source_line(source, index)
+        set index = arm.next
+        if arm.first.spelling != ""
+            if arm.first.start <= line.first.start
+                set index = byte_count(source)
+            if arm.first.start == line.first.start + 4
+                variable value = "0"
+                if arm.first.spelling == "Success"
+                    require success == false otherwise InvalidInput
+                    set success = true
+                else
+                    let tag = failure_tag(arm.first.spelling)
+                    require includes_failures(tags, tag) and includes_failures(seen, tag) == false otherwise InvalidInput
+                    set seen = join([seen, tag])
+                    set value = decimal(byte_at(tag, 0))
+                set code = join([code, "    i32 ", value, ", label %case", decimal(arm.start), "\n"])
+    require success and includes_failures(seen, tags) otherwise InvalidInput
+    return join([code, "  ]\ninvalid", id, ":\n  unreachable\n"])
+
+function case_binding(line as Line) returns Text
+    fails InvalidInput
+    let opening = next_token(line.text, line.first.end)
+    if line.first.spelling != "Success"
+        require opening.spelling == "" otherwise InvalidInput
+        return ""
+    require opening.spelling == "(" otherwise InvalidInput
+    let name = next_token(line.text, opening.end)
+    require binding_name(name.spelling) otherwise InvalidInput
+    let closing = next_token(line.text, name.end)
+    require closing.spelling == ")" and next_token(line.text, closing.end).spelling == "" otherwise InvalidInput
+    return name.spelling
