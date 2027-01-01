@@ -16,6 +16,20 @@ The product includes the compiler, runtime, CLI, package manager, API and storag
 
 The [reference applications](APPLICATIONS.md) exercise those interactions throughout development. They neither determine the scope of Byg nor block work on the compiler. A capability outside all three examples still belongs on the roadmap and needs independent tests.
 
+## Engineering baseline
+
+| Decision | Commitment |
+| --- | --- |
+| Project | One public monorepo for all [15 platform areas](../ROADMAP.md#platform-architecture), under Apache 2.0 |
+| Source and command | `.byg` source files and one [`byg` CLI](CLI.md) for people, agents and CI |
+| Compiler | Minimal Rust bootstrap, then a self-hosted production compiler written in Byg. Use Byg for the standard library and tooling wherever practical. |
+| Native backend | LLVM throughout, with direct native code generation |
+| Initial targets | macOS ARM64, Linux ARM64 and Linux x86-64. Verify each target independently before advertising support. |
+| Frontend | Handwritten parser with precise source spans and recovery. After a malformed declaration, diagnose independent errors in later definitions without generating executable code from broken input. |
+| Incremental compilation | Track dependencies at definition level from the first compiler. Separate signatures, effects, layout, bodies and behavior. |
+| Correctness | Run the same programs through a reference interpreter and native debug and optimized builds. Compare results and failures with independently specified expectations. |
+| Public APIs | Canonical Protobuf, mandatory [Google AIP conformance](API_CONFORMANCE.md) and ConnectRPC |
+
 ## Byg will be developed in public
 
 The language, specification, roadmap, benchmarks and engineering discussion belong in the open. Apache 2.0 is the project license. The compiler, runtime, CLI, standard library and official integrations should all be available on the same terms. A faster proprietary compiler tier would undermine the ability to reproduce results.
@@ -94,7 +108,7 @@ Measure native runtime, memory use, edit latency and CI cost independently. Comp
 
 ## The toolchain must explain itself
 
-Provide concise human output and stable machine-readable diagnostics, including source ranges, related locations, suggested fixes and verification scope. Let agents inspect definitions, callers, effects, dependency changes and test selection. Support native debugging, source maps, stack traces and profiling early.
+Every command follows the [CLI contract](CLI.md). Render human and versioned `--json` output from one structured result. Support native debugging, source maps, stack traces and profiling early.
 
 [Generated Markdown and semantic changelogs](DOCUMENTATION.md) must use the same dependency graph. A reviewer should be able to follow a public method from contract to policy, state transition, observed effects and test evidence.
 

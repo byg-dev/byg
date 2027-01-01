@@ -6,31 +6,35 @@
 
 Design every part of Byg together from day one. Build in dependency order. Verify each component as soon as its inputs exist, then repeat the checks across components as they connect. The [original phases](docs/SPECIFICATION.md#23-implementation-roadmap) describe useful checkpoints. Work on one area can begin while another is still being designed.
 
-### Shared decisions
+## Platform architecture
 
-- [ ] Define readable syntax, value semantics, ownership, effects, failures, contracts and task lifetimes. Include accepted and rejected examples and ask unfamiliar readers to predict outcomes.
-- [ ] Agree on stable definition identities and how signatures, bodies, schemas, policies and evidence change independently. Include documentation, packages and deployment plans in the graph from the start.
-- [ ] Specify the versioned API profile, capabilities, authorization boundaries, transaction and delivery guarantees, audit requirements and compatibility rules.
-- [ ] Define the Byg subset and dependencies needed to compile the production compiler with the Rust bootstrap. Identify the first compiler modules to exercise it.
-- [ ] Confirm initial targets, source extension and reference execution model. Set no-op and body-edit measurement targets before implementation.
+All 15 areas are in scope from day one. The numbers identify related work. Dependencies determine implementation order, and each area produces evidence the others can use.
 
-### Dependencies and evidence
-
-| Area | Builds on | How we verify it |
+| Area | Depends on | Acceptance evidence |
 | --- | --- | --- |
-| Language and native compiler | Grammar, types, ownership and intermediate representation | Compare a reference interpreter with debug and optimized LLVM output. Check ABI, source locations and allocation budgets. Linux x86-64 is the proposed first target. |
-| [Self-hosting](docs/DECISIONS.md#byg-will-compile-itself) | Rust bootstrap, compiler source in Byg, runtime, standard library and LLVM interface | Build from a clean checkout, compare Stage 1 and Stage 2 behavior and verify repeatable self-compilation. Benchmark edits to Byg's own compiler. |
-| Runtime and standard library | Value layout, effects and task lifetimes | Exercise cancellation, backpressure, deterministic cleanup and bounded resource use. Run standalone programs without service infrastructure. |
-| CLI, editor, formatting and lint | Shared syntax tree, type information and diagnostics | Compare human and machine output, check formatting preserves behavior and review proposed fixes against rejected examples. |
-| Package manager and plugins | Module identity, capability grants and version rules | Reproduce an offline locked build and reject missing inputs, unauthorized effects or providers with insufficient guarantees. |
-| APIs and clients | Canonical Protobuf descriptors, Google AIPs and runtime transports | Exercise Connect binary and JSON with independent clients. Check field evolution, annotations, errors and each additional protocol separately. |
-| Persistence, caching and messaging | Provider contracts, typed queries and transactions | Test isolation, schema migrations, duplicate delivery, replay, tenant separation and cache outages against real providers. |
-| Observability and audit | Shared operation identity, error taxonomy and committed state | Trace failures across boundaries, test redaction and verify that required audit failure aborts the associated change. |
-| Testing and incremental CI | Definition graph, effect tracking and immutable inputs | Compare clean and cached results. Vary a fixture, policy, seed, compiler or target and check that all affected cases rerun. |
-| Documentation and releases | Typed declarations, descriptors and verified results | Compare incremental Markdown with a clean render. Reject stale pages, unsupported release claims and misleading status badges. |
-| Packaging and deployment | Verified artifacts, runtime capabilities and environment policy | Promote a tested OCI digest. Exercise Kubernetes readiness, draining, migration compatibility and rollback. |
-| Numerical computing and ML | Typed shapes, memory ownership and native interfaces | Test shape and device errors, numerical accuracy, transfer costs and supported kernels. |
-| Stability and maintenance | Conformance evidence across supported versions and targets | Review compatibility, migrations, release provenance, security, governance and long-running benchmark results. |
+| 1. Language and grammar | Readability requirements, value and effect semantics | Accepted and rejected examples cover each rule. Readers can predict behavior and a handwritten parser recovers at the next declaration. |
+| 2. Compiler and LLVM | Typed definitions, verified lowering and the [bootstrap path](docs/DECISIONS.md#byg-will-compile-itself) | Compare interpreter, debug and optimized output on macOS ARM64, Linux ARM64 and Linux x86-64. Rebuild the compiler from source and verify self-hosting. |
+| 3. Runtime and memory | Ownership, layout, effects and task lifetimes | Verify borrowing, deterministic cleanup, cancellation, backpressure and bounded allocation under load. |
+| 4. Standard library | Core types, runtime and capability contracts | Exercise collections, time, numeric operations and I/O across targets. Run standalone tools without service dependencies. |
+| 5. Incremental build graph and caching | Stable definition identities, observed inputs and content digests | Compare clean and cached results after body, signature, schema, policy, fixture and toolchain edits. Explain every reuse decision. |
+| 6. [CLI](docs/CLI.md), formatter, linter and editors | Shared syntax, semantics and diagnostics | Compare terminal and JSON results, verify formatting preserves behavior and check editor fixes against rejected examples. |
+| 7. Testing, verification and contracts | Reference interpreter, effects, simulation and dependency tracking | Replay failures by seed, distinguish proofs from runtime checks and compare affected tests with complete runs. |
+| 8. [Protobuf, Google AIPs and ConnectRPC](docs/API_CONFORMANCE.md) | Canonical descriptors, versioned rules and native transports | Reject noncompliance and unknown coverage. Exercise binary and JSON with independent clients. Verify each additional protocol separately. |
+| 9. Persistence, concurrency and workflows | Typed queries, task scopes, storage and messaging guarantees | Exercise isolation, migrations, multi-replica races, replay and cache outages against real providers. |
+| 10. Observability, security and audit | Auth policies, capability grants, operation identity and durable state | Trace failures across boundaries, test redaction and tenant isolation, and verify that required audit failure aborts the change. |
+| 11. Package manager and official integrations | Module identity, version rules, provider contracts and provenance | Reproduce an offline locked build. Reject missing inputs, unauthorized effects or insufficient guarantees. Run provider conformance suites. |
+| 12. Documentation and changelogs | Typed declarations, descriptors, revision comparisons and test evidence | Compare incremental Markdown with a clean render. Reject stale pages, unsupported release claims and misleading status badges. |
+| 13. CI/CD, containers and Kubernetes | Verified builds, trusted caches, target profiles and environment policy | Measure CI cost, promote a tested OCI digest and exercise readiness, draining, migration compatibility and rollback. |
+| 14. Numerical computing and AI/ML | Typed shapes, memory ownership and native interfaces | Test shape and device errors, numerical accuracy, transfer costs and supported kernels. Validate structured model outputs. |
+| 15. Website, documentation portal and developer experience | Published references, versioned examples, CLI help and accessible design | Walk through installation, first program, diagnosis and navigation with a clean environment. Match every published example to its toolchain version. |
+
+### Shared engineering work
+
+- [ ] Define syntax, value semantics, ownership, effects, failures, contracts and task lifetimes. Ask unfamiliar readers to predict outcomes.
+- [ ] Specify definition identities and how signatures, bodies, schemas, policies and evidence change independently. Include documentation, packages and deployment plans in the graph from the start.
+- [ ] Map every applicable AIP clause to enforcement and tests. Specify capability, authorization, transaction, delivery, audit and compatibility guarantees.
+- [ ] Define the Byg subset required by the Rust bootstrap and the independent reference interpreter. Set no-op and body-edit measurement targets before implementation.
+- [ ] Verify compatibility, migrations, release provenance, security, governance and sustained benchmarks across supported versions and targets.
 
 Develop tooling alongside each phase. Introduce [semantic linting](docs/DECISIONS.md#the-toolchain-must-explain-itself), editor diagnostics and a TextMate grammar with the first frontend. Generate Markdown from the first typed definitions. Add API pages with descriptor support and require `byg docs --check` in CI as each output becomes available. Changes should be visible in the [release review](docs/DOCUMENTATION.md).
 

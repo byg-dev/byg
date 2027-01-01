@@ -2,13 +2,15 @@
 
 The [January 1, 2027 specification](SPECIFICATION.md) is preserved as written. Its version, **0.2**, identifies a design document. It does not identify a compiler release.
 
-The language is **Byg**, the command is **`byg`**, and development is **public under Apache 2.0**. Read `lang` in the original examples as `byg`. The proposed source extension is `.byg`.
+The language is **Byg**, the command is **`byg`**, the source extension is **`.byg`**, and development is **public under Apache 2.0**. Read `lang` in the original examples as `byg`.
 
-The [self-hosting decision](DECISIONS.md#byg-will-compile-itself) settles the bootstrap choice left open in sections 17 and 24. Rust builds the initial compiler. The production compiler will be written in Byg and target LLVM. This commitment applies from the start of the roadmap, including the early compiler design.
+The [current engineering decisions](DECISIONS.md#engineering-baseline) settle the bootstrap and target choices in sections 17, 23 and 24. The [API conformance policy](API_CONFORMANCE.md) supersedes the exception language in sections 10.2 and 24. The [CLI contract](CLI.md) makes the requirements in section 20 explicit across commands.
 
 | Document | Role |
 | --- | --- |
 | [Decisions](DECISIONS.md) | Current direction and the reasons behind it |
+| [CLI contract](CLI.md) | Human and JSON results, automation and acceptance cases |
+| [API conformance](API_CONFORMANCE.md) | How generation, checking, testing and CI must enforce the pinned AIP rules |
 | [Reference applications](APPLICATIONS.md) | Readability and failure scenarios for tickets, a ledger and a data pipeline |
 | [Roadmap](../ROADMAP.md) | Work still to do and how to judge it |
 | [Documentation and releases](DOCUMENTATION.md) | Additional requirements for generated artifacts |

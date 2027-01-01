@@ -13,11 +13,24 @@
 
 Byg is an open-source, native programming language designed to make software easy to express, difficult to get wrong, fast to verify and economical to run.
 
+*Byg* means “build” in Danish. It’s the imperative of *bygge*, a verb you can use for a house, a company or a piece of software.
+
+**Our guiding principles** are readability, human judgment and verifiable behavior. People should be able to read the code and predict what it does. Authors decide the business rules. Byg checks what they declare and shows what remains unverified.
+
 **Status · Planning** — The [design specification](docs/SPECIFICATION.md) is available for review. There is no compiler or installable CLI yet. Examples show proposed syntax.
 
-## What should a builder have to write?
+## Two buyers. One ticket.
 
-Imagine two people trying to buy the last ticket. The application decides who can buy it and how long a hold lasts. The platform has to make the hold exclusive across every running copy of the service.
+Two buyers reach checkout at the same time. Even if their requests reach different servers, only one can hold the last ticket.
+
+<picture>
+  <source media="(max-width: 500px)" srcset="docs/assets/reservation-compact.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/reservation-dark.svg">
+  <img src="docs/assets/reservation-light.svg" width="100%" alt="Reserve Ticket exclusively for Buyer. The hold expires after 10 minutes. Otherwise return NotAvailable.">
+</picture>
+
+<details>
+<summary>Copy the proposed Byg example</summary>
 
 ```text
 reserve Ticket
@@ -27,9 +40,9 @@ reserve Ticket
     otherwise NotAvailable
 ```
 
-Ten minutes is a policy choice. For this operation to compile, the reservation library must define the verb, the bindings must be unambiguous, and the storage provider must be able to enforce the guarantee. The losing buyer gets a typed business failure. A retry of the winning request gets its original receipt.
+</details>
 
-**People define the policy. The toolchain enforces the mechanism.** The compiler can check that a hold lasts ten minutes. Only the author can say why ten minutes is right.
+**You choose the hold time.** Byg must reject the operation if the storage provider can't guarantee exclusivity. The second buyer gets `NotAvailable`. If the winner retries the same request, they get their original receipt.
 
 ## What we want to prove
 
@@ -37,7 +50,8 @@ Ten minutes is a policy choice. For this operation to compile, the reservation l
 - **Readable code can run natively.** A dedicated frontend checks types, ownership, effects and contracts before lowering to LLVM. Ordinary values need no tracing garbage collector.
 - **Byg should compile itself.** A small compiler written in Rust will build the first compiler written in Byg. That compiler will then rebuild itself using LLVM. The [bootstrap plan](docs/DECISIONS.md#byg-will-compile-itself) keeps the entire path reproducible.
 - **A small edit can stay small.** Track dependencies down to individual definitions. Explain every reused result and widen verification whenever the evidence is incomplete.
-- **One contract can serve many clients.** Use canonical Protobuf schemas, Google API Improvement Proposals and ConnectRPC. Existing clients should be able to call a Byg service without a rewrite.
+- **API compliance is mandatory.** Generate ConnectRPC services and clients from canonical Protobuf schemas. [Every applicable Google AIP rule](docs/API_CONFORMANCE.md) needs verification. A violation or missing evidence must block the build.
+- **People and agents get the same answer.** Every [`byg` command](docs/CLI.md) should present one structured result as readable terminal output or versioned JSON.
 - **Documentation can keep up with code.** Generate Markdown and compatibility reports from the same facts the compiler checks. Leave design rationale to people.
 
 ## One platform from day one
@@ -54,7 +68,9 @@ The [roadmap](ROADMAP.md) organizes work by dependency. A [ticket service, finan
 | --- | --- |
 | [Planning index](docs/README.md) | How the original proposal and later decisions fit together |
 | [Decisions](docs/DECISIONS.md) | Language, platform, interoperability and open-source direction |
-| [Roadmap](ROADMAP.md) | Milestones, acceptance criteria and unresolved questions |
+| [Roadmap](ROADMAP.md) | All 15 platform areas, their dependencies and acceptance criteria |
+| [CLI](docs/CLI.md) | Command discovery, structured output, diagnostics and incremental checks |
+| [API conformance](docs/API_CONFORMANCE.md) | Mandatory Google AIP checks, compatibility and runtime evidence |
 | [Documentation and releases](docs/DOCUMENTATION.md) | Generated Markdown, automatic changelogs and README badges |
 | [Brand guide](docs/BRAND.md) | Name, official logos, typography and color |
 | [Full specification v0.2](docs/SPECIFICATION.md) | All 25 sections, including the original examples and references |

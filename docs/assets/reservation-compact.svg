@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="391" height="184" viewBox="0 0 391 184" role="img" aria-labelledby="title description">
+  <title id="title">Reserving the last ticket</title>
+  <desc id="description">reserve Ticket exclusively for Buyer, expires after 10 minutes, otherwise NotAvailable</desc>
+  <rect x=".5" y=".5" width="390" height="183" rx="14" fill="#1D1D1F" stroke="#39393D"/>
+  <g font-family="Menlo, Consolas, monospace">
+    <g font-size="13" text-anchor="end" fill="#A1A1AA">
+      <text x="33" y="40">1</text>
+      <text x="33" y="68">2</text>
+      <text x="33" y="96">3</text>
+      <text x="33" y="124">4</text>
+      <text x="33" y="152">5</text>
+    </g>
+    <path d="M56 52V156" stroke="#48484A"/>
+    <g font-size="18" fill="#F5F5F7">
+      <text x="54" y="41"><tspan fill="#5AA8FF" font-weight="bold">reserve</tspan> Ticket</text>
+      <text x="97" y="69" fill="#5AA8FF">exclusively</text>
+      <text x="97" y="97"><tspan fill="#5AA8FF">for</tspan> Buyer</text>
+      <text x="97" y="125"><tspan fill="#5AA8FF">expires after</tspan> <tspan font-weight="bold">10</tspan> minutes</text>
+      <text x="97" y="153"><tspan fill="#5AA8FF">otherwise</tspan> NotAvailable</text>
+    </g>
+  </g>
+  <g transform="translate(338 47) rotate(-10) scale(.43)" aria-hidden="true">
+    <path fill="#005FCC" d="M-74-43H28a7 7 0 0 0 14 0h32q9 0 9 9v24a10 10 0 0 0 0 20v24q0 9-9 9H42a7 7 0 0 0-14 0H-74q-9 0-9-9V10a10 10 0 0 0 0-20v-24q0-9 9-9Z"/>
+    <g fill="#FFFFFF">
+      <text x="-24" y="-10" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="bold" font-size="13" letter-spacing="1.1">ADMIT ONE</text>
+      <path d="M35-30V30" stroke="#FFFFFF" stroke-width="1.4" stroke-dasharray="4 4" opacity=".8"/>
+      <path d="M-64 4h3v20h-3zm5 0h1v20h-1zm4 0h2v20h-2zm5 0h4v20h-4zm6 0h1v20h-1zm4 0h3v20h-3zm6 0h1v20h-1zm3 0h2v20h-2zm5 0h4v20h-4zm7 0h2v20h-2zm4 0h1v20h-1zm4 0h3v20h-3zm5 0h1v20h-1zm3 0h4v20h-4zm7 0h1v20H4zm4 0h3v20H8zm6 0h2v20h-2z"/>
+      <path d="m57-12 3.6 7.7 8.4 1.1-6.1 5.9 1.5 8.3L57 7l-7.4 4 1.5-8.3L45-3.2l8.4-1.1Z"/>
+    </g>
+  </g>
+</svg>
