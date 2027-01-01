@@ -1,0 +1,19 @@
+function count_even(limit as Integer) returns Integer
+    require limit >= 0
+    variable count = 0
+    variable number = 1
+    while number <= limit
+        let half = number / 2
+        if half * 2 == number
+            set count = count + 1
+        set number = number + 1
+    return count
+
+function main() returns Integer
+    return count_even(84)
+
+function test_empty_range() returns Bool
+    return count_even(0) == 0
+
+function test_odd_limit() returns Bool
+    return count_even(7) == 3
