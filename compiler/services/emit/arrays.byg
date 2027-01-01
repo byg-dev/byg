@@ -1,0 +1,103 @@
+# Shapes originate only in checked declarations and homogeneous literals.
+record Shape
+    length as Text
+    item as Text
+
+function shape(ty as Text) returns Shape
+    fails InvalidInput
+    require starts_with(ty, "[") otherwise InvalidInput
+    variable index = 1
+    while byte_at(ty, index) != 32
+        set index = index + 1
+    return Shape(length = slice(ty, 1, index), item = slice(ty, index + 3, byte_count(ty) - 1))
+
+function array_type(length as Text, item as Text) returns Text
+    return join(["[", length, " x ", item, "]"])
+
+function array_literal(id as Text, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer) returns Fragment
+    fails InvalidInput
+    require first < end otherwise InvalidInput
+    let item = types[first]
+    require starts_with(item, "[") == false otherwise InvalidInput
+    let ty = array_type(decimal(end - first), item)
+    variable lines = repeat("", 128)
+    variable previous = "undef"
+    variable index = first
+    while index < end
+        require types[index] == item otherwise InvalidInput
+        let position = decimal(index - first)
+        let current = join(["%list", id, "_", position])
+        set lines[index] = join(["  ", current, " = insertvalue ", ty, " ", previous, ", ", item, " ", values[index], ", ", position, "\n"])
+        set previous = current
+        set index = index + 1
+    return Fragment(code = join(lines), operand = previous, kind = ty)
+
+# Materialize the array in a slot allocated once on function entry. LLVM
+# can eliminate the copy for constant indices. Loops reuse the same slot.
+function array_slot(id as Text, ty as Text, value as Text, change slots as Text) returns Text
+    set slots = join([slots, "  %array", id, " = alloca ", ty, "\n"])
+    return join(["  store ", ty, " ", value, ", ", ty, "* %array", id, "\n"])
+
+function array_pointer(id as Text, ty as Text, slot as Text, index as Text) returns Text
+    return join(["  %ptr", id, " = getelementptr ", ty, ", ", ty, "* ", slot, ", i64 0, i64 ", index, "\n"])
+
+function checked_element(id as Text, ty as Text, slot as Text, index as Text) returns Fragment
+    fails InvalidInput
+    let info = shape(ty)
+    let check = join(["  %valid", id, " = icmp ult i64 ", index, ", ", info.length, "\n  br i1 %valid", id, ", label %read", id, ", label %bounds", id, "\n"])
+    let bounds = join(["bounds", id, ":\n  call void @exit(i32 43)\n  unreachable\nread", id, ":\n"])
+    let address = array_pointer(id, ty, slot, index)
+    return Fragment(code = join([check, bounds, address]), operand = join(["%ptr", id]), kind = info.item)
+
+function array_read(id as Text, ty as Text, value as Text, index as Text, change slots as Text) returns Fragment
+    fails InvalidInput
+    let storage = array_slot(id, ty, value, change slots)
+    let element = checked_element(id, ty, join(["%array", id]), index)
+    let name = join(["%v", id])
+    let load = join(["  ", name, " = load ", element.kind, ", ", element.kind, "* ", element.operand, "\n"])
+    return Fragment(code = join([storage, element.code, load]), operand = name, kind = element.kind)
+
+function array_call(id as Text, ty as Text, value as Text, joining as Bool, change slots as Text) returns Fragment
+    fails InvalidInput
+    let info = shape(ty)
+    if joining == false
+        return Fragment(code = "", operand = info.length, kind = "i64")
+    require info.item == "%byg.text" otherwise InvalidInput
+    let storage = array_slot(id, ty, value, change slots)
+    let name = join(["%v", id])
+    let call = join(["  ", name, " = call %byg.text @runtime.join(%byg.text* %ptr", id, ", i64 ", info.length, ")\n"])
+    return Fragment(code = join([storage, array_pointer(id, ty, join(["%array", id]), "0"), call]), operand = name, kind = "%byg.text")
+
+function repeated_array(id as Text, ty as Text, value as Text, length as Text, change slots as Text) returns Fragment
+    fails InvalidInput
+    let size = parse_integer(length)
+    require size > 0 and size <= 1024 and starts_with(ty, "[") == false otherwise InvalidInput
+    let kind = array_type(length, ty)
+    let slot = join(["%array", id])
+    set slots = join([slots, "  ", slot, " = alloca ", kind, "\n"])
+    let begin = join(["  br label %init", id, "\ninit", id, ":\n  br label %fill", id, "\nfill", id, ":\n"])
+    let index = join(["  %i", id, " = phi i64 [0, %init", id, "], [%next", id, ", %fill", id, "]\n"])
+    let address = array_pointer(id, kind, slot, join(["%i", id]))
+    let store = join(["  store ", ty, " ", value, ", ", ty, "* %ptr", id, "\n"])
+    let next = join(["  %next", id, " = add i64 %i", id, ", 1\n  %more", id, " = icmp ult i64 %next", id, ", ", length, "\n"])
+    let branch = join(["  br i1 %more", id, ", label %fill", id, ", label %ready", id, "\nready", id, ":\n"])
+    let name = join(["%v", id])
+    let load = join(["  ", name, " = load ", kind, ", ", kind, "* ", slot, "\n"])
+    return Fragment(code = join([begin, index, address, store, next, branch, load]), operand = name, kind = kind)
+
+# Keep the original offsets when compiling the expression inside set a[...].
+function index_line(line as Line, start as Integer) returns Line
+    fails InvalidInput
+    variable index = start
+    variable depth = 1
+    while depth > 0
+        let token = next_token(line.text, index)
+        require token.spelling != "" otherwise InvalidInput
+        if token.spelling == "["
+            set depth = depth + 1
+        if token.spelling == "]"
+            set depth = depth - 1
+            if depth == 0
+                return Line(text = slice(line.text, 0, token.start), start = line.start, next = token.end, first = line.first)
+        set index = token.end
+    fail InvalidInput

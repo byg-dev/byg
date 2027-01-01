@@ -80,7 +80,7 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `require` checks a Boolean predicate when reached. Put `ensure` clauses before executable statements. They can refer to the parameters and `result`, and run on every successful return. These checks are dynamic.
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. The byte validator is [written in Byg](../runtime/utf8.byg). Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
-The Rust seed parser reads [operator rules](../compiler/packages/frontend/precedence.byg) and [character rules](../compiler/packages/frontend/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/packages/frontend/lexer.byg). The Rust parser consumes those tables for user code. The Byg implementation of `next_token` returns both the spelling and its byte range. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. The default CLI still uses Rust for parsing, type checking and most LLVM lowering. Both compilers use [the Byg text backend](../compiler/packages/backend/text.byg) for the Text layout, byte operations, comparisons and UTF-8 slice checks. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+The Rust seed parser reads [operator rules](../compiler/packages/frontend/precedence.byg) and [character rules](../compiler/packages/frontend/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/packages/frontend/lexer.byg). The Rust parser consumes those tables for user code. The Byg implementation of `next_token` returns both the spelling and its byte range. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. The default CLI still uses Rust for parsing, type checking and most LLVM lowering. Both compilers use [the Byg text backend](../compiler/packages/backend/text.byg) for the Text layout, byte operations, comparisons and UTF-8 slice checks. They also share the [bounded join runtime](../compiler/packages/backend/join.byg). The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
 
 ## Compile a program with a compiler written in Byg
 
@@ -94,19 +94,20 @@ clang -Wno-override-module -O3 "$out/answer.ll" -o "$out/answer"
 "$out/answer"
 ```
 
-The ticket program prints `42`. You can substitute [loops](../examples/loops.byg) or [a greeting](../examples/hello.byg). Named modules without `main` produce library IR. Compile those with `clang -c`.
+The ticket program prints `42`. You can substitute [arrays](../examples/arrays.byg), [loops](../examples/loops.byg) or [a greeting](../examples/hello.byg). Named modules without `main` produce library IR. Compile those with `clang -c`.
 
 | Feature | Byg-written emitter |
 | --- | --- |
-| Types | Integer, Bool and Text, with read-only parameters and a zero-argument `main` |
+| Types | Integer, Bool, Text and fixed arrays of those scalars. Read-only parameters and a zero-argument `main` returning a scalar |
 | Expressions | Signed literals, escaped UTF-8 text, arithmetic, comparisons, short-circuit logic, nested calls and forward references |
-| Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over Integer or Bool literal lists, and `return` |
-| Text operations | `byte_count`, `byte_at`, `slice` and equality |
+| Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over an array snapshot, and `return` |
+| Text operations | `byte_count`, `byte_at`, `slice`, `join` and equality |
+| Arrays | Nonempty homogeneous literals, `repeat`, `count`, checked reads and writes, parameters and returns |
 | Bounds | 32 functions per input, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
 
-Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42) and invalid indexes or slices (43). The emitter still needs the Rust compiler to build itself. It cannot yet compile its own records, imports, fallible functions or general arrays.
+Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43) and exhausted text storage (46). The emitter still needs the Rust compiler to build itself. It cannot yet compile its own records, imports or fallible functions.
 
-Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted and native emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime.
+Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted and native emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 
 ## Standard modules
 

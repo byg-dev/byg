@@ -805,15 +805,21 @@ input{i}:"
 }
 
 // Evaluate the checked, embedded Byg generator once per compiler process.
+fn runtime_source(source: &str, name: &str) -> Option<String> {
+    let program = crate::parser::parse(source).ok()?;
+    crate::check::analyze(&program, &crate::cache::Cache::disabled()).ok()?;
+    crate::interpreter::Interpreter::new(&program)
+        .compiler_text(name)
+        .ok()
+}
+
 fn text_runtime() -> Result<&'static str> {
     static TEXT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| {
-        let program =
-            crate::parser::parse(include_str!("../../compiler/packages/backend/text.byg")).ok()?;
-        crate::check::analyze(&program, &crate::cache::Cache::disabled()).ok()?;
-        crate::interpreter::Interpreter::new(&program)
-            .compiler_text("text_runtime")
-            .ok()
+        runtime_source(
+            include_str!("../../compiler/packages/backend/text.byg"),
+            "text_runtime",
+        )
     })
     .as_deref()
     .ok_or_else(|| Diagnostic::new("BYG9007", "cannot generate the Byg text runtime"))
@@ -846,14 +852,27 @@ declare i32 @printf(i8*, ...)
     Ok(b)
 }
 
-fn join_runtime(text: &mut String, separate: bool) {
-    let source = include_str!("../../runtime/join.ll")
-        .replace("REGION_BYTES", &crate::TEXT_REGION_BYTES.to_string());
+fn join_runtime(text: &mut String, separate: bool) -> Result<()> {
+    static JOIN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let source = JOIN
+        .get_or_init(|| {
+            runtime_source(
+                include_str!("../../compiler/packages/backend/join.byg"),
+                "join_runtime",
+            )
+        })
+        .as_deref()
+        .ok_or_else(|| Diagnostic::new("BYG9007", "cannot generate the Byg text runtime"))?;
     if separate {
-        text.push_str(&source);
+        // Only the entry object owns storage for separately compiled calls.
+        text.push_str(&source.replace(
+            "define internal %byg.text @runtime.join",
+            "define hidden %byg.text @runtime.join",
+        ));
     } else {
-        text.push_str(&source.replace("define hidden", "define internal"));
+        text.push_str(source);
     }
+    Ok(())
 }
 
 // All bootstrap tests are deterministic and have no external state. Compile
@@ -862,7 +881,7 @@ fn join_runtime(text: &mut String, separate: bool) {
 pub fn suite(p: &Program, graph: &Graph, names: &[&String]) -> Result<String> {
     let mut b = module_header(p)?;
     b.test_clock = true;
-    join_runtime(&mut b.text, false);
+    join_runtime(&mut b.text, false)?;
     let mut reachable = std::collections::BTreeSet::new();
     for name in names {
         reachable.extend(graph.reachable(name));
@@ -916,7 +935,7 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
         b.text
             .push_str("declare %byg.text @runtime.join(%byg.text*, i64)\n");
     } else {
-        join_runtime(&mut b.text, separate);
+        join_runtime(&mut b.text, separate)?;
     }
     if separate {
         for name in &graph.calls[entry] {

@@ -65,6 +65,7 @@ function combine(symbol as Text, offset as Integer, left as Text, right as Text,
         let end = join(["  br label %done", id, "\ndone", id, ":\n  br label %merge", id, "\nmerge", id, ":\n"])
         let phi = join(["  ", name, " = phi i1 [", skip, ", %short", id, "], [", right, ", %done", id, "]\n"])
         return Fragment(code = join([end, phi]), operand = name, kind = "i1")
+    require starts_with(kind, "[") == false otherwise InvalidInput
     require kind == "i64" or symbol == "==" or symbol == "!=" otherwise InvalidInput
     if kind == "%byg.text"
         let compare = join(["  %cmp", id, " = call i32 @runtime.compare(%byg.text ", left, ", %byg.text ", right, ")\n"])
@@ -84,10 +85,27 @@ function callable(functions as Functions, name as Text) returns Integer
         return functions.size + 1
     if name == "slice"
         return functions.size + 2
+    if name == "join"
+        return functions.size + 3
+    if name == "count"
+        return functions.size + 4
+    if name == "repeat"
+        return functions.size + 5
     return find_function(functions, name)
 
-function call_instruction(functions as Functions, target as Integer, offset as Integer, values as Array<Text, 65>, types as Array<Text, 65>, first as Integer, end as Integer) returns Fragment
+function call_instruction(functions as Functions, target as Integer, offset as Integer, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer, change slots as Text) returns Fragment
     fails InvalidInput
+    if target == -2
+        return array_literal(decimal(offset), values, types, first, end)
+    if target == -3
+        require end == first + 2 and types[first + 1] == "i64" otherwise InvalidInput
+        return array_read(decimal(offset), types[first], values[first], values[first + 1], change slots)
+    if target == functions.size + 5
+        require end == first + 2 and types[first + 1] == "i64" otherwise InvalidInput
+        return repeated_array(decimal(offset), types[first], values[first], values[first + 1], change slots)
+    if target >= functions.size + 3
+        require end == first + 1 otherwise InvalidInput
+        return array_call(decimal(offset), types[first], values[first], target == functions.size + 3, change slots)
     variable inputs = ""
     variable arguments = ""
     variable index = first
@@ -113,8 +131,9 @@ function call_instruction(functions as Functions, target as Integer, offset as I
     return Fragment(code = instruction, operand = name, kind = kind)
 
 # Use the operator's byte offset as its unique LLVM name. An open parenthesis
-# records how many slots belonged to the surrounding expression.
-function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>, change globals as Text) returns Fragment
+# records how many slots belonged to the surrounding expression. Negative
+# targets mark a group (-1), an array literal (-2) or a subscript (-3).
+function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>, change globals as Text, change slots as Text) returns Fragment
     fails InvalidInput
     require token_count(line.text) <= 256 otherwise InvalidInput
     variable operators = repeat("", 64)
@@ -122,8 +141,8 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
     variable targets = repeat(-1, 64)
     variable bases = repeat(0, 64)
     variable commas = repeat(0, 64)
-    variable values = repeat("", 65)
-    variable types = repeat("", 65)
+    variable values = repeat("", 128)
+    variable types = repeat("", 128)
     variable top = 0
     variable size = 0
     variable depth = 0
@@ -134,7 +153,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
         let token = next_token(line.text, index)
         let symbol = token.spelling
         set index = token.end
-        if expecting_value and symbol != ")"
+        if (expecting_value and symbol != ")") or symbol == "["
             variable target = -1
             if valid_spelling(symbol)
                 let following = next_token(line.text, index)
@@ -142,7 +161,13 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     set target = callable(functions, symbol)
                     require target >= 0 otherwise InvalidInput
                     set index = following.end
-            if symbol == "(" or target >= 0
+            if symbol == "["
+                set target = -2
+                if expecting_value == false
+                    require size > 0 otherwise InvalidInput
+                    set target = -3
+                    set expecting_value = true
+            if symbol == "(" or target != -1
                 require top < count(operators) and depth < 40 otherwise InvalidInput
                 set operators[top] = "("
                 set offsets[top] = line.start + token.start
@@ -187,7 +212,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
             if expecting_value
                 require top > 0 and operators[top - 1] == "(" and targets[top - 1] >= 0 and size == bases[top - 1] otherwise InvalidInput
             let priority = rank(symbol)
-            require symbol == "" or symbol == ")" or symbol == "," or priority > 0 otherwise InvalidInput
+            require symbol == "" or symbol == ")" or symbol == "]" or symbol == "," or priority > 0 otherwise InvalidInput
             while top > 0 and operators[top - 1] != "(" and rank(operators[top - 1]) >= priority
                 require size >= 2 and types[size - 1] == types[size - 2] otherwise InvalidInput
                 set top = top - 1
@@ -200,21 +225,28 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 require top == 0 and size == 1 otherwise InvalidInput
                 return Fragment(code = code, operand = values[0], kind = types[0])
             if symbol == ","
-                require top > 0 and targets[top - 1] >= 0 and size == bases[top - 1] + commas[top - 1] + 1 otherwise InvalidInput
+                require top > 0 and (targets[top - 1] >= 0 or targets[top - 1] == -2) otherwise InvalidInput
+                require size == bases[top - 1] + commas[top - 1] + 1 otherwise InvalidInput
+                if targets[top - 1] == functions.size + 5
+                    let length = next_token(line.text, index)
+                    require parse_integer(length.spelling) > 0 and next_token(line.text, length.end).spelling == ")" otherwise InvalidInput
                 set commas[top - 1] = commas[top - 1] + 1
                 set expecting_value = true
             else
-                if symbol == ")"
+                if symbol == ")" or symbol == "]"
                     require top > 0 and depth > 0 otherwise InvalidInput
                     set top = top - 1
                     set depth = depth - 1
                     require expecting_value or size == bases[top] + commas[top] + 1 otherwise InvalidInput
                     let target = targets[top]
-                    if target >= 0
-                        let first = bases[top]
-                        require first < count(values) otherwise InvalidInput
-                        let call = call_instruction(functions, target, offsets[top], values, types, first, size)
-                        if target < functions.size
+                    require (symbol == "]") == (target <= -2) otherwise InvalidInput
+                    if target != -1
+                        variable first = bases[top]
+                        if target == -3
+                            set first = first - 1
+                        require first >= 0 and first < count(values) otherwise InvalidInput
+                        let call = call_instruction(functions, target, offsets[top], values, types, first, size, change slots)
+                        if target >= 0 and target < functions.size
                             set calls[caller * count(functions.names) + target] = true
                         set code = join([code, call.code])
                         set values[first] = call.operand

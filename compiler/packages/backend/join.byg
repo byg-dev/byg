@@ -1,0 +1,17 @@
+module compiler.join
+
+# The single-threaded bootstrap lends joined Text until main or one test ends.
+# Keep the 8 MiB region in sync with the reference evaluator. Each result
+# includes a sentinel so slices can inspect their end boundary.
+function join_runtime() returns Text
+    let capacity = "8388608"
+    let storage = "@runtime.storage = internal global i8* null\n@runtime.used = internal global i64 0\ndeclare i8* @malloc(i64)\ndeclare void @free(i8*)\ndeclare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1 immarg)\n\n"
+    let clear = "define internal void @runtime.clear() {\n  %storage = load i8*, i8** @runtime.storage\n  call void @free(i8* %storage)\n  store i8* null, i8** @runtime.storage\n  store i64 0, i64* @runtime.used\n  ret void\n}\n\n"
+    let entry = "define internal %byg.text @runtime.join(%byg.text* %items, i64 %count) {\nentry:\n  %current = load i8*, i8** @runtime.storage\n  %empty = icmp eq i8* %current, null\n  br i1 %empty, label %allocate, label %begin\n"
+    let allocate = join(["allocate:\n  %block = call i8* @malloc(i64 ", capacity, ")\n  %failed = icmp eq i8* %block, null\n  store i8* %block, i8** @runtime.storage\n  br i1 %failed, label %limit, label %begin\n"])
+    let begin = join(["begin:\n  %storage = load i8*, i8** @runtime.storage\n  %start = load i64, i64* @runtime.used\n  %full = icmp uge i64 %start, ", capacity, "\n  br i1 %full, label %limit, label %copy\n"])
+    let copy = join(["copy:\n  %i = phi i64 [0, %begin], [%next, %append]\n  %offset = phi i64 [%start, %begin], [%end, %append]\n  %slot = getelementptr %byg.text, %byg.text* %items, i64 %i\n  %part = load %byg.text, %byg.text* %slot\n  %size = extractvalue %byg.text %part, 1\n  %room = sub i64 ", capacity, ", %offset\n  %fits = icmp ult i64 %size, %room\n  br i1 %fits, label %append, label %limit\n"])
+    let append = "append:\n  %from = extractvalue %byg.text %part, 0\n  %to = getelementptr i8, i8* %storage, i64 %offset\n  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %to, i8* %from, i64 %size, i1 false)\n  %end = add i64 %offset, %size\n  %next = add i64 %i, 1\n  %done = icmp eq i64 %next, %count\n  br i1 %done, label %finish, label %copy\n"
+    let finish = "finish:\n  %terminator = getelementptr i8, i8* %storage, i64 %end\n  store i8 0, i8* %terminator\n  %used = add i64 %end, 1\n  store i64 %used, i64* @runtime.used\n  %ptr = getelementptr i8, i8* %storage, i64 %start\n  %len = sub i64 %end, %start\n  %base = insertvalue %byg.text undef, i8* %ptr, 0\n  %result = insertvalue %byg.text %base, i64 %len, 1\n  ret %byg.text %result\n"
+    let limit = "limit:\n  call void @exit(i32 46)\n  unreachable\n}\n"
+    return join([storage, clear, entry, allocate, begin, copy, append, finish, limit])

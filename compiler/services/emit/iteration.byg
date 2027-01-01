@@ -1,51 +1,14 @@
-# The emitter currently accepts homogeneous Integer and Bool literal lists.
-# A private constant holds the elements. The loop index never escapes.
-record Iteration
-    storage as Text
-    code as Text
-    name as Text
-    item_type as Text
-
-function iteration(line as Line, id as Text) returns Iteration
+# Evaluate a for-loop's input once. Its private snapshot remains stable when
+# the body assigns a new value to the original variable.
+function iteration(items as Fragment, id as Text, change slots as Text) returns Fragment
     fails InvalidInput
-    require token_count(line.text) <= 256 otherwise InvalidInput
-    let name = next_token(line.text, line.first.end)
-    require binding_name(name.spelling) otherwise InvalidInput
-    let keyword = next_token(line.text, name.end)
-    require keyword.spelling == "in" otherwise InvalidInput
-    let open = next_token(line.text, keyword.end)
-    require open.spelling == "[" otherwise InvalidInput
-    variable kind = ""
-    variable items = ""
-    variable length = 0
-    variable token = open
-    while token.spelling != "]"
-        set token = next_token(line.text, token.end)
-        variable value = token.spelling
-        variable ty = "i1"
-        if value != "true" and value != "false"
-            set ty = "i64"
-            if value == "-"
-                set token = next_token(line.text, token.end)
-                set value = join(["-", token.spelling])
-            set value = decimal(parse_integer(value))
-        if length == 0
-            set kind = ty
-        else
-            require ty == kind otherwise InvalidInput
-            set items = join([items, ", "])
-        set items = join([items, kind, " ", value])
-        set length = length + 1
-        set token = next_token(line.text, token.end)
-        require token.spelling == "]" or token.spelling == "," otherwise InvalidInput
-    require next_token(line.text, token.end).spelling == "" otherwise InvalidInput
-    let size = decimal(length)
-    let array = join(["[", size, " x ", kind, "]"])
-    let storage = join(["@list", id, " = private constant ", array, " [", items, "]\n"])
+    let info = shape(items.kind)
+    let storage = array_slot(id, items.kind, items.operand, change slots)
     let begin = join(["  br label %start", id, "\nstart", id, ":\n  br label %test", id, "\n"])
     let step = join(["step", id, ":\n  %next", id, " = add i64 %i", id, ", 1\n  br label %test", id, "\n"])
     let index = join(["test", id, ":\n  %i", id, " = phi i64 [0, %start", id, "], [%next", id, ", %step", id, "]\n"])
-    let check = join(["  %more", id, " = icmp ult i64 %i", id, ", ", size, "\n  br i1 %more", id, ", label %body", id, ", label %end", id, "\n"])
-    let address = join(["body", id, ":\n  %ptr", id, " = getelementptr ", array, ", ", array, "* @list", id, ", i64 0, i64 %i", id, "\n"])
-    let load = join(["  %item", id, " = load ", kind, ", ", kind, "* %ptr", id, "\n"])
-    return Iteration(storage = storage, code = join([begin, step, index, check, address, load]), name = name.spelling, item_type = kind)
+    let check = join(["  %more", id, " = icmp ult i64 %i", id, ", ", info.length, "\n  br i1 %more", id, ", label %body", id, ", label %end", id, "\nbody", id, ":\n"])
+    let address = array_pointer(id, items.kind, join(["%array", id]), join(["%i", id]))
+    let name = join(["%item", id])
+    let load = join(["  ", name, " = load ", info.item, ", ", info.item, "* %ptr", id, "\n"])
+    return Fragment(code = join([items.code, storage, begin, step, index, check, address, load]), operand = name, kind = info.item)

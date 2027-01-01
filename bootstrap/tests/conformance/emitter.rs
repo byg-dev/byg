@@ -40,6 +40,8 @@ fn native_bootstrap_handoff() {
     utf8_transitions(&harness);
     compiler_precedence(&harness);
     text_modules(&harness);
+    arrays(&harness);
+    backend_fixed_point(&harness);
 }
 
 struct Harness<'a> {
@@ -119,6 +121,11 @@ fn rejected_inputs(emitter: &Path) {
         "for n in []\n        return 2",
         "for n in [1, 2]\n        set n = 1",
         "for n in [1, 2]\n        let local = n\n    let later = local",
+        "let a = [1]\n    set a[0] = 2",
+        "variable a = [1]\n    set a[true] = 2",
+        "variable a = [1]\n    set a[0] = true",
+        "variable a = [1]\n    set a[] = 2",
+        "variable a = 1\n    set a[0] = 2",
         "let x = x",
         "let true = 1",
         "let x = 1\n    let x = 2",
@@ -152,6 +159,26 @@ fn rejected_inputs(emitter: &Path) {
         r#"byte_count("\u00XX")"#,
         r#"byte_count("\q")"#,
         "byte_count(true)",
+        "count(1)",
+        "count(repeat(true, 0))",
+        "count(repeat(true, 1025))",
+        "count(repeat([1], 3))",
+        "count(repeat(true, 1 + 1))",
+        "count(repeat(true, count([1])))",
+        "count([])",
+        "count([1,])",
+        "count([1, false])",
+        "count([[1]])",
+        "[1][true]",
+        "[1][0, 0]",
+        "[1][]",
+        "[1)[0]",
+        "(1][0]",
+        "1[0]",
+        "byte_count(join([1]))",
+        "byte_count(join([\"x\"], [\"y\"]))",
+        "byte_count(join(\"x\"))",
+        "byte_count(join([\"a\", false]))",
         "byte_at(false, 0)",
         "slice(42, 0, 0)",
         "9223372036854775808",
@@ -167,6 +194,10 @@ fn rejected_inputs(emitter: &Path) {
     }
 
     for source in [
+        "function main() returns Array<Integer, 1>\n    return [1]",
+        "function main() returns Bool\n    return [1] == [1]",
+        "function main() returns Integer\n    return f([1])\nfunction f(x as Array<Integer, 2>) returns Integer\n    return 0",
+        "function main() returns Integer\n    return f([1])\nfunction f(x as Array<Bool, 1>) returns Integer\n    return 0",
         "function main() returns Bool\n    return 0",
         "function main() returns Integer\n    if 1\n        return 2\n    return 3",
         "function main() returns Integer\n    if true\n        return 1",
@@ -332,6 +363,90 @@ fn text_modules(harness: &Harness<'_>) {
     ] {
         let program = format!("function main() returns Integer\n    return {statement}");
         harness.verify(&program, "", 43, "");
+    }
+}
+
+fn arrays(harness: &Harness<'_>) {
+    harness.verify(include_str!("../../../examples/arrays.byg"), "", 0, "42\n");
+    harness.verify(
+        r#"function pair(x as Text) returns Array<Text, 2>
+    return [x, join(["ø", "💙"])]
+function main() returns Text
+    variable words = pair("Byg")
+    require count(words) == 2
+    variable sentence = ""
+    for word in words
+        set words = ["changed", "ignored"]
+        set sentence = join([sentence, word])
+    let suffix = ["?", "!"][count(words) - 1]
+    require [true, false][0] and words[1] == "ignored"
+    return join([sentence, suffix])
+"#,
+        "",
+        0,
+        "Bygø💙!\n",
+    );
+    harness.verify(
+        r#"function main() returns Text
+    variable words = repeat("?", 3)
+    let before = words
+    let offsets = [2, 0, 1]
+    variable i = 0
+    for letter in ["g", "B", "y"]
+        set words[offsets[i]] = letter
+        set i = i + 1
+    require join(before) == "???"
+    return join(words)
+"#,
+        "",
+        0,
+        "Byg\n",
+    );
+    harness.verify(
+        "function main() returns Integer\n    variable a = [42]\n    set a[1] = 1 / 0\n    return 0",
+        "",
+        43,
+        "",
+    );
+    for index in ["-1", "2"] {
+        let source = format!("function main() returns Integer\n    return [42, 43][{index}]");
+        harness.verify(&source, "", 43, "");
+    }
+    harness.verify(
+        r#"function main() returns Integer
+    variable word = "a"
+    while byte_count(word) < 8388608
+        set word = join([word, word])
+    return byte_count(word)
+"#,
+        "",
+        46,
+        "",
+    );
+}
+
+// Rebuild the runtime generators with the Byg compiler. The generated
+// programs must reproduce the exact IR embedded in their own executables.
+fn backend_fixed_point(harness: &Harness<'_>) {
+    for (name, module) in [
+        (
+            "text",
+            include_str!("../../../compiler/packages/backend/text.byg"),
+        ),
+        (
+            "join",
+            include_str!("../../../compiler/packages/backend/join.byg"),
+        ),
+    ] {
+        let source =
+            format!("{module}\nfunction main() returns Text\n    return {name}_runtime()\n");
+        let fixture = super::case(&source);
+        let reference = invoke(fixture.path(), &["interpret"], 0);
+        let runtime = reference["result"]["value"].as_str().expect("LLVM runtime");
+        assert!(runtime.contains("define internal"));
+        harness.verify(&source, "", 0, &format!("{runtime}\n"));
+        let ir = fs::read_to_string(harness.workspace.join("answer.ll")).expect("emitted IR");
+        assert!(ir.contains(runtime), "runtime differs for {name}");
     }
 }
 

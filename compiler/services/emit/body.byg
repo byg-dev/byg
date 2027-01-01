@@ -78,28 +78,47 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                     set depth = depth + 1
                     set empty = true
                 if action == "for"
-                    let loop = iteration(line, id)
-                    require size < count(names) and lookup(bindings, loop.name) == -1 otherwise InvalidInput
-                    set names[size] = loop.name
-                    set values[size] = join(["%item", id])
-                    set types[size] = loop.item_type
+                    let name = next_token(line.text, line.first.end)
+                    let keyword = next_token(line.text, name.end)
+                    require binding_name(name.spelling) and keyword.spelling == "in" otherwise InvalidInput
+                    require size < count(names) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
+                    let items = expression(line, keyword.end, bindings, functions, caller, change calls, change globals, change slots)
+                    let loop = iteration(items, id, change slots)
+                    set names[size] = name.spelling
+                    set values[size] = loop.operand
+                    set types[size] = loop.kind
                     set mutable[size] = false
                     set size = size + 1
-                    set globals = join([globals, loop.storage])
                     set code = join([code, loop.code])
                 else
                     variable start = line.first.end
                     variable binding = ""
+                    variable destination = ""
+                    variable expected = ""
                     if action == "let" or action == "variable" or action == "set"
                         let name = next_token(line.text, start)
                         require binding_name(name.spelling) otherwise InvalidInput
-                        let equals = next_token(line.text, name.end)
+                        variable equals = next_token(line.text, name.end)
+                        if action == "set"
+                            let position = lookup(bindings, name.spelling)
+                            require position >= 0 and mutable[position] otherwise InvalidInput
+                            set destination = values[position]
+                            set expected = types[position]
+                            if equals.spelling == "["
+                                let part = index_line(line, equals.end)
+                                let index_value = expression(part, equals.end, bindings, functions, caller, change calls, change globals, change slots)
+                                require index_value.kind == "i64" otherwise InvalidInput
+                                let element = checked_element(id, expected, destination, index_value.operand)
+                                set code = join([code, index_value.code, element.code])
+                                set destination = element.operand
+                                set expected = element.kind
+                                set equals = next_token(line.text, part.next)
                         require equals.spelling == "=" otherwise InvalidInput
                         set start = equals.end
                         set binding = name.spelling
                     if action == "while"
                         set code = join([code, "  br label %step", id, "\nstep", id, ":\n"])
-                    let item = expression(line, start, bindings, functions, caller, change calls, change globals)
+                    let item = expression(line, start, bindings, functions, caller, change calls, change globals, change slots)
                     set code = join([code, item.code])
                     let ty = item.kind
                     if action == "let" or action == "variable"
@@ -116,9 +135,8 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                             set values[size] = item.operand
                         set size = size + 1
                     if action == "set"
-                        let position = lookup(bindings, binding)
-                        require position >= 0 and mutable[position] and types[position] == ty otherwise InvalidInput
-                        set code = join([code, store_value(item, values[position])])
+                        require expected == ty otherwise InvalidInput
+                        set code = join([code, store_value(item, destination)])
                     if action == "return"
                         require ty == signature.output otherwise InvalidInput
                         set code = join([code, "  ret ", ty, " ", item.operand, "\n"])
