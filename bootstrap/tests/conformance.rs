@@ -643,6 +643,42 @@ fn native_objects_distinguish_body_signature_and_layout_edits() {
 }
 
 #[test]
+fn release_objects_follow_the_entire_reachable_program() {
+    let source = r#"function fee() returns Integer
+    return 40
+function total() returns Integer
+    return fee() + 2
+function main() returns Integer
+    return total()
+function unused() returns Integer
+    return 99"#;
+    let dir = case(source);
+    let edit = |s: &str| fs::write(dir.path().join("main.byg"), s).expect("edit");
+    let release = || invoke(dir.path(), &["run", "--release"], 0)["result"].clone();
+    let all = json!(["fee", "main", "total"]);
+    invoke(dir.path(), &["build"], 0);
+    let first = release();
+    assert_eq!(first["codegen"]["mode"], "whole");
+    assert_eq!(first["codegen"]["compiled"], all);
+    assert_eq!(first["value"], 42);
+    let warm = invoke(dir.path(), &["build", "--release"], 0);
+    assert_eq!(warm["result"]["codegen"]["reused"], all);
+    edit(&source.replace("99", "100"));
+    let unrelated = release();
+    assert_eq!(unrelated["codegen"]["compiled"], json!([]));
+    assert_eq!(unrelated["codegen"]["reused"], all);
+    edit(&source.replace("40", "41"));
+    let changed = release();
+    assert_eq!(changed["codegen"]["compiled"], all);
+    assert_eq!(changed["codegen"]["reused"], json!([]));
+    assert_eq!(changed["value"], 43);
+    edit(source);
+    let restored = release();
+    assert_eq!(restored["codegen"]["reused"], all);
+    assert_eq!(restored["value"], 42);
+}
+
+#[test]
 fn corrupted_object_is_rebuilt_from_checked_source() {
     let dir = case("function main() returns Text\n    return \"hello\"");
     let run = || invoke(dir.path(), &["run"], 0)["result"].clone();

@@ -9,8 +9,6 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-const FLAGS: &[&str] = &["-Wno-override-module", "-O0", "-c", "-x", "ir"];
-
 fn clang(command: &mut Command) -> Result<std::process::Output> {
     let output = command
         .output()
@@ -26,17 +24,17 @@ fn clang(command: &mut Command) -> Result<std::process::Output> {
 
 // Ask the driver for the effective target, CPU, SDK, version and cc1 options.
 // A driver with no identifiable compilation plan uses the clean build path.
-fn profile(cache: &Cache) -> Result<Option<String>> {
+fn profile(cache: &Cache, flags: &[&str]) -> Result<Option<String>> {
     let output = clang(
         Command::new("clang")
-            .args(FLAGS)
+            .args(flags)
             .args(["-###", "-", "-o", "/dev/null"]),
     )?;
     let plan = String::from_utf8_lossy(&output.stderr);
     if !plan.contains("-cc1") || !plan.contains("-triple") || !plan.contains("version") {
         return Ok(None);
     }
-    Ok(Some(cache.digest(&(FLAGS, &output.stderr))))
+    Ok(Some(cache.digest(&(flags, &output.stderr))))
 }
 
 pub fn build(p: &Program, graph: &Graph, cache: &Cache, exe: &Path, opt: &str) -> Result<Value> {
@@ -46,8 +44,9 @@ pub fn build(p: &Program, graph: &Graph, cache: &Cache, exe: &Path, opt: &str) -
             "define function main() to run a program",
         ));
     }
-    let profile = if opt == "-O0" && std::env::var_os("BYG_NO_CACHE").is_none() {
-        profile(cache)?
+    let flags = ["-Wno-override-module", opt, "-c", "-x", "ir"];
+    let profile = if cache.available() {
+        profile(cache, &flags)?
     } else {
         None
     };
@@ -59,31 +58,56 @@ pub fn build(p: &Program, graph: &Graph, cache: &Cache, exe: &Path, opt: &str) -
     let mut compiled = Vec::new();
     let mut reused = Vec::new();
     let mut link = Command::new("clang");
-    for (index, name) in graph.reachable("main").into_iter().enumerate() {
+    // LLVM may inline across any reachable definition in a release build.
+    // Key the entire optimized object by main's transitive behavior. Debug
+    // calls cross object boundaries and depend only on callee signatures.
+    let whole = opt != "-O0";
+    let reachable = graph.reachable("main");
+    let units = if whole {
+        vec!["main"]
+    } else {
+        reachable.iter().copied().collect()
+    };
+    for (index, name) in units.into_iter().enumerate() {
         if crate::cancelled() {
             return Err(Diagnostic::new("BYG9006", "cancelled"));
         }
-        let key = cache.digest(&(&profile, &graph.definitions[name]));
+        let key = if whole {
+            cache.digest(&("whole", &profile, &graph.behavior[name]))
+        } else {
+            cache.digest(&("definition", &profile, &graph.definitions[name]))
+        };
         let object = dir.path().join(format!("{index}.o"));
-        if let Some(data) = cache.read_blob("object", &key) {
+        let work = if let Some(data) = cache.read_blob("object", &key) {
             fs::write(&object, data)?;
-            reused.push(name);
+            &mut reused
         } else {
             let input = dir.path().join(format!("{index}.ll"));
-            fs::write(&input, llvm::object_ir(p, graph, name)?)?;
+            let ir = if whole {
+                llvm::lower(p, graph, name)?
+            } else {
+                llvm::object_ir(p, graph, name)?
+            };
+            fs::write(&input, ir)?;
             clang(
                 Command::new("clang")
-                    .args(FLAGS)
+                    .args(flags)
                     .arg(&input)
                     .arg("-o")
                     .arg(&object),
             )?;
             cache.record_blob("object", &key, &fs::read(&object)?);
-            compiled.push(name);
+            &mut compiled
+        };
+        if whole {
+            work.extend(reachable.iter().copied());
+        } else {
+            work.push(name);
         }
         link.arg(object);
     }
     // Always relink against the current system libraries and startup objects.
     clang(link.arg("-o").arg(exe))?;
-    Ok(json!({"mode":"definitions","compiled":compiled,"reused":reused}))
+    let mode = if whole { "whole" } else { "definitions" };
+    Ok(json!({"mode":mode,"compiled":compiled,"reused":reused}))
 }
