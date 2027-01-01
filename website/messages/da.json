@@ -61,7 +61,8 @@
     "title": "For builders.",
     "body": "Byg er et native programmeringssprog med åben kildekode, lavet til mennesker og AI-agenter.",
     "try": "Prøv Byg",
-    "github": "GitHub"
+    "github": "GitHub",
+    "demo": "En Byg-funktion og dens beståede tests"
   },
   "agents": {
     "title": "Lavet til agenter.",
