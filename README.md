@@ -8,6 +8,7 @@
 <h1 align="center">For builders.</h1>
 
 <p align="center">
+  <a href="https://github.com/byg-dev/byg/actions/workflows/bootstrap.yml"><img src="https://github.com/byg-dev/byg/actions/workflows/bootstrap.yml/badge.svg?branch=main" alt="Bootstrap build and conformance tests on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/byg-dev/byg?style=flat&amp;color=005FCC" alt="License from GitHub"></a>
 </p>
 

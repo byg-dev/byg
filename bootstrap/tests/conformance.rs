@@ -993,3 +993,52 @@ fn standard_modules_are_embedded_and_only_reachable_definitions_are_lowered() {
         assert_eq!(invoke(d, &["check"], 1)["diagnostics"][0]["id"], expected);
     }
 }
+
+#[test]
+fn changes_distinguish_implementations_contracts_and_transitive_effects() {
+    let source = "function policy() returns Text\n    return \"first private value\"\nfunction title() returns Text\n    return policy()\nfunction test_policy() returns Bool\n    return title() != \"\"\nfunction test_unrelated() returns Bool\n    return true";
+    let dir = case(source);
+    let diff = |edit: &str| {
+        fs::write(dir.path().join("after.byg"), edit).expect("after");
+        invoke(dir.path(), &["changes", "main.byg", "after.byg"], 0)["result"].clone()
+    };
+    let unchanged = diff(&format!("# comment\n{source}"));
+    assert_eq!(unchanged["changes"], json!([]));
+    assert_eq!(unchanged["affectedTests"], json!([]));
+    let r = diff(&source.replace("first private value", "second private value"));
+    assert_eq!(r["changes"], json!([{"name":"policy","aspect":"body"}]));
+    assert_eq!(r["affected"], json!(["policy", "test_policy", "title"]));
+    assert_eq!(r["affectedTests"], json!(["test_policy"]));
+    assert!(!r.to_string().contains("private value"));
+    let changed = diff(&format!(
+        "{source}\nfunction added() returns Bool\n    return true"
+    ));
+    assert_eq!(
+        changed["changes"],
+        json!([{"name":"added","aspect":"added"}])
+    );
+    let r = diff(&source.replace(
+        "test_unrelated() returns Bool",
+        "test_unrelated() returns Bool\n    fails InvalidInput",
+    ));
+    assert_eq!(r["review"], json!(["test_unrelated"]));
+    assert_eq!(r["changes"][0]["aspect"], "signature");
+    fs::write(
+        dir.path().join("after.byg"),
+        "function main() returns Bool\n    return 3",
+    )
+    .expect("invalid");
+    invoke(dir.path(), &["changes", "main.byg", "after.byg"], 1);
+    invoke(dir.path(), &["changes", "main.byg"], 2);
+}
+
+#[test]
+fn changes_track_layouts_and_removed_definitions() {
+    let source = "record Item\n    value as Integer\nfunction get(item as Item) returns Integer\n    return item.value\nfunction obsolete() returns Bool\n    return true";
+    let d = case(source);
+    fs::create_dir(d.path().join("after")).expect("after");
+    fs::write(d.path().join("after/item.byg"),"record Item\n    flag as Bool\n    value as Integer\nfunction get(item as Item) returns Integer\n    return item.value").expect("after");
+    let r = invoke(d.path(), &["changes", "main.byg", "after"], 0);
+    assert_eq!(r["result"]["review"], json!(["Item", "obsolete"]));
+    assert_eq!(r["result"]["affected"], json!(["get"]));
+}

@@ -1,6 +1,6 @@
 # Documentation and release history
 
-**Design proposal · January 1, 2027** · The [bootstrap](../bootstrap/README.md) generates Markdown for function signatures and calls. The remaining outputs below are planned.
+**Design proposal · January 1, 2027** · The [bootstrap](../bootstrap/README.md) generates Markdown for function signatures, ownership, failure sets and calls. `byg changes BEFORE AFTER` compares two checked files or directories and reports affected tests. Revision resolution, release planning and the remaining outputs below are planned.
 
 The compiler can report that a reservation expires after ten minutes. Only the application owner can explain why ten minutes is right for this event. Preserve both kinds of information and make their origins clear.
 
@@ -30,7 +30,7 @@ Human-authored rationale lives alongside the relevant declarations or in linked 
 
 ## README badges
 
-The README should tell a reader what they can download, what has been verified and where to find the evidence. Today the Byg repository has a detectable license. The other badges are planned.
+The README should tell a reader what they can download, what has been verified and where to find the evidence. The repository shows its license and the status of the bootstrap build and conformance workflow on `main`. Separate release, documentation and platform badges await evidence.
 
 | Badge | Source and click destination |
 | --- | --- |

@@ -1,4 +1,5 @@
 mod cache;
+mod changes;
 mod check;
 mod cli;
 mod failure;

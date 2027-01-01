@@ -12,6 +12,7 @@ const HELP: &str = "Byg · native bootstrap
   byg lock [--check]                  pin or verify project inputs and tool binaries
   byg init [--dry-run]                create a standalone program here
   byg check [FILE]                    verify types and contracts' shape
+  byg changes BEFORE AFTER            compare checked sources and list affected tests
   byg inspect [FILE]                  show calls, checks and behavior keys
   byg inspect QUERY NAME [FILE]       symbol, callers, dependencies, effects or affected
   byg interpret [FILE] [-- ARGS...]  evaluate main with the reference interpreter
@@ -52,6 +53,16 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         return Err(vec![usage("program arguments require run or interpret")]);
     }
     let inputs = inputs.unwrap_or_default();
+    if cmd == "changes" {
+        let ["changes", before, after] = args.as_slice() else {
+            return Err(vec![usage("expected changes BEFORE AFTER")]);
+        };
+        if before.starts_with('-') || after.starts_with('-') {
+            return Err(vec![usage("expected two input paths")]);
+        }
+        return crate::changes::compare(&snapshot(before)?, &snapshot(after)?)
+            .map_err(|error| vec![error]);
+    }
     let mut file = positional.next();
     let mut query = None;
     if cmd == "inspect"
@@ -127,33 +138,8 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     {
         return verify_workspace(cmd, mode, engine);
     }
-    let selected = Path::new(file.unwrap_or("main.byg"));
-    let directory = selected.is_dir();
-    let target = if directory {
-        selected.join("main.byg")
-    } else {
-        selected.to_owned()
-    };
+    let (target, files, context) = selection(file, cmd)?;
     let path = target.as_path();
-    if path.extension().is_none_or(|s| s != "byg") {
-        return Err(vec![usage("expected a directory or .byg file")]);
-    }
-    let context = workspace::verify(path).map_err(single)?;
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let files = if directory || (!context.is_empty() && cmd != "fmt") {
-        if !directory && file.is_some() && !path.is_file() {
-            return Err(vec![Diagnostic::new(
-                "BYG9001",
-                format!("missing input {}", path.display()),
-            )]);
-        }
-        sources(dir).map_err(single)?
-    } else {
-        vec![path.to_owned()]
-    };
     let unit = Unit::load(&files, cmd, mode)?;
     if cmd == "fmt" {
         return Ok(json!({"files":files}));
@@ -472,4 +458,52 @@ fn verify_workspace(
         )]);
     }
     Ok(json!({"groups":result,"checked":checked,"reused":reused}))
+}
+
+fn selection(
+    file: Option<&str>,
+    cmd: &str,
+) -> std::result::Result<(PathBuf, Vec<PathBuf>, String), Vec<Diagnostic>> {
+    let single = |e| vec![e];
+    let selected = Path::new(file.unwrap_or("main.byg"));
+    let directory = selected.is_dir();
+    let target = if directory {
+        selected.join("main.byg")
+    } else {
+        selected.to_owned()
+    };
+    let path = target.as_path();
+    if path.extension().is_none_or(|s| s != "byg") {
+        return Err(vec![usage("expected a directory or .byg file")]);
+    }
+    let context = workspace::verify(path).map_err(single)?;
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let files = if directory || (!context.is_empty() && cmd != "fmt") {
+        if !directory && file.is_some() && !path.is_file() {
+            return Err(vec![Diagnostic::new(
+                "BYG9001",
+                format!("missing input {}", path.display()),
+            )]);
+        }
+        sources(dir).map_err(single)?
+    } else {
+        vec![path.to_owned()]
+    };
+
+    Ok((target, files, context))
+}
+
+fn snapshot(path: &str) -> std::result::Result<crate::changes::Snapshot, Vec<Diagnostic>> {
+    let (_, files, context) = selection(Some(path), "changes")?;
+    let unit = Unit::load(&files, "changes", Mode::Check)?;
+    let cache = Cache::new(context);
+    let graph = check::analyze(&unit.program, &cache)?;
+    Ok(crate::changes::Snapshot {
+        program: unit.program,
+        graph,
+        inputs: cache.digest(&"workspace"),
+    })
 }

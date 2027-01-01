@@ -155,6 +155,12 @@ Use `byg inspect` with `symbol`, `callers`, `dependencies`, `effects` or `affect
 
 `byg fmt` compares the parsed program before writing. `byg docs` generates signatures and call relationships under `.byg/docs`. Both accept `--check`. The [JSON envelope](result.schema.json) uses one-based positions and zero when no position is available. Exit codes are 0 for success, 1 for rejection, 2 for usage, 3 for tool errors and 130 for handled cancellation. Run `byg --help` for current commands.
 
+### Compare checked source
+
+`byg changes BEFORE AFTER` accepts two files or directories under the same selection rules as `check`. For example, `byg changes examples/loops.byg examples/sort.byg` prints Markdown. Add `--json` for the individual changes, declarations to review, input changes and affected tests. The command checks both snapshots and reports changes to definitions, signatures, layouts and bodies. It excludes comments, positions and literal contents from the report. A literal edit still counts as a body edit.
+
+Affected definitions include transitive callers. The test list predicts which current tests depend on changed behavior. Run `byg test` to execute tests. The comparison uses the current compiler for both snapshots. It does not resolve Git revisions, verify wire compatibility, infer intent or certify a release.
+
 ### What a native edit reuses
 
 Debug `run` and `build` compile only functions reachable from `main`. Each has a separate object keyed by its definition, called signatures, referenced layouts, lock inputs, Byg executable and Clang driver plan. A body-only edit rebuilds that object. The caller can reuse its object while affected interpreter tests rerun. `--json` shows `result.codegen.compiled` and `result.codegen.reused`. The linker still runs on each build.
