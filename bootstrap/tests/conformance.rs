@@ -352,3 +352,30 @@ fn manifest_drives_multifile_build_and_docs() {
     fs::write(d.join("score.byg"),"record Score\n    points as Bool\nfunction score() returns Score\n    return Score(points = true)\n").expect("layout change");
     assert_eq!(invoke(d, &["build"], 1)["diagnostics"][0]["id"], "BYG2005");
 }
+
+#[test]
+fn loops_and_scoped_mutation() {
+    compare(include_str!("../../examples/loops.byg"), Ok(42));
+    compare(
+        "record Cursor\n    index as Integer\nfunction main() returns Integer\n    variable cursor = Cursor(index = 1)\n    while cursor.index < 8\n        variable step = 2\n        if cursor.index == 5\n            return cursor.index\n        else\n            set cursor = Cursor(index = cursor.index + step)\n    return 0",
+        Ok(5),
+    );
+    compare(
+        "function main() returns Bool\n    if true\n        return false\n    else\n        return true",
+        Ok(0),
+    );
+}
+#[test]
+fn block_scope_is_enforced() {
+    for body in [
+        "let x = 1\n    set x = 2\n    return x",
+        "variable x = 1\n    set x = true\n    return x",
+        "if true\n        let x = 5\n    return x",
+        "while 0\n        return 2\n    return 0",
+        "if false\n        return 1",
+        "if true\n        return 1\n    else\n        return 2\n    return 3",
+    ] {
+        let dir = case(&format!("function main() returns Integer\n    {body}"));
+        invoke(dir.path(), &["check"], 1);
+    }
+}

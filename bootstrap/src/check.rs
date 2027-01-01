@@ -1,5 +1,5 @@
 use crate::cache::Cache;
-use crate::model::{Action, Diagnostic, Expr, Function, Kind, Program, Result, Type};
+use crate::model::{Action, Diagnostic, Expr, Function, Kind, Program, Result, Statement, Type};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -109,7 +109,7 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
     if name == "main" && matches!(f.result, Type::Record(_)) {
         return Err(Diagnostic::new("BYG2002", "main must return Integer or Bool").at(f.line, 10));
     }
-    let mut vars: BTreeMap<_, _> = f.params.iter().cloned().collect();
+    let vars: BTreeMap<_, _> = f.params.iter().cloned().collect();
     if (name == "main" && !f.params.is_empty())
         || (name.starts_with("test_") && (!f.params.is_empty() || f.result != Type::Bool))
     {
@@ -119,15 +119,22 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
         )
         .at(f.line, 10));
     }
-    for s in &f.body {
-        if let Action::When(row, cond) = &s.action
-            && infer(cond, &vars, p, *row)? != Type::Bool
-        {
-            return Err(Diagnostic::new("BYG2003", "if requires Bool").at(*row, cond.column));
-        }
+    check_block(&f.body, vars, BTreeSet::new(), p, &f.result)
+}
+fn check_block(
+    body: &[Statement],
+    mut vars: BTreeMap<String, Type>,
+    mut mutable: BTreeSet<String>,
+    p: &Program,
+    result: &Type,
+) -> Result<()> {
+    for s in body {
         let found = infer(&s.expr, &vars, p, s.line)?;
         let expected = match &s.action {
-            Action::Let(n) => {
+            Action::Let(n) | Action::Variable(n) => {
+                if matches!(s.action, Action::Variable(_)) {
+                    mutable.insert(n.clone());
+                }
                 if vars.insert(n.clone(), found).is_some() {
                     return Err(
                         Diagnostic::new("BYG2004", format!("duplicate binding {n}")).at(s.line, 9)
@@ -136,7 +143,26 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
                 continue;
             }
             Action::Require => Type::Bool,
-            Action::Return | Action::When(..) => f.result.clone(),
+            Action::Return => result.clone(),
+            Action::Set(n) => {
+                if !mutable.contains(n) {
+                    return Err(Diagnostic::new(
+                        "BYG2012",
+                        format!("{n} must be declared with variable before set"),
+                    )
+                    .at(s.line, s.expr.column));
+                }
+                vars[n].clone()
+            }
+            Action::If(yes, no) => {
+                check_block(yes, vars.clone(), mutable.clone(), p, result)?;
+                check_block(no, vars.clone(), mutable.clone(), p, result)?;
+                Type::Bool
+            }
+            Action::While(body) => {
+                check_block(body, vars.clone(), mutable.clone(), p, result)?;
+                Type::Bool
+            }
         };
         if found != expected {
             return Err(Diagnostic::new(
@@ -149,6 +175,19 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
     Ok(())
 }
 
+fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
+    for s in body {
+        calls(&s.expr, names, types);
+        match &s.action {
+            Action::If(yes, no) => {
+                block_calls(yes, names, types);
+                block_calls(no, names, types)
+            }
+            Action::While(inner) => block_calls(inner, names, types),
+            _ => {}
+        }
+    }
+}
 fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     match &e.kind {
         Kind::Call(n, args) => {
@@ -245,12 +284,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
             }
         }
         let mut deps = BTreeSet::new();
-        for s in &f.body {
-            calls(&s.expr, &mut deps, &mut types);
-            if let Action::When(_, cond) = &s.action {
-                calls(cond, &mut deps, &mut types)
-            }
-        }
+        block_calls(&f.body, &mut deps, &mut types);
         let signatures: Vec<_> = deps
             .iter()
             .map(|n| p.functions.get(n).map(|d| d.signature(n)))

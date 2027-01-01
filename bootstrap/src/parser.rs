@@ -3,8 +3,8 @@ use crate::model::{
 };
 
 const RESERVED: &[&str] = &[
-    "record", "true", "false", "function", "as", "returns", "return", "let", "require", "if",
-    "else", "and", "or", "module", "take", "change", "read",
+    "variable", "while", "set", "record", "true", "false", "function", "as", "returns", "return",
+    "let", "require", "if", "else", "and", "or", "module", "take", "change", "read",
 ];
 pub fn identifier(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -229,60 +229,13 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     t.expect("returns")?;
     let result = t.ty()?;
     t.finish()?;
-    let mut body = Vec::new();
-    let mut rest = lines[1..].iter();
-    while let Some(&(row, s)) = rest.next() {
-        let mut t = Tokens::new(row, s)?;
-        if t.current().0 != 5 {
-            return Err(t.error("indent function statements with four spaces"));
-        }
-        if matches!(
-            body.last(),
-            Some(Statement {
-                action: Action::Return,
-                ..
-            })
-        ) {
-            return Err(t.error("unreachable statement after return"));
-        }
-        let action = if t.eat("let") {
-            let n = t.name()?;
-            t.expect("=")?;
-            Action::Let(n)
-        } else if t.eat("require") {
-            Action::Require
-        } else if t.eat("if") {
-            let cond = t.expr(1, 0)?;
-            t.finish()?;
-            let &(next, text) = rest
-                .next()
-                .ok_or_else(|| t.error("expected an indented return"))?;
-            t = Tokens::new(next, text)?;
-            if t.current().0 != 9 {
-                return Err(t.error("indent conditional return with eight spaces"));
-            }
-            t.expect("return")?;
-            Action::When(row, Box::new(cond))
-        } else {
-            t.expect("return")?;
-            Action::Return
-        };
-        let expr = t.expr(1, 0)?;
-        t.finish()?;
-        body.push(Statement {
-            line: t.line,
-            action,
-            expr,
-        });
+    let mut index = 1;
+    let (body, returns) = block(lines, &mut index, 4)?;
+    if index != lines.len() {
+        return Err(Diagnostic::new("BYG1003", "unexpected indentation").at(lines[index].0, 1));
     }
-    if !matches!(
-        body.last(),
-        Some(Statement {
-            action: Action::Return,
-            ..
-        })
-    ) {
-        return Err(t.error("end the function with a return"));
+    if !returns {
+        return Err(t.error("every path through the function must return a value"));
     }
     Ok((
         name,
@@ -293,6 +246,83 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
             body,
         },
     ))
+}
+
+fn block(
+    lines: &[(usize, &str)],
+    index: &mut usize,
+    indent: usize,
+) -> Result<(Vec<Statement>, bool)> {
+    let header = lines[*index - 1].0;
+    if indent > 96 {
+        return Err(Diagnostic::new("BYG1002", "block nesting exceeds 24 levels").at(header, 1));
+    }
+    let mut body = Vec::new();
+    let mut returns = false;
+    while let Some(&(row, text)) = lines.get(*index) {
+        let mut t = Tokens::new(row, text)?;
+        if t.current().0 <= indent && !body.is_empty() {
+            break;
+        }
+        if t.current().0 != indent + 1 {
+            return Err(t.error(format!("expected {indent} spaces")));
+        }
+        if returns {
+            return Err(t.error("unreachable statement after return"));
+        }
+        *index += 1;
+        let keyword = t.current().1;
+        t.index += 1;
+        let binding = if matches!(keyword, "let" | "variable" | "set") {
+            let name = t.name()?;
+            t.expect("=")?;
+            Some(name)
+        } else {
+            None
+        };
+        let expr = t.expr(1, 0)?;
+        t.finish()?;
+        let action = match (keyword, binding) {
+            ("let", Some(n)) => Action::Let(n),
+            ("variable", Some(n)) => Action::Variable(n),
+            ("set", Some(n)) => Action::Set(n),
+            ("require", _) => Action::Require,
+            ("return", _) => {
+                returns = true;
+                Action::Return
+            }
+            ("while", _) => Action::While(block(lines, index, indent + 4)?.0),
+            ("if", _) => {
+                let (yes, yes_returns) = block(lines, index, indent + 4)?;
+                let mut no = Vec::new();
+                if let Some(&(_, next)) = lines.get(*index)
+                    && next.trim_start_matches(' ') == "else"
+                    && next.len() == indent + 4
+                {
+                    *index += 1;
+                    let (other, no_returns) = block(lines, index, indent + 4)?;
+                    no = other;
+                    returns = yes_returns && no_returns;
+                }
+                Action::If(yes, no)
+            }
+            _ => {
+                return Err(
+                    Diagnostic::new("BYG1003", format!("unknown statement {keyword}"))
+                        .at(row, indent + 1),
+                );
+            }
+        };
+        body.push(Statement {
+            line: row,
+            action,
+            expr,
+        });
+    }
+    if body.is_empty() {
+        return Err(Diagnostic::new("BYG1003", "expected an indented statement").at(header, 1));
+    }
+    Ok((body, returns))
 }
 
 fn record(lines: &[(usize, &str)]) -> Result<(String, Record)> {

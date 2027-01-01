@@ -86,7 +86,10 @@ pub enum Action {
     Let(String),
     Require,
     Return,
-    When(#[serde(skip)] usize, Box<Expr>),
+    Variable(String),
+    Set(String),
+    If(Vec<Statement>, Vec<Statement>),
+    While(Vec<Statement>),
 }
 #[derive(Debug, Serialize)]
 pub struct Statement {

@@ -1,4 +1,4 @@
-use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result};
+use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result, Statement};
 use std::collections::BTreeMap;
 
 #[derive(Clone)]
@@ -36,19 +36,41 @@ impl<'a> Interpreter<'a> {
         let mut vars: BTreeMap<_, _> = f
             .params
             .iter()
-            .map(|(n, _)| n.as_str())
+            .map(|(n, _)| n.clone())
             .zip(args.iter().cloned())
             .collect();
-        for s in &f.body {
-            if let Action::When(row, cond) = &s.action
-                && self.eval(cond, &vars, *row)?.scalar() == 0
-            {
+        self.block(&f.body, &mut vars)?
+            .ok_or_else(|| Diagnostic::new("BYG9009", "function fell through"))
+    }
+    fn block(
+        &mut self,
+        body: &[Statement],
+        vars: &mut BTreeMap<String, Value>,
+    ) -> Result<Option<Value>> {
+        let mut locals = Vec::new();
+        for s in body {
+            if let Action::While(inner) = &s.action {
+                while self.eval(&s.expr, vars, s.line)?.scalar() != 0 {
+                    if let Some(value) = self.block(inner, vars)? {
+                        return Ok(Some(value));
+                    }
+                }
                 continue;
             }
-            let value = self.eval(&s.expr, &vars, s.line)?;
+            let value = self.eval(&s.expr, vars, s.line)?;
             match &s.action {
-                Action::Let(n) => {
-                    vars.insert(n, value);
+                Action::Let(n) | Action::Variable(n) => {
+                    locals.push(n);
+                    vars.insert(n.clone(), value);
+                }
+                Action::Set(n) => {
+                    vars.insert(n.clone(), value);
+                }
+                Action::If(yes, no) => {
+                    let branch = if value.scalar() != 0 { yes } else { no };
+                    if let Some(output) = self.block(branch, vars)? {
+                        return Ok(Some(output));
+                    }
                 }
                 Action::Require => {
                     if value.scalar() == 0 {
@@ -56,12 +78,16 @@ impl<'a> Interpreter<'a> {
                             .at(s.line, s.expr.column));
                     }
                 }
-                Action::Return | Action::When(..) => return Ok(value),
+                Action::Return => return Ok(Some(value)),
+                Action::While(_) => unreachable!(),
             }
         }
-        unreachable!("parser requires a final return")
+        for n in locals {
+            vars.remove(n);
+        }
+        Ok(None)
     }
-    fn eval(&mut self, e: &Expr, vars: &BTreeMap<&str, Value>, line: usize) -> Result<Value> {
+    fn eval(&mut self, e: &Expr, vars: &BTreeMap<String, Value>, line: usize) -> Result<Value> {
         if self.depth >= 256 {
             return Err(
                 Diagnostic::new("BYG9002", "evaluation stack limit exceeded").at(line, e.column),
@@ -72,7 +98,7 @@ impl<'a> Interpreter<'a> {
         self.depth -= 1;
         result
     }
-    fn step(&mut self, e: &Expr, vars: &BTreeMap<&str, Value>, line: usize) -> Result<Value> {
+    fn step(&mut self, e: &Expr, vars: &BTreeMap<String, Value>, line: usize) -> Result<Value> {
         if self.fuel == 0 || crate::cancelled() {
             return Err(Diagnostic::new(
                 "BYG9002",

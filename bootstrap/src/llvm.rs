@@ -1,5 +1,5 @@
 //! Direct LLVM lowering for checked, immutable SSA values.
-use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result, Type};
+use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result, Statement, Type};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -19,6 +19,8 @@ struct Builder<'a> {
     program: &'a Program,
     vars: BTreeMap<String, Value>,
     text: String,
+    slots: BTreeMap<String, Value>,
+    allocations: String,
     next: usize,
     block: String,
 }
@@ -54,7 +56,18 @@ impl Builder<'_> {
                 ty: Type::Bool,
                 operand: b.to_string(),
             },
-            Kind::Name(n) => self.vars[n].clone(),
+            Kind::Name(n) => {
+                if let Some(slot) = self.slots.get(n) {
+                    let ty = slot.ty.clone();
+                    let kind = ty.llvm();
+                    Value {
+                        ty,
+                        operand: self.emit(format!("load {kind}, {kind}* {}", slot.operand)),
+                    }
+                } else {
+                    self.vars[n].clone()
+                }
+            }
             Kind::Call(n, args) => {
                 let args = args
                     .iter()
@@ -163,6 +176,96 @@ impl Builder<'_> {
             }
         }
     }
+    fn jump(&mut self, dest: &str) {
+        writeln!(self.text, "  br label %{dest}").expect("write string")
+    }
+    fn store(&mut self, name: &str, v: &Value) {
+        writeln!(
+            self.text,
+            "  store {v}, {}* {}",
+            v.ty.llvm(),
+            self.slots[name].operand
+        )
+        .expect("write string")
+    }
+    // A terminating block already emitted a return on every outgoing path.
+    fn statements(&mut self, body: &[Statement]) -> bool {
+        let outer = self.vars.clone();
+        let slots = self.slots.clone();
+        let mut terminated = false;
+        for s in body {
+            if let Action::While(inner) = &s.action {
+                let test = self.fresh();
+                let start = self.fresh();
+                let end = self.fresh();
+                self.jump(&test);
+                self.label(&test);
+                let cond = self.expr(&s.expr);
+                self.branch(&cond.operand, &start, &end);
+                self.label(&start);
+                if !self.statements(inner) {
+                    self.jump(&test)
+                }
+                self.label(&end);
+                continue;
+            }
+            let v = self.expr(&s.expr);
+            match &s.action {
+                Action::Let(name) => {
+                    self.vars.insert(name.clone(), v);
+                }
+                Action::Variable(name) => {
+                    let operand = format!("%{}", self.fresh());
+                    writeln!(self.allocations, "  {operand} = alloca {}", v.ty.llvm())
+                        .expect("write string");
+                    self.slots.insert(
+                        name.clone(),
+                        Value {
+                            ty: v.ty.clone(),
+                            operand,
+                        },
+                    );
+                    self.store(name, &v);
+                }
+                Action::Set(name) => self.store(name, &v),
+                Action::Require => {
+                    let next = self.fresh();
+                    self.branch(&v.operand, &next, "precondition");
+                    self.label(&next);
+                }
+                Action::Return => {
+                    writeln!(self.text, "  ret {v}").expect("write string");
+                    terminated = true;
+                    break;
+                }
+                Action::If(yes, no) => {
+                    let then_label = self.fresh();
+                    let else_label = self.fresh();
+                    let end = self.fresh();
+                    self.branch(&v.operand, &then_label, &else_label);
+                    self.label(&then_label);
+                    let left_returns = self.statements(yes);
+                    if !left_returns {
+                        self.jump(&end)
+                    }
+                    self.label(&else_label);
+                    let right_returns = self.statements(no);
+                    if !right_returns {
+                        self.jump(&end)
+                    }
+                    if left_returns && right_returns {
+                        terminated = true;
+                        break;
+                    }
+                    self.label(&end)
+                }
+                Action::While(_) => unreachable!(),
+            }
+        }
+        self.vars = outer;
+        self.slots = slots;
+        terminated
+    }
     fn function(&mut self, n: &str) {
         let f = &self.program.functions[n];
         let mut args = Vec::new();
@@ -183,31 +286,11 @@ impl Builder<'_> {
         )
         .expect("write string");
         self.label("entry");
-        for s in &f.body {
-            let cont = self.fresh();
-            if let Action::When(_, cond) = &s.action {
-                let flag = self.expr(cond);
-                let yes = self.fresh();
-                self.branch(&flag.operand, &yes, &cont);
-                self.label(&yes);
-            }
-            let v = self.expr(&s.expr);
-            match &s.action {
-                Action::Let(name) => {
-                    self.vars.insert(name.clone(), v);
-                }
-                Action::Require => {
-                    self.branch(&v.operand, &cont, "precondition");
-                    self.label(&cont);
-                }
-                Action::Return | Action::When(..) => {
-                    writeln!(self.text, "  ret {v}").expect("write string");
-                    if matches!(s.action, Action::When(..)) {
-                        self.label(&cont)
-                    }
-                }
-            }
-        }
+        self.slots.clear();
+        let entry = self.text.len();
+        self.statements(&f.body);
+        self.text.insert_str(entry, &self.allocations);
+        self.allocations.clear();
         self.text.push_str("precondition:\n  call void @exit(i32 41)\n  unreachable\narithmetic:\n  call void @exit(i32 42)\n  unreachable\n}\n");
     }
 }
@@ -232,6 +315,8 @@ declare i32 @printf(i8*, ...)
 "#,
         ),
         next: 0,
+        slots: BTreeMap::new(),
+        allocations: String::new(),
         block: String::new(),
     };
     for (name, r) in &p.records {
