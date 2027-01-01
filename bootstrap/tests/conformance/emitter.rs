@@ -14,7 +14,7 @@ fn native_bootstrap_handoff() {
     for name in ["byg.toml", "byg.lock"] {
         fs::copy(compiler.join(name), d.join(name)).expect("workspace input");
     }
-    for folder in ["packages/frontend", "services/emit"] {
+    for folder in ["packages/frontend", "packages/backend", "services/emit"] {
         fs::create_dir_all(d.join(folder)).expect("compiler folder");
         for entry in fs::read_dir(compiler.join(folder)).expect("compiler sources") {
             let path = entry.expect("entry").path();
@@ -39,6 +39,7 @@ fn native_bootstrap_handoff() {
     control_flow(&harness);
     utf8_transitions(&harness);
     compiler_precedence(&harness);
+    text_modules(&harness);
 }
 
 struct Harness<'a> {
@@ -144,6 +145,15 @@ fn rejected_inputs(emitter: &Path) {
         "2 3",
         "true",
         "3 == 3",
+        r#"byte_count("\u0000")"#,
+        r#"byte_count("\uD800")"#,
+        r#"byte_count("\uDC00")"#,
+        r#"byte_count("\uD800\u0061")"#,
+        r#"byte_count("\u00XX")"#,
+        r#"byte_count("\q")"#,
+        "byte_count(true)",
+        "byte_at(false, 0)",
+        "slice(42, 0, 0)",
         "9223372036854775808",
         "1 # comment\n    return 2",
     ] {
@@ -286,6 +296,43 @@ fn compiler_precedence(harness: &Harness<'_>) {
         0,
         &expected,
     );
+}
+
+fn text_modules(harness: &Harness<'_>) {
+    harness.verify(
+        include_str!("../../../examples/hello.byg"),
+        "",
+        0,
+        "Hej, verden!\n",
+    );
+    harness.verify(concat!(include_str!("../../../standard/text/text.byg"),"\n",
+        include_str!("../../../standard/text/text.test.byg"),
+        "\nfunction main() returns Bool\n    return test_spaces() and test_prefixes() and test_suffixes()"),
+        "",0,"1\n");
+    harness.verify(concat!(include_str!("../../../compiler/packages/frontend/characters.byg"),
+        "\nfunction main() returns Bool\n    return test_spelling() and word_character(90) and word_character(0) == false"),
+        "",0,"1\n");
+    harness.verify(
+        r#"function main() returns Text
+    let encoded = "\u00d8\u20ac\ud83d\udc99"
+    require encoded == "Ø€💙"
+    require byte_count(encoded) == 9
+    require byte_at(encoded, 8) == 153
+    require slice(encoded, 2, 5) != ""
+    return "a\"b\\c\/d\t#%lld"
+"#,
+        "",
+        0,
+        "a\"b\\c/d\t#%lld\n",
+    );
+    for statement in [
+        r#"byte_at("ø", 2)"#,
+        r#"byte_count(slice("ø", 0, 1))"#,
+        r#"byte_count(slice("a", -1, 0))"#,
+    ] {
+        let program = format!("function main() returns Integer\n    return {statement}");
+        harness.verify(&program, "", 43, "");
+    }
 }
 
 fn table_driver(call: &str, count: usize) -> String {

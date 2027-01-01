@@ -60,6 +60,26 @@ impl<'a> Interpreter<'a> {
             }
         }
     }
+    pub fn compiler_text(&mut self, name: &str) -> Result<String> {
+        let invalid = || {
+            Diagnostic::new(
+                "BYG9007",
+                "expected a pure text generator without parameters",
+            )
+        };
+        let f = self.program.functions.get(name).ok_or_else(invalid)?;
+        if !f.params.is_empty()
+            || f.needs_clock
+            || !f.fails.is_empty()
+            || f.result != crate::model::Type::Text
+        {
+            return Err(invalid());
+        }
+        let Value::Text(value) = self.invoke(name, &[])? else {
+            return Err(invalid());
+        };
+        Ok(value.to_string())
+    }
     pub fn call(&mut self, name: &str, args: &[i64]) -> Result<i64> {
         let values: Vec<_> = args.iter().copied().map(Value::Scalar).collect();
         self.invoke(name, &values).map(Value::scalar)

@@ -267,7 +267,7 @@ fn tests(
         ));
     }
     if engine == Engine::Differential {
-        let ir = llvm::suite(program, graph, &passed);
+        let ir = llvm::suite(program, graph, &passed)?;
         let dir = tempfile::tempdir()?;
         for opt in ["-O0", "-O3"] {
             let exe = dir.path().join(format!("case{opt}"));

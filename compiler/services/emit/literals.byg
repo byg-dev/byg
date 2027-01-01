@@ -1,0 +1,101 @@
+# LLVM string constants contain only hexadecimal byte escapes. Source text
+# never becomes LLVM syntax, even when it contains quotes or line breaks.
+function escaped_byte(value as Integer) returns Text
+    require value >= 0 and value <= 255
+    let digits = "0123456789ABCDEF"
+    let high = value / 16
+    let low = value - high * 16
+    return join(["\\", slice(digits, high, high + 1), slice(digits, low, low + 1)])
+
+function hex_quad(text as Text, start as Integer) returns Integer
+    fails InvalidInput
+    require start + 4 < byte_count(text) otherwise InvalidInput
+    variable value = 0
+    variable index = start
+    while index < start + 4
+        let code = byte_at(text, index)
+        variable number = code - 48
+        if code >= 65 and code <= 70
+            set number = code - 55
+        else
+            if code >= 97 and code <= 102
+                set number = code - 87
+            else
+                require number >= 0 and number <= 9 otherwise InvalidInput
+        set value = value * 16 + number
+        set index = index + 1
+    return value
+
+function continuation(number as Integer) returns Text
+    return escaped_byte(128 + number - number / 64 * 64)
+
+function scalar_bytes(value as Integer) returns Text
+    if value < 128
+        return escaped_byte(value)
+    if value < 2048
+        return join([escaped_byte(192 + value / 64), continuation(value)])
+    if value < 65536
+        return join([escaped_byte(224 + value / 4096), continuation(value / 64), continuation(value)])
+    return join([escaped_byte(240 + value / 262144), continuation(value / 4096), continuation(value / 64), continuation(value)])
+
+function escape_code(code as Integer) returns Integer
+    fails InvalidInput
+    if code == 34 or code == 92 or code == 47
+        return code
+    if code == 98
+        return 8
+    if code == 102
+        return 12
+    if code == 110
+        return 10
+    if code == 114
+        return 13
+    if code == 116
+        return 9
+    fail InvalidInput
+
+function encoded_literal(text as Text) returns Text
+    fails InvalidInput
+    let end = byte_count(text) - 1
+    variable index = 1
+    variable encoded = ""
+    variable parts = repeat("", 64)
+    variable pending = 0
+    while index < end
+        let byte = byte_at(text, index)
+        set index = index + 1
+        require byte >= 32 otherwise InvalidInput
+        if byte == 92
+            require index < end otherwise InvalidInput
+            let code = byte_at(text, index)
+            set index = index + 1
+            if code == 117
+                variable scalar = hex_quad(text, index)
+                set index = index + 4
+                if scalar >= 55296 and scalar <= 56319
+                    require index + 6 <= end and byte_at(text, index) == 92 and byte_at(text, index + 1) == 117 otherwise InvalidInput
+                    let low = hex_quad(text, index + 2)
+                    require low >= 56320 and low <= 57343 otherwise InvalidInput
+                    set scalar = 65536 + (scalar - 55296) * 1024 + low - 56320
+                    set index = index + 6
+                require scalar != 0 and (scalar < 55296 or scalar > 57343) otherwise InvalidInput
+                set parts[pending] = scalar_bytes(scalar)
+            else
+                set parts[pending] = escaped_byte(escape_code(code))
+        else
+            set parts[pending] = escaped_byte(byte)
+        set pending = pending + 1
+        if pending == count(parts)
+            set encoded = join([encoded, join(parts)])
+            set parts = repeat("", 64)
+            set pending = 0
+    return join([encoded, join(parts)])
+
+function text_literal(text as Text, offset as Integer, change globals as Text) returns Text
+    fails InvalidInput
+    let data = encoded_literal(text)
+    let length = byte_count(data) / 3
+    let ty = join(["[", decimal(length + 1), " x i8]"])
+    let name = join(["@literal", decimal(offset)])
+    set globals = join([globals, name, " = private unnamed_addr constant ", ty, " c\"", data, "\\00\"\n"])
+    return join(["{ i8* getelementptr (", ty, ", ", ty, "* ", name, ", i64 0, i64 0), i64 ", decimal(length), " }"])

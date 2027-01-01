@@ -99,7 +99,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         set binding = name.spelling
                     if action == "while"
                         set code = join([code, "  br label %step", id, "\nstep", id, ":\n"])
-                    let item = expression(line, start, bindings, functions, caller, change calls)
+                    let item = expression(line, start, bindings, functions, caller, change calls, change globals)
                     set code = join([code, item.code])
                     let ty = item.kind
                     if action == "let" or action == "variable"

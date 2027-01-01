@@ -269,25 +269,14 @@ impl Builder<'_> {
                 }
             }
             Kind::Call(n, args) if matches!(n.as_str(), "byte_count" | "byte_at") => {
-                let text = self.expr(&args[0]);
-                let len = self.emit(format!("extractvalue {text}, 1"));
-                if n == "byte_count" {
-                    return Value {
-                        ty: Type::Integer,
-                        operand: len,
-                    };
-                }
-                let index = self.expr(&args[1]);
-                let valid = self.emit(format!("icmp ult {index}, {len}"));
-                let cont = self.fresh();
-                self.branch(&valid, &cont, "bounds");
-                self.label(&cont);
-                let base = self.emit(format!("extractvalue {text}, 0"));
-                let pointer = self.emit(format!("getelementptr i8, i8* {base}, {index}"));
-                let byte = self.emit(format!("load i8, i8* {pointer}"));
+                let arguments = args
+                    .iter()
+                    .map(|arg| self.expr(arg).to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 Value {
                     ty: Type::Integer,
-                    operand: self.emit(format!("zext i8 {byte} to i64")),
+                    operand: self.emit(format!("call i64 @runtime.{n}({arguments})")),
                 }
             }
             Kind::Call(n, args) => {
@@ -815,7 +804,22 @@ input{i}:"
     Ok(args.join(", "))
 }
 
-fn module_header(p: &Program) -> Builder<'_> {
+// Evaluate the checked, embedded Byg generator once per compiler process.
+fn text_runtime() -> Result<&'static str> {
+    static TEXT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        let program =
+            crate::parser::parse(include_str!("../../compiler/packages/backend/text.byg")).ok()?;
+        crate::check::analyze(&program, &crate::cache::Cache::disabled()).ok()?;
+        crate::interpreter::Interpreter::new(&program)
+            .compiler_text("text_runtime")
+            .ok()
+    })
+    .as_deref()
+    .ok_or_else(|| Diagnostic::new("BYG9007", "cannot generate the Byg text runtime"))
+}
+
+fn module_header(p: &Program) -> Result<Builder<'_>> {
     let mut b = builder(p);
     b.text = String::from(
         r#"declare {i64,i1} @llvm.sadd.with.overflow.i64(i64,i64)
@@ -824,56 +828,11 @@ declare {i64,i1} @llvm.smul.with.overflow.i64(i64,i64)
 declare void @exit(i32) noreturn
 declare i64 @time(i64*)
 declare i64 @strlen(i8*)
-declare i32 @memcmp(i8*, i8*, i64)
-%byg.text = type {i8*, i64}
-@textfmt = private constant [6 x i8] c"%.*s\0A\00"
-define internal i32 @runtime.compare(%byg.text %a, %byg.text %b) {
-  %alen = extractvalue %byg.text %a, 1
-  %blen = extractvalue %byg.text %b, 1
-  %same = icmp eq i64 %alen, %blen
-  br i1 %same, label %compare, label %different
-compare:
-  %left = extractvalue %byg.text %a, 0
-  %right = extractvalue %byg.text %b, 0
-  %cmp = call i32 @memcmp(i8* %left, i8* %right, i64 %alen)
-  ret i32 %cmp
-different:
-  ret i32 1
-}
-
-; Text storage ends with a sentinel byte, including joined text.
-; Even at the end of a slice, the next byte is addressable.
-define internal %byg.text @runtime.slice(%byg.text %text, i64 %start, i64 %end) {
-  %size = extractvalue %byg.text %text, 1
-  %ordered = icmp ule i64 %start, %end
-  %within = icmp ule i64 %end, %size
-  %safe = and i1 %ordered, %within
-  br i1 %safe, label %check, label %bounds
-check:
-  %base = extractvalue %byg.text %text, 0
-  %first = getelementptr i8, i8* %base, i64 %start
-  %after = getelementptr i8, i8* %base, i64 %end
-  %a = load i8, i8* %first
-  %b = load i8, i8* %after
-  %prefix_a = and i8 %a, -64
-  %prefix_b = and i8 %b, -64
-  %mid_a = icmp eq i8 %prefix_a, -128
-  %mid_b = icmp eq i8 %prefix_b, -128
-  %split = or i1 %mid_a, %mid_b
-  br i1 %split, label %bounds, label %valid
-bounds:
-  call void @exit(i32 43)
-  unreachable
-valid:
-  %length = sub i64 %end, %start
-  %part = insertvalue %byg.text undef, i8* %first, 0
-  %result = insertvalue %byg.text %part, i64 %length, 1
-  ret %byg.text %result
-}
 declare i32 @printf(i8*, ...)
 @fmt = private constant [6 x i8] c"%lld\0A\00"
 "#,
     );
+    b.text.push_str(text_runtime()?);
     for (name, r) in &p.records {
         let types = r
             .fields
@@ -884,7 +843,7 @@ declare i32 @printf(i8*, ...)
         writeln!(b.text, "%record.{name} = type {{ {types} }}").expect("write string");
     }
 
-    b
+    Ok(b)
 }
 
 fn join_runtime(text: &mut String, separate: bool) {
@@ -900,8 +859,8 @@ fn join_runtime(text: &mut String, separate: bool) {
 // All bootstrap tests are deterministic and have no external state. Compile
 // the union of their dependencies once per profile. Output zero on success or
 // the one-based index of the first unexpected native result.
-pub fn suite(p: &Program, graph: &Graph, names: &[&String]) -> String {
-    let mut b = module_header(p);
+pub fn suite(p: &Program, graph: &Graph, names: &[&String]) -> Result<String> {
+    let mut b = module_header(p)?;
     b.test_clock = true;
     join_runtime(&mut b.text, false);
     let mut reachable = std::collections::BTreeSet::new();
@@ -942,7 +901,7 @@ next{i}:",
         .expect("write string");
     }
     b.text.push_str("  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 0)\n  ret i32 0\n}\n");
-    b.text
+    Ok(b.text)
 }
 
 fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<String> {
@@ -952,7 +911,7 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
             format!("define function {entry}() to run a program"),
         )
     })?;
-    let mut b = module_header(p);
+    let mut b = module_header(p)?;
     if separate && entry != "main" {
         b.text
             .push_str("declare %byg.text @runtime.join(%byg.text*, i64)\n");
@@ -1121,7 +1080,7 @@ mod tests {
             let program=parser::parse(&format!("function test_first() returns Bool\n    return true\nfunction test_second() returns Bool\n    fails NotAvailable\n    {failure}\nfunction test_third() returns Bool\n    return false")).expect("parse");
             let graph = check::analyze(&program, &Cache::disabled()).expect("check");
             let tests = program.functions.keys().collect::<Vec<_>>();
-            let ir = super::suite(&program, &graph, &tests);
+            let ir = super::suite(&program, &graph, &tests).expect("emit suite");
             let dir = tempfile::tempdir().expect("workspace");
             for opt in ["-O0", "-O3"] {
                 let exe = dir.path().join(format!("suite{opt}"));

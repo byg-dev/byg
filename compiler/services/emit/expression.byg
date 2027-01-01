@@ -66,11 +66,25 @@ function combine(symbol as Text, offset as Integer, left as Text, right as Text,
         let phi = join(["  ", name, " = phi i1 [", skip, ", %short", id, "], [", right, ", %done", id, "]\n"])
         return Fragment(code = join([end, phi]), operand = name, kind = "i1")
     require kind == "i64" or symbol == "==" or symbol == "!=" otherwise InvalidInput
+    if kind == "%byg.text"
+        let compare = join(["  %cmp", id, " = call i32 @runtime.compare(%byg.text ", left, ", %byg.text ", right, ")\n"])
+        let check = join(["  ", name, " = icmp ", predicate(symbol), " i32 %cmp", id, ", 0\n"])
+        return Fragment(code = join([compare, check]), operand = name, kind = "i1")
     if rank(symbol) == 3
         let compare = join(["  ", name, " = icmp ", predicate(symbol), " ", kind, " ", left, ", ", right, "\n"])
         return Fragment(code = compare, operand = name, kind = "i1")
     let instruction = join(["  ", name, " = call i64 ", operation(symbol), "(i64 ", left, ", i64 ", right, ")\n"])
     return Fragment(code = instruction, operand = name, kind = "i64")
+
+# Built-ins occupy slots immediately after the source function table.
+function callable(functions as Functions, name as Text) returns Integer
+    if name == "byte_count"
+        return functions.size
+    if name == "byte_at"
+        return functions.size + 1
+    if name == "slice"
+        return functions.size + 2
+    return find_function(functions, name)
 
 function call_instruction(functions as Functions, target as Integer, offset as Integer, values as Array<Text, 65>, types as Array<Text, 65>, first as Integer, end as Integer) returns Fragment
     fails InvalidInput
@@ -83,15 +97,24 @@ function call_instruction(functions as Functions, target as Integer, offset as I
         set arguments = join([arguments, types[index], " ", values[index]])
         set inputs = join([inputs, types[index]])
         set index = index + 1
-    require inputs == functions.inputs[target] otherwise InvalidInput
     let name = join(["%v", decimal(offset)])
-    let kind = functions.outputs[target]
-    let instruction = join(["  ", name, " = call ", kind, " @byg.", functions.names[target], "(", arguments, ")\n"])
+    variable kind = "i64"
+    variable callee = ""
+    if target < functions.size
+        require inputs == functions.inputs[target] otherwise InvalidInput
+        set kind = functions.outputs[target]
+        set callee = join(["@byg.", functions.names[target]])
+    else
+        let builtin = target - functions.size
+        require inputs == ["%byg.text", "%byg.texti64", "%byg.texti64i64"][builtin] otherwise InvalidInput
+        set kind = ["i64", "i64", "%byg.text"][builtin]
+        set callee = ["@runtime.byte_count", "@runtime.byte_at", "@runtime.slice"][builtin]
+    let instruction = join(["  ", name, " = call ", kind, " ", callee, "(", arguments, ")\n"])
     return Fragment(code = instruction, operand = name, kind = kind)
 
 # Use the operator's byte offset as its unique LLVM name. An open parenthesis
 # records how many slots belonged to the surrounding expression.
-function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>) returns Fragment
+function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>, change globals as Text) returns Fragment
     fails InvalidInput
     require token_count(line.text) <= 256 otherwise InvalidInput
     variable operators = repeat("", 64)
@@ -116,7 +139,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
             if valid_spelling(symbol)
                 let following = next_token(line.text, index)
                 if following.spelling == "("
-                    set target = find_function(functions, symbol)
+                    set target = callable(functions, symbol)
                     require target >= 0 otherwise InvalidInput
                     set index = following.end
             if symbol == "(" or target >= 0
@@ -142,17 +165,22 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     else
                         set values[size] = value
                 else
-                    if symbol == "true" or symbol == "false"
-                        set values[size] = symbol
-                        set types[size] = "i1"
+                    require symbol != "" otherwise InvalidInput
+                    if byte_at(symbol, 0) == 34
+                        set values[size] = text_literal(symbol, line.start + token.start, change globals)
+                        set types[size] = "%byg.text"
                     else
-                        variable spelling = symbol
-                        if symbol == "-"
-                            let number = next_token(line.text, index)
-                            set spelling = join(["-", number.spelling])
-                            set index = number.end
-                        set values[size] = decimal(parse_integer(spelling))
-                        set types[size] = "i64"
+                        if symbol == "true" or symbol == "false"
+                            set values[size] = symbol
+                            set types[size] = "i1"
+                        else
+                            variable spelling = symbol
+                            if symbol == "-"
+                                let number = next_token(line.text, index)
+                                set spelling = join(["-", number.spelling])
+                                set index = number.end
+                            set values[size] = decimal(parse_integer(spelling))
+                            set types[size] = "i64"
                 set size = size + 1
                 set expecting_value = false
         else
@@ -186,7 +214,8 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                         let first = bases[top]
                         require first < count(values) otherwise InvalidInput
                         let call = call_instruction(functions, target, offsets[top], values, types, first, size)
-                        set calls[caller * count(functions.names) + target] = true
+                        if target < functions.size
+                            set calls[caller * count(functions.names) + target] = true
                         set code = join([code, call.code])
                         set values[first] = call.operand
                         set types[first] = call.kind

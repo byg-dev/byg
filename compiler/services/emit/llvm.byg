@@ -1,3 +1,5 @@
+use packages.backend
+
 # LLVM arithmetic helpers preserve the seed compiler's checked i64 semantics.
 function arithmetic(name as Text) returns Text
     let intrinsic = join(["@llvm.s", name, ".with.overflow.i64"])
@@ -20,12 +22,17 @@ function division() returns Text
     return join([signature, zero, minimum_value, check, checked_result("  %value = sdiv i64 %a, %b\n")])
 
 function emit_module(code as Text, output as Text) returns Text
-    let external = "declare void @exit(i32) noreturn\ndeclare i32 @printf(i8*, ...)\n"
+    let external = join([text_runtime(), "declare void @exit(i32) noreturn\ndeclare i32 @printf(i8*, ...)\n"])
     let format = "@fmt = private constant [6 x i8] c\"%lld\\0A\\00\"\n"
     let operators = join([arithmetic("add"), arithmetic("sub"), arithmetic("mul"), division()])
     let print = "  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 "
     if output == ""
         return join([external, operators, code])
+    if output == "%byg.text"
+        let entry = "define i32 @main() {\n  %value = call %byg.text @byg.main()\n"
+        let data = "  %data = extractvalue %byg.text %value, 0\n  %length = extractvalue %byg.text %value, 1\n  %limit = trunc i64 %length to i32\n"
+        let write_text = "  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @textfmt, i64 0, i64 0), i32 %limit, i8* %data)\n  ret i32 0\n}"
+        return join([external, operators, code, entry, data, write_text])
     variable call = "  %answer = call i64 @byg.main()\n"
     if output == "i1"
         set call = "  %flag = call i1 @byg.main()\n  %answer = zext i1 %flag to i64\n"

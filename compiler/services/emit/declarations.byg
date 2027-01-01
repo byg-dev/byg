@@ -28,6 +28,8 @@ function binding_name(name as Text) returns Bool
 
 function scalar_type(name as Text) returns Text
     fails InvalidInput
+    if name == "Text"
+        return "%byg.text"
     if name == "Integer"
         return "i64"
     if name == "Bool"
