@@ -1,0 +1,189 @@
+{
+  "meta": {
+    "title": "Byg: et programmeringssprog til mennesker og AI-agenter",
+    "description": "Byg er et native programmeringssprog med åben kildekode. Reglerne er nemme at læse, og compileren giver mennesker og AI-agenter de samme præcise svar.",
+    "imageAlt": "Byg. For builders. Et native programmeringssprog med åben kildekode til mennesker og AI-agenter."
+  },
+  "privacyMeta": {
+    "title": "Privatliv | Byg",
+    "description": "Hvad byg.dev måler, hvornår det sker, og hvordan du ændrer dit valg.",
+    "imageAlt": "Byg. For builders."
+  },
+  "nav": {
+    "home": "Bygs forside",
+    "skip": "Gå til indholdet",
+    "language": "Sprog",
+    "theme": "Tema",
+    "menu": "Menu",
+    "explore": "Udforsk",
+    "resources": "Ressourcer",
+    "questions": "Spørgsmål",
+    "light": "Lyst",
+    "dark": "Mørkt",
+    "system": "System",
+    "links": {
+      "agents": {
+        "title": "Lavet til agenter",
+        "body": "Præcise svar, som tekst eller JSON"
+      },
+      "reads": {
+        "title": "Nem at læse",
+        "body": "Regler med ord, du kan læse"
+      },
+      "edits": {
+        "title": "Små ændringer",
+        "body": "Se, hvilke tests du skal køre igen"
+      },
+      "status": {
+        "title": "Så langt er vi",
+        "body": "Hvad der virker, og hvad der kommer"
+      },
+      "guide": {
+        "title": "Guide",
+        "body": "Installer Byg, og skriv et program"
+      },
+      "cli": {
+        "title": "Kommandolinje",
+        "body": "Alle kommandoer, også planlagte"
+      },
+      "roadmap": {
+        "title": "Køreplan",
+        "body": "Det næste, skridt for skridt"
+      },
+      "spec": {
+        "title": "Specifikation",
+        "body": "Hele det oprindelige design"
+      }
+    },
+    "settings": "Indstillinger"
+  },
+  "hero": {
+    "title": "For builders.",
+    "body": "Byg er et native programmeringssprog med åben kildekode, lavet til mennesker og AI-agenter.",
+    "try": "Prøv Byg",
+    "github": "GitHub"
+  },
+  "agents": {
+    "title": "Lavet til agenter.",
+    "body": "Det er blevet nemt at skrive kode. Det svære er at få den til at virke rigtigt. Byg siger præcis, hvad der er galt, og hvor.",
+    "tabs": "Outputformat",
+    "terminal": "Terminal",
+    "json": "JSON",
+    "source": "Linjen med fejlen"
+  },
+  "reads": {
+    "title": "Nem at læse.",
+    "body": "Reglerne står i koden, med ord, du kan læse.",
+    "require": "skal være opfyldt, før koden kører",
+    "ensure": "skal være opfyldt, når den er færdig"
+  },
+  "edits": {
+    "title": "Små ændringer forbliver små.",
+    "body": "Ret én funktion, og Byg fortæller dig, hvilke tests du skal køre igen.",
+    "edited": "Rettet",
+    "runAgain": "Kør igen",
+    "affected": "Påvirket",
+    "unaffected": "Ikke påvirket"
+  },
+  "status": {
+    "title": "Så langt er vi.",
+    "body": "Byg er et tidligt eksperiment. Her er, hvad der virker, og hvad der kommer.",
+    "today": "Virker i dag",
+    "todayItems": {
+      "native": "Native programmer, kompileret med LLVM",
+      "types": "Records, varianter og match, der dækker alle tilfælde",
+      "contracts": "Regler, der bliver tjekket, mens programmet kører",
+      "tests": "Tests i en fortolker og i native kode",
+      "json": "JSON-output fra compileren"
+    },
+    "planned": "Planlagt",
+    "plannedItems": {
+      "self": "En compiler skrevet i Byg",
+      "services": "Services og genererede API’er",
+      "data": "Datalagring, events og workflows",
+      "packages": "En pakkemanager",
+      "deploy": "Deployment og overvågning"
+    },
+    "roadmap": "Se hele køreplanen"
+  },
+  "start": {
+    "title": "Prøv det.",
+    "body": "Du skal bruge Git, Rust (via rustup) og Clang.",
+    "guide": "Læs guiden"
+  },
+  "faq": {
+    "title": "Spørgsmål",
+    "items": {
+      "name": {
+        "q": "Hvorfor hedder det Byg?",
+        "a": "Det er bydeformen af at bygge. Det kan man gøre med et hus, en virksomhed eller et stykke software."
+      },
+      "agents": {
+        "q": "Hvorfor passer det til AI-agenter?",
+        "a": "Compileren kan svare i JSON med en fast fejlkode og en præcis placering. En agent kan handle direkte på det i stedet for at gætte ud fra tekst i terminalen."
+      },
+      "production": {
+        "q": "Kan jeg bruge det i produktion?",
+        "a": "Ikke endnu. Byg er et eksperiment, og sproget kan stadig ændre sig. Det er et godt tidspunkt at prøve det på og fortælle os, hvad der er uklart."
+      },
+      "open": {
+        "q": "Er det open source?",
+        "a": "Ja. Byg bliver udviklet åbent på GitHub under Apache 2.0-licensen."
+      }
+    }
+  },
+  "footer": {
+    "roadmap": "Køreplan",
+    "license": "Licens",
+    "privacy": "Privatliv"
+  },
+  "code": {
+    "copy": "Kopiér",
+    "copied": "Kopieret"
+  },
+  "consent": {
+    "label": "Valg om statistik",
+    "body": "Må vi bruge Google Analytics til at se, hvordan siden bliver brugt?",
+    "accept": "Acceptér",
+    "decline": "Afvis",
+    "more": "Privatliv"
+  },
+  "privacy": {
+    "title": "Privatliv",
+    "intro": "Du kan læse siden uden at blive sporet. Google Analytics bliver kun indlæst, hvis du siger ja.",
+    "analytics": {
+      "title": "Hvis du accepterer",
+      "body": "Google Analytics sætter cookies og måler sidevisninger og klik på Prøv Byg, GitHub og kopiér-knappen. Google får tekniske oplysninger som din browser, din omtrentlige placering og din IP-adresse, som Google oplyser, at de ikke gemmer i Analytics. Vi bruger tallene til at gøre siden bedre."
+    },
+    "declined": {
+      "title": "Hvis du afviser",
+      "body": "Der bliver ikke indlæst noget fra Google. Vi gemmer kun dit valg i din browser, så vi ikke spørger igen. Skifter du mellem lyst og mørkt, bliver det også gemt dér."
+    },
+    "hosting": {
+      "title": "Hosting",
+      "body": "Siden kører på Cloudflare, som behandler din IP-adresse og oplysninger om forespørgslen for at vise siderne og holde dem sikre."
+    },
+    "choice": {
+      "title": "Skift dit valg",
+      "body": "Du kan altid skifte mening. Slår du statistik fra, bliver cookierne også slettet.",
+      "button": "Vælg igen"
+    },
+    "contact": {
+      "title": "Spørgsmål",
+      "body": "Byg vedligeholdes af Byg-projektet. Opret et issue på GitHub, hvis du har et spørgsmål, men udelad personlige oplysninger, for issues er offentlige.",
+      "link": "Opret et issue"
+    },
+    "updated": "Opdateret 1. januar 2027"
+  },
+  "notFound": {
+    "title": "Siden findes ikke.",
+    "back": "Gå til forsiden"
+  },
+  "markdown": {
+    "exampleTitle": "Eksempel",
+    "errorTitle": "En fejl, sådan som compileren melder den",
+    "links": "Links",
+    "source": "Kildekode",
+    "guide": "Guide"
+  }
+}

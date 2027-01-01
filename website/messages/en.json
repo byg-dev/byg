@@ -1,0 +1,189 @@
+{
+  "meta": {
+    "title": "Byg: a native programming language for people and AI agents",
+    "description": "Byg is an open-source, native programming language. Its rules read clearly, and its compiler gives people and AI agents the same precise answers.",
+    "imageAlt": "Byg. For builders. An open-source native programming language for people and AI agents."
+  },
+  "privacyMeta": {
+    "title": "Privacy | Byg",
+    "description": "What byg.dev measures, when it does it, and how to change your choice.",
+    "imageAlt": "Byg. For builders."
+  },
+  "nav": {
+    "home": "Byg home",
+    "skip": "Skip to content",
+    "language": "Language",
+    "theme": "Theme",
+    "menu": "Menu",
+    "explore": "Explore",
+    "resources": "Resources",
+    "questions": "Questions",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System",
+    "links": {
+      "agents": {
+        "title": "Built for agents",
+        "body": "Exact answers, as text or JSON"
+      },
+      "reads": {
+        "title": "Reads clearly",
+        "body": "Rules in words you can read"
+      },
+      "edits": {
+        "title": "Small edits",
+        "body": "See which tests to run again"
+      },
+      "status": {
+        "title": "Where it stands",
+        "body": "What works and what’s next"
+      },
+      "guide": {
+        "title": "Guide",
+        "body": "Install Byg and write a program"
+      },
+      "cli": {
+        "title": "Command line",
+        "body": "Every command, and what’s planned"
+      },
+      "roadmap": {
+        "title": "Roadmap",
+        "body": "What comes next, in order"
+      },
+      "spec": {
+        "title": "Specification",
+        "body": "The full original design"
+      }
+    },
+    "settings": "Settings"
+  },
+  "hero": {
+    "title": "For builders.",
+    "body": "Byg is an open-source, native programming language for people and AI agents.",
+    "try": "Try Byg",
+    "github": "GitHub"
+  },
+  "agents": {
+    "title": "Built for agents.",
+    "body": "Writing code is the easy part now. Byg helps with the hard part, getting it right, by saying exactly what’s wrong and where.",
+    "tabs": "Output format",
+    "terminal": "Terminal",
+    "json": "JSON",
+    "source": "The line with the mistake"
+  },
+  "reads": {
+    "title": "Reads clearly.",
+    "body": "The rules are in the code, in words you can read.",
+    "require": "must be true before it runs",
+    "ensure": "must be true when it’s done"
+  },
+  "edits": {
+    "title": "Small edits stay small.",
+    "body": "Change one function, and Byg tells you which tests to run again.",
+    "edited": "Edited",
+    "runAgain": "Run again",
+    "affected": "Affected",
+    "unaffected": "Not affected"
+  },
+  "status": {
+    "title": "Where it stands.",
+    "body": "Byg is an early experiment. Here’s what works and what’s next.",
+    "today": "Works today",
+    "todayItems": {
+      "native": "Native programs, compiled through LLVM",
+      "types": "Records, variants and exhaustive matching",
+      "contracts": "Rules checked while the program runs",
+      "tests": "Tests in an interpreter and in native code",
+      "json": "JSON output from the compiler"
+    },
+    "planned": "Planned",
+    "plannedItems": {
+      "self": "A compiler written in Byg",
+      "services": "Services and generated APIs",
+      "data": "Storage, events and workflows",
+      "packages": "A package manager",
+      "deploy": "Deployment and observability"
+    },
+    "roadmap": "See the full roadmap"
+  },
+  "start": {
+    "title": "Try it.",
+    "body": "You need Git, Rust (through rustup) and Clang.",
+    "guide": "Read the guide"
+  },
+  "faq": {
+    "title": "Questions",
+    "items": {
+      "name": {
+        "q": "What does Byg mean?",
+        "a": "It’s Danish for “build”. You can say it about a house, a company or a piece of software."
+      },
+      "agents": {
+        "q": "Why does it suit AI agents?",
+        "a": "The compiler can answer in JSON, with a fixed error code and an exact position. An agent can act on that directly instead of guessing from terminal text."
+      },
+      "production": {
+        "q": "Can I use it in production?",
+        "a": "Not yet. Byg is an experiment, and the language can still change. It’s a good time to try it and tell us what’s unclear."
+      },
+      "open": {
+        "q": "Is it open source?",
+        "a": "Yes. Byg is developed in the open on GitHub under the Apache 2.0 license."
+      }
+    }
+  },
+  "footer": {
+    "roadmap": "Roadmap",
+    "license": "License",
+    "privacy": "Privacy"
+  },
+  "code": {
+    "copy": "Copy",
+    "copied": "Copied"
+  },
+  "consent": {
+    "label": "Analytics choice",
+    "body": "Can we use Google Analytics to see how the site is used?",
+    "accept": "Accept",
+    "decline": "Decline",
+    "more": "Privacy"
+  },
+  "privacy": {
+    "title": "Privacy",
+    "intro": "You can read this site without being tracked. Google Analytics only loads if you say yes.",
+    "analytics": {
+      "title": "If you accept",
+      "body": "Google Analytics sets cookies and measures page views and clicks on Try Byg, GitHub and the copy button. Google receives technical details such as your browser, your approximate location and your IP address, which Google says it doesn’t store in Analytics. We use the numbers to improve the site."
+    },
+    "declined": {
+      "title": "If you decline",
+      "body": "Nothing from Google loads. We only save your choice in your browser, so we don’t ask again. If you switch between light and dark, that’s saved there too."
+    },
+    "hosting": {
+      "title": "Hosting",
+      "body": "The site runs on Cloudflare, which processes your IP address and request details to deliver the pages and keep them secure."
+    },
+    "choice": {
+      "title": "Change your choice",
+      "body": "You can change your mind at any time. If you turn analytics off, the cookies are deleted too.",
+      "button": "Choose again"
+    },
+    "contact": {
+      "title": "Questions",
+      "body": "Byg is maintained by the Byg project. Open an issue on GitHub if you have a question, but leave personal details out, because issues are public.",
+      "link": "Open an issue"
+    },
+    "updated": "Updated January 1, 2027"
+  },
+  "notFound": {
+    "title": "This page doesn’t exist.",
+    "back": "Go to the front page"
+  },
+  "markdown": {
+    "exampleTitle": "Example",
+    "errorTitle": "An error, as the compiler reports it",
+    "links": "Links",
+    "source": "Source code",
+    "guide": "Guide"
+  }
+}

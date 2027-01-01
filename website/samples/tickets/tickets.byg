@@ -1,0 +1,25 @@
+record Inventory
+    available as Integer
+    held as Integer
+
+function hold(stock as Inventory) returns Inventory
+    require stock.available > 0
+    ensure total(result) == total(stock)
+    let left = stock.available - 1
+    let held = stock.held + 1
+    return Inventory(available = left, held = held)
+
+function total(stock as Inventory) returns Integer
+    return stock.available + stock.held
+
+function test_total_is_kept() returns Bool
+    let before = Inventory(available = 5, held = 3)
+    return total(hold(before)) == total(before)
+
+function test_last_ticket() returns Bool
+    let before = Inventory(available = 1, held = 0)
+    return hold(before).available == 0
+
+function main() returns Integer
+    let stock = Inventory(available = 45, held = 0)
+    return hold(stock).available
