@@ -50,6 +50,14 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
             }
             Ok(Type::Integer)
         }
+        Kind::Call(n, args) if n == "join" => {
+            if args.len() != 1
+                || !matches!(infer(&args[0], vars, p, row)?, Type::Array(item, _) if *item == Type::Text)
+            {
+                return Err(error("join expects one array of Text".into()));
+            }
+            Ok(Type::Text)
+        }
         Kind::Call(n, args) if n == "count" => {
             if args.len() != 1 || !matches!(infer(&args[0], vars, p, row)?, Type::Array(..)) {
                 return Err(error("count expects one array".into()));
@@ -488,7 +496,10 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
 fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     match &e.kind {
         Kind::Call(n, args) => {
-            if !matches!(n.as_str(), "byte_count" | "byte_at" | "slice" | "count") {
+            if !matches!(
+                n.as_str(),
+                "byte_count" | "byte_at" | "slice" | "count" | "join"
+            ) {
                 names.insert(n.clone());
             }
             for a in args {

@@ -15,3 +15,9 @@ function test_invalid_numbers() returns Bool
 function test_clamping() returns Bool
     fails InvalidInput
     return clamp(-10, 0, 100) == 0 and clamp(125, 0, 100) == 100 and clamp(15, 0, 100) == 15
+
+function test_decimal() returns Bool
+    fails InvalidInput
+    for value in [-9223372036854775808, -42, 0, 7, 100, 9223372036854775807]
+        require parse_integer(decimal(value)) == value
+    return decimal(0) == "0" and decimal(-123) == "-123"

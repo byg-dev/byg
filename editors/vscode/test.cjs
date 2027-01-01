@@ -29,6 +29,7 @@ async function verify() {
   };
   check("function price(change total as Integer) returns Integer", "price", "entity.name.function");
   check("set totals[0] = 42", "42", "constant.numeric.integer");
+  check('return join(["A", "B"])', "join", "support.function");
   check("needs clock", "needs", "storage.modifier");
   check("return unix_seconds()", "unix_seconds", "support.function");
   check("use standard.text", "standard.text", "entity.name.namespace");

@@ -27,6 +27,7 @@ impl Value {
 pub struct Interpreter<'a> {
     program: &'a Program,
     test_clock: bool,
+    text_remaining: usize,
     fuel: u64,
     depth: usize,
 }
@@ -35,6 +36,7 @@ impl<'a> Interpreter<'a> {
         Self {
             program,
             test_clock: false,
+            text_remaining: crate::TEXT_REGION_BYTES,
             fuel: 1_000_000,
             depth: 0,
         }
@@ -305,6 +307,26 @@ impl<'a> Interpreter<'a> {
                                 Diagnostic::new("BYG3007", "clock unavailable").at(line, e.column)
                             })?;
                         Ok(Value::Scalar(elapsed.as_secs() as i64))
+                    }
+                    ("join", [Value::Array(items)]) => {
+                        let mut parts = Vec::with_capacity(items.len());
+                        let mut available = self.text_remaining;
+                        for item in items.iter() {
+                            let Value::Text(part) = item else {
+                                unreachable!("checked Text array")
+                            };
+                            if part.len() >= available {
+                                return Err(Diagnostic::new(
+                                    "BYG3008",
+                                    "joined text exceeded the bootstrap limit",
+                                )
+                                .at(line, e.column));
+                            }
+                            available -= part.len();
+                            parts.push(part.as_ref());
+                        }
+                        self.text_remaining = available - 1;
+                        Ok(Value::Text(parts.concat().into()))
                     }
                     ("count", [Value::Array(items)]) => Ok(Value::Scalar(items.len() as i64)),
                     ("slice", [Value::Text(s), Value::Scalar(start), Value::Scalar(end)]) => s

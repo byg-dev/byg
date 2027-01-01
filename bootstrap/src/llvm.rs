@@ -158,6 +158,21 @@ impl Builder<'_> {
                     operand,
                 }
             }
+            Kind::Call(n, args) if n == "join" => {
+                let array = self.expr(&args[0]);
+                let Type::Array(_, len) = array.ty else {
+                    unreachable!("checked array")
+                };
+                let slot = self.snapshot(&array);
+                let ty = array.ty.llvm();
+                let first = self.emit(format!("getelementptr {ty}, {ty}* {slot}, i64 0, i64 0"));
+                Value {
+                    ty: Type::Text,
+                    operand: self.emit(format!(
+                        "call %byg.text @runtime.join(%byg.text* {first}, i64 {len})"
+                    )),
+                }
+            }
             Kind::Call(n, args) if n == "count" => {
                 let array = self.expr(&args[0]);
                 let Type::Array(_, len) = array.ty else {
@@ -793,7 +808,7 @@ different:
   ret i32 1
 }
 
-; All Text storage is backed by a terminated literal or process argument.
+; Text storage ends with a sentinel byte, including joined text.
 ; Even at the end of a slice, the next byte is addressable.
 define internal %byg.text @runtime.slice(%byg.text %text, i64 %start, i64 %end) {
   %size = extractvalue %byg.text %text, 1
@@ -839,12 +854,23 @@ declare i32 @printf(i8*, ...)
     b
 }
 
+fn join_runtime(text: &mut String, separate: bool) {
+    let source = include_str!("../../runtime/join.ll")
+        .replace("REGION_BYTES", &crate::TEXT_REGION_BYTES.to_string());
+    if separate {
+        text.push_str(&source);
+    } else {
+        text.push_str(&source.replace("define hidden", "define internal"));
+    }
+}
+
 // All bootstrap tests are deterministic and have no external state. Compile
 // the union of their dependencies once per profile. Output zero on success or
 // the one-based index of the first unexpected native result.
 pub fn suite(p: &Program, graph: &Graph, names: &[&String]) -> String {
     let mut b = module_header(p);
     b.test_clock = true;
+    join_runtime(&mut b.text, false);
     let mut reachable = std::collections::BTreeSet::new();
     for name in names {
         reachable.extend(graph.reachable(name));
@@ -872,7 +898,8 @@ pub fn suite(p: &Program, graph: &Graph, names: &[&String]) -> String {
         }
         writeln!(
             b.text,
-            "  br i1 %ok{i}, label %next{i}, label %failed{i}
+            "  call void @runtime.clear()
+  br i1 %ok{i}, label %next{i}, label %failed{i}
 failed{i}:
   call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 {})
   ret i32 0
@@ -893,6 +920,12 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
         )
     })?;
     let mut b = module_header(p);
+    if separate && entry != "main" {
+        b.text
+            .push_str("declare %byg.text @runtime.join(%byg.text*, i64)\n");
+    } else {
+        join_runtime(&mut b.text, separate);
+    }
     if separate {
         for name in &graph.calls[entry] {
             let callee = &p.functions[name];
@@ -942,6 +975,7 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
   %ok = icmp eq i32 %code, 0
   br i1 %ok, label %success, label %failed
 failed:
+  call void @runtime.clear()
   ret i32 %code
 success:
   %value = extractvalue {ty} %outcome, 1"
@@ -954,6 +988,7 @@ success:
   %length = extractvalue %byg.text %value, 1
   %precision = trunc i64 %length to i32
   call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @textfmt, i64 0, i64 0), i32 %precision, i8* %data)
+  call void @runtime.clear()
   ret i32 0\n}}")
                 .expect("write string");
             return Ok(b.text);
@@ -962,7 +997,7 @@ success:
         Type::Bool => "zext i1 %value to i64",
         Type::Integer => "add i64 %value, 0",
     };
-    writeln!(b.text,"  %result = {conversion}\n  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 %result)\n  ret i32 0\n}}").expect("write string");
+    writeln!(b.text,"  %result = {conversion}\n  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 %result)\n  call void @runtime.clear()\n  ret i32 0\n}}").expect("write string");
     Ok(b.text)
 }
 
@@ -1015,6 +1050,10 @@ pub fn execute(path: &Path, ty: &Type, inputs: &[String]) -> Result<serde_json::
         return Err(reason.diagnostic());
     }
     match status.code() {
+        Some(46) => Err(Diagnostic::new(
+            "BYG3008",
+            "joined text exceeded the bootstrap limit",
+        )),
         Some(45) => Err(Diagnostic::new("BYG3007", "clock unavailable")),
         Some(44) => Err(Diagnostic::new("BYG3006", "postcondition failed")),
         Some(43) => Err(Diagnostic::new("BYG3005", "index outside bounds")),

@@ -1298,3 +1298,56 @@ fn package_visibility_and_cycles_are_checked_on_warm_runs() {
     .expect("invalid import");
     assert_eq!(check(), "BYG2017");
 }
+
+#[test]
+fn joins_preserve_utf8_slices_arrays_and_returned_text() {
+    let source = r#"use standard.numbers
+function render(words as Array<Text, 3>) returns Text
+    return join(words)
+function main() returns Text
+    let text = render(["", slice("Øst", 0, 2), "🌱"])
+    return join([slice(text, 0, byte_count(text)), " ", decimal(-9223372036854775808)])
+"#;
+    let d = case(source);
+    for args in [&["interpret"][..], &["run"], &["run", "--release"]] {
+        assert_eq!(
+            invoke(d.path(), args, 0)["result"]["value"],
+            "Ø🌱 -9223372036854775808"
+        );
+    }
+    for expr in [
+        "join([1, 2])",
+        "join()",
+        "join(1)",
+        "join([\"a\"], [\"b\"])",
+    ] {
+        let d = case(&format!("function main() returns Text\n    return {expr}"));
+        assert_eq!(
+            invoke(d.path(), &["check"], 1)["diagnostics"][0]["id"],
+            "BYG2001"
+        );
+    }
+}
+
+#[test]
+fn joined_text_is_bounded_per_execution_and_per_native_test() {
+    let body = r#"function grow(times as Integer) returns Integer
+    variable text = "x"
+    variable n = times
+    while n > 0
+        set text = join([text, text])
+        set n = n - 1
+    return byte_count(text)
+"#;
+    compare(
+        &format!("{body}function main() returns Integer\n    return grow(22)"),
+        Err("BYG3008"),
+    );
+    let tests = (0..3)
+        .map(|i| {
+            format!("function test_growth_{i}() returns Bool\n    return grow(21) == 2097152\n")
+        })
+        .collect::<String>();
+    let d = case(&format!("{body}{tests}"));
+    invoke(d.path(), &["test", "--native"], 0);
+}

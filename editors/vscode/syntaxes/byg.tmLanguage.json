@@ -92,7 +92,7 @@
     },
     {
       "name": "support.function.byg",
-      "match": "\\b(byte_count|byte_at|count|slice|unix_seconds)(?=\\s*\\()"
+      "match": "\\b(byte_count|byte_at|count|slice|join|unix_seconds)(?=\\s*\\()"
     },
     {
       "name": "entity.name.type.byg",

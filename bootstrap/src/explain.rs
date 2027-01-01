@@ -65,6 +65,9 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         "BYG2023" => {
             "Declare needs clock on every caller. Pass a captured timestamp to pure calculations and contracts."
         }
+        "BYG3008" => {
+            "Limit joined text to 8 MiB including one terminator per join. Combine fragments in one call."
+        }
         "BYG3007" => "Check whether the system clock can supply a timestamp since the Unix epoch.",
         "BYG3001" => "Check the arguments against the function's require clauses.",
         "BYG3002" => {

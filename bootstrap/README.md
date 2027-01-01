@@ -24,6 +24,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | `byg run examples/store/services/tickets -- 3` | Use two local packages and the standard number parser |
 | `byg run examples/quantity.byg -- " 3 "` | Import two Byg modules, parse input and calculate a price |
 | `byg run examples/arguments.byg -- Rasmus Aarhus` | Pass two UTF-8 arguments to a native program |
+| `byg run examples/greeting.byg -- Rasmus` | Join a name with text literals |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
 | `byg test examples/clock.byg --native` | Test an expiry deadline with a fixed clock |
 | `byg run examples/sort.byg` | Sort five integers with checked, in-place writes |
@@ -73,7 +74,8 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `for price in prices` evaluates the array once, then binds each element in order. The binding is immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
 - Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.
-- Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. `slice(text, start, end)` takes a half-open range of byte offsets. Both endpoints must be character boundaries, in order and in range. Invalid slices produce BYG3005. Native text values hold a pointer and a byte length. Slices borrow their storage from immutable literals or process arguments. Embedded NUL is unsupported.
+- Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. `slice(text, start, end)` takes a half-open range of byte offsets. Both endpoints must be character boundaries, in order and in range. Invalid slices produce BYG3005. Native text values hold a pointer and a byte length. Slices borrow their storage from immutable literals, process arguments or joined text. Embedded NUL is unsupported.
+- `join(parts)` combines an array of Text in order. The single-threaded native bootstrap allocates an 8 MiB region on first use and releases it after the program or individual test. Each join consumes its UTF-8 byte length plus one terminator. The interpreter enforces the same cumulative limit. Exhaustion produces BYG3008 (standalone exit 46). Prefer one join over repeated appends in a loop.
 - `require` checks a Boolean predicate when reached. Put `ensure` clauses before executable statements. They can refer to the parameters and `result`, and run on every successful return. These checks are dynamic.
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. The byte validator is [written in Byg](../runtime/utf8.byg). Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
@@ -85,10 +87,10 @@ The compiler ships with Byg source for two modules. A `use` line after the optio
 
 | Import | Operations |
 | --- | --- |
-| [`use standard.numbers`](../standard/numbers/numbers.byg) | `minimum`, `maximum`, `clamp`, `parse_integer` |
+| [`use standard.numbers`](../standard/numbers/numbers.byg) | `minimum`, `maximum`, `clamp`, `parse_integer`, `decimal` |
 | [`use standard.text`](../standard/text/text.byg) | `is_empty`, `starts_with`, `ends_with`, `ascii_space`, `trim_ascii` |
 
-`parse_integer` accepts ASCII decimal digits with an optional leading minus. It reports `InvalidInput` on overflow, non-digits or a missing number. `clamp` reports `InvalidInput` when the lower bound exceeds the upper bound. Text comparisons are byte-exact. `trim_ascii` removes spaces and ASCII bytes 9 through 13 at both ends.
+`decimal` formats any Integer as signed decimal text. `parse_integer` accepts ASCII decimal digits with an optional leading minus. It reports `InvalidInput` on overflow, non-digits or a missing number. `clamp` reports `InvalidInput` when the lower bound exceeds the upper bound. Text comparisons are byte-exact. `trim_ascii` removes spaces and ASCII bytes 9 through 13 at both ends.
 
 ## Shared code in a monorepo
 

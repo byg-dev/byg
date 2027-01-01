@@ -40,3 +40,21 @@ function parse_integer(text as Text) returns Integer
     if negative
         return value
     return 0 - value
+
+# Keep the accumulator nonpositive so the minimum Integer is printable.
+function decimal(number as Integer) returns Text
+    if number == 0
+        return "0"
+    variable value = number
+    if value > 0
+        set value = 0 - value
+    variable result_text = ""
+    while value < 0
+        let quotient = value / 10
+        let digit = quotient * 10 - value
+        let character = slice("0123456789", digit, digit + 1)
+        set result_text = join([character, result_text])
+        set value = quotient
+    if number < 0
+        return join(["-", result_text])
+    return result_text

@@ -439,7 +439,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let name = t.name()?;
     if matches!(
         name.as_str(),
-        "byte_count" | "byte_at" | "slice" | "count" | "unix_seconds"
+        "byte_count" | "byte_at" | "slice" | "count" | "join" | "unix_seconds"
     ) {
         return Err(t.error("reserved built-in operation"));
     }

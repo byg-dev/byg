@@ -19,6 +19,7 @@ use serde_json::json;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+const TEXT_REGION_BYTES: usize = 8 * 1024 * 1024;
 const TEST_EPOCH: i64 = 1_700_000_000;
 
 static CANCELLED: AtomicBool = AtomicBool::new(false);
