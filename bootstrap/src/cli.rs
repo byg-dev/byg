@@ -231,21 +231,6 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
                 .at(f.line, 10)
                 .located(program, name));
         }
-        if engine == Engine::Differential {
-            let ir = llvm::lower(program, graph, name)?;
-            let dir = tempfile::tempdir()?;
-            for opt in ["-O0", "-O3"] {
-                let exe = dir.path().join(format!("case{opt}"));
-                llvm::compile(&ir, &exe, opt)?;
-                if llvm::execute(&exe, &f.result, &[])? != json!(1) {
-                    return Err(Diagnostic::new(
-                        "BYG3010",
-                        format!("{name} disagrees with the interpreter at {opt}"),
-                    )
-                    .at(f.line, 10));
-                }
-            }
-        }
         passed.push(name);
     }
     if passed.is_empty() && reused.is_empty() {
@@ -253,6 +238,28 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
             "BYG3004",
             "define a test_ function returning Bool",
         ));
+    }
+    if engine == Engine::Differential {
+        let ir = llvm::suite(program, graph, &passed);
+        let dir = tempfile::tempdir()?;
+        for opt in ["-O0", "-O3"] {
+            let exe = dir.path().join(format!("case{opt}"));
+            llvm::compile(&ir, &exe, opt)?;
+            let result = llvm::execute(&exe, &crate::model::Type::Integer, &[])?;
+            if result != json!(0) {
+                let name = result
+                    .as_u64()
+                    .and_then(|n| n.checked_sub(1))
+                    .and_then(|i| passed.get(i as usize))
+                    .ok_or_else(|| Diagnostic::new("BYG9004", "invalid suite result"))?;
+                return Err(Diagnostic::new(
+                    "BYG3010",
+                    format!("{name} disagrees with the interpreter at {opt}"),
+                )
+                .at(program.functions[*name].line, 10)
+                .located(program, name));
+            }
+        }
     }
     passes.publish();
     let verified = match engine {

@@ -745,13 +745,7 @@ input{i}:"
     Ok(args.join(", "))
 }
 
-fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<String> {
-    let f = p.functions.get(entry).ok_or_else(|| {
-        Diagnostic::new(
-            "BYG2007",
-            format!("define function {entry}() to run a program"),
-        )
-    })?;
+fn module_header(p: &Program) -> Builder<'_> {
     let mut b = builder(p);
     b.text = String::from(
         r#"declare {i64,i1} @llvm.sadd.with.overflow.i64(i64,i64)
@@ -818,6 +812,63 @@ declare i32 @printf(i8*, ...)
             .join(", ");
         writeln!(b.text, "%record.{name} = type {{ {types} }}").expect("write string");
     }
+
+    b
+}
+
+// All bootstrap tests are deterministic and have no external state. Compile
+// the union of their dependencies once per profile. Output zero on success or
+// the one-based index of the first unexpected native result.
+pub fn suite(p: &Program, graph: &Graph, names: &[&String]) -> String {
+    let mut b = module_header(p);
+    let mut reachable = std::collections::BTreeSet::new();
+    for name in names {
+        reachable.extend(graph.reachable(name));
+    }
+    for name in reachable {
+        b.function(name, "internal");
+    }
+    b.text.push_str(&b.literals);
+    b.text.push_str("define i32 @main() {\n");
+    for (i, &name) in names.iter().enumerate() {
+        let f = &p.functions[name];
+        if f.fails.is_empty() {
+            writeln!(b.text, "  %ok{i} = call i1 @byg_{name}()").expect("write string");
+        } else {
+            let ty = return_type(f);
+            writeln!(
+                b.text,
+                "  %test{i} = call {ty} @byg_{name}()
+  %code{i} = extractvalue {ty} %test{i}, 0
+  %success{i} = icmp eq i32 %code{i}, 0
+  %value{i} = extractvalue {ty} %test{i}, 1
+  %ok{i} = and i1 %success{i}, %value{i}"
+            )
+            .expect("write string");
+        }
+        writeln!(
+            b.text,
+            "  br i1 %ok{i}, label %next{i}, label %failed{i}
+failed{i}:
+  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 {})
+  ret i32 0
+next{i}:",
+            i + 1
+        )
+        .expect("write string");
+    }
+    b.text.push_str("  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 0)\n  ret i32 0\n}\n");
+    b.text
+}
+
+fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<String> {
+    let f = p.functions.get(entry).ok_or_else(|| {
+        Diagnostic::new(
+            "BYG2007",
+            format!("define function {entry}() to run a program"),
+        )
+    })?;
+    let mut b = module_header(p);
     if separate {
         for name in &graph.calls[entry] {
             let callee = &p.functions[name];
@@ -960,5 +1011,26 @@ pub fn execute(path: &Path, ty: &Type, inputs: &[String]) -> Result<serde_json::
             "integer overflow or division by zero",
         )),
         _ => Err(Diagnostic::new("BYG9004", "native execution failed")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{cache::Cache, check, model::Type, parser};
+
+    #[test]
+    fn native_suite_reports_first_unexpected_result_even_after_success() {
+        for failure in ["return false", "fail NotAvailable"] {
+            let program=parser::parse(&format!("function test_first() returns Bool\n    return true\nfunction test_second() returns Bool\n    fails NotAvailable\n    {failure}\nfunction test_third() returns Bool\n    return false")).expect("parse");
+            let graph = check::analyze(&program, &Cache::disabled()).expect("check");
+            let tests = program.functions.keys().collect::<Vec<_>>();
+            let ir = super::suite(&program, &graph, &tests);
+            let dir = tempfile::tempdir().expect("workspace");
+            for opt in ["-O0", "-O3"] {
+                let exe = dir.path().join(format!("suite{opt}"));
+                super::compile(&ir, &exe, opt).expect("compile");
+                assert_eq!(super::execute(&exe, &Type::Integer, &[]).expect("run"), 2);
+            }
+        }
     }
 }

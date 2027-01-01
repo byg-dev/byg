@@ -34,7 +34,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | `byg run compiler -- 'let seats = [1, 2]'` | Count the tokens on a source line with a Byg program |
 | `byg test compiler --native` | The rules used to classify identifier characters and rank operators |
 
-The default test engine interprets pure tests and reuses matching passes. `--native` runs each test again from source, then compiles and executes it at both `-O0` and `-O3`. A test must return true in all three modes. The Rust conformance suite adds separate expected outputs and diagnostics.
+The default test engine interprets pure tests and reuses matching passes. `--native` runs each test again from source. It compiles the suite and its reachable dependencies once at `-O0` and once at `-O3`, then runs both binaries. A test must return true in all three modes. The Rust conformance suite adds separate expected outputs and diagnostics.
 
 ## Current grammar
 
