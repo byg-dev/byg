@@ -181,3 +181,44 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
     }
     Ok(graph)
 }
+
+impl Graph {
+    pub fn query(&self, p: &Program, kind: &str, name: &str) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let f = p
+            .get(name)
+            .ok_or_else(|| Diagnostic::new("BYG2008", format!("unknown symbol {name}")))?;
+        let callers = |n: &str| {
+            self.calls
+                .iter()
+                .filter_map(|(caller, deps)| deps.contains(n).then_some(caller.as_str()))
+                .collect::<Vec<_>>()
+        };
+        let answer = match kind {
+            "symbol" => json!({"line":f.line,"signature":f.signature(name)}),
+            "effects" => json!({"external":[],"scope":"pure bootstrap functions"}),
+            "callers" => json!(callers(name)),
+            "dependencies" => json!(self.calls[name]),
+            "affected" => {
+                let mut paths = BTreeMap::new();
+                let mut queue = std::collections::VecDeque::from([vec![name]]);
+                while let Some(path) = queue.pop_front() {
+                    let node = *path.last().expect("nonempty path");
+                    if paths.contains_key(node) {
+                        continue;
+                    }
+                    for caller in callers(node) {
+                        let mut next = path.clone();
+                        next.push(caller);
+                        queue.push_back(next)
+                    }
+                    paths.insert(node, path);
+                }
+                let tests: Vec<_> = paths.keys().filter(|n| n.starts_with("test_")).collect();
+                json!({"paths":paths,"tests":tests})
+            }
+            _ => unreachable!("query parsed by CLI"),
+        };
+        Ok(json!({"query":kind,"name":name,"answer":answer}))
+    }
+}

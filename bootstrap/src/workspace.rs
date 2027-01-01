@@ -181,12 +181,18 @@ fn update(path: &Path, text: &str, check: bool) -> Result<Value> {
     Ok(json!({"artifact":path,"changed":true}))
 }
 pub fn format(path: &Path, source: &str, check: bool) -> Result<Value> {
-    let lines = source
-        .lines()
-        .map(|line| line.trim_end_matches(' '))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let text = format!("{}\n", lines.trim_end_matches('\n'));
+    let text = crate::parser::canonical(source)?;
+    let ast = |s: &str| {
+        crate::parser::parse(s)
+            .map(|p| serde_json::json!(p))
+            .map_err(|_| Diagnostic::new("BYG9008", "formatter could not verify its output"))
+    };
+    if ast(source)? != ast(&text)? {
+        return Err(Diagnostic::new(
+            "BYG9008",
+            "formatting would change the program",
+        ));
+    }
     update(path, &text, check)
 }
 pub fn docs(path: &Path, p: &Program, g: &Graph, check: bool) -> Result<Value> {

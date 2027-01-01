@@ -17,9 +17,24 @@ Byg is an open-source, native programming language designed to make software eas
 
 **Our guiding principles** are readability, human judgment and verifiable behavior. People should be able to read the code and predict what it does. Authors decide the business rules. Byg checks what they declare and shows what remains unverified.
 
-**Status · Planning** — The [design specification](docs/SPECIFICATION.md) is available for review. There is no compiler or installable CLI yet. Examples show proposed syntax.
+**Status · Experimental bootstrap** — Byg can check and compile pure functions to native executables. The [bootstrap guide](bootstrap/README.md) lists the supported syntax and current limits. The service features below are proposed.
+
+## Try Byg
+
+With rustup and Clang installed, run these commands from the repository root.
+
+```sh
+cargo install --path bootstrap --locked
+byg run examples/tickets.byg --release
+byg test examples/tickets.byg
+byg inspect affected remaining examples/tickets.byg --json
+```
+
+The [example](examples/tickets.byg) starts with 43 seats and returns 42. The last command shows which tests depend on the inventory calculation.
 
 ## Two buyers. One ticket.
+
+*Proposed service syntax*
 
 Two buyers reach checkout at the same time. Even if their requests reach different servers, only one can hold the last ticket.
 

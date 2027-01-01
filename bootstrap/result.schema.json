@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Byg bootstrap command result v1",
+  "type": "object",
+  "required": ["schemaVersion", "command", "scope", "ok", "exitCode", "diagnostics", "result"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "command": {"type": "string"},
+    "scope": {"const": "bootstrap"},
+    "ok": {"type": "boolean"},
+    "exitCode": {"enum": [0, 1, 2, 3, 130]},
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "message", "line", "column"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^BYG[0-9]{4}$"},
+          "message": {"type": "string"},
+          "line": {"type": "integer", "minimum": 0},
+          "column": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "result": {"type": ["object", "null"]}
+  },
+  "if": {"properties": {"ok": {"const": true}}},
+  "then": {"properties": {"exitCode": {"const": 0}, "diagnostics": {"maxItems": 0}, "result": {"type": "object"}}},
+  "else": {"properties": {"exitCode": {"minimum": 1}, "diagnostics": {"minItems": 1}, "result": {"type": "null"}}}
+}

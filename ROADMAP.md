@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current stage · Design and planning.** There is no release date. These milestones describe evidence we need before moving on. The full acceptance cases and measurement plan are in [sections 21–24 of the specification](docs/SPECIFICATION.md#21-end-to-end-example-and-acceptance-checks).
+**Current stage · Native bootstrap development.** See the [running subset](bootstrap/README.md) and [self-hosted CI](ci/README.md). There is no release date. These milestones describe evidence we need before moving on. The full acceptance cases and measurement plan are in [sections 21–24 of the specification](docs/SPECIFICATION.md#21-end-to-end-example-and-acceptance-checks).
 
 ## The full platform is the product
 

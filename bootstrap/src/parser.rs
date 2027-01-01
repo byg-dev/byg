@@ -313,3 +313,58 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
         Err(errors)
     }
 }
+
+/// Format token boundaries while preserving grouping, comments and block structure.
+pub fn canonical(source: &str) -> Result<String> {
+    let mut formatted = String::new();
+    for (index, line) in source.lines().enumerate() {
+        let (code, comment) = line
+            .split_once('#')
+            .map_or((line, None), |(code, text)| (code, Some(text)));
+        let code = code.trim_end_matches(' ');
+        let mut out = String::new();
+        if code.starts_with("module ") {
+            out.push_str(code)
+        } else if !code.is_empty() {
+            let tokens = Tokens::new(index + 1, code)?;
+            out.push_str(&code[..code.len() - code.trim_start_matches(' ').len()]);
+            let mut last = "";
+            let mut negative = false;
+            for (_, token) in tokens.tokens {
+                let end_value = identifier(last)
+                    || last == ")"
+                    || matches!(last, "true" | "false")
+                    || last.starts_with(|c: char| c.is_ascii_digit());
+                if !(last.is_empty()
+                    || negative
+                    || last == "("
+                    || matches!(token, ")" | ",")
+                    || token == "(" && identifier(last))
+                {
+                    out.push(' ')
+                }
+                negative = token == "-" && !end_value;
+                out.push_str(token);
+                last = token;
+            }
+        }
+        if let Some(text) = comment {
+            if out.is_empty() {
+                out.push_str(code_prefix(line))
+            } else {
+                out.push(' ')
+            }
+            out.push('#');
+            if !text.trim().is_empty() {
+                out.push(' ');
+                out.push_str(text.trim())
+            }
+        }
+        formatted.push_str(&out);
+        formatted.push('\n');
+    }
+    Ok(format!("{}\n", formatted.trim_end_matches('\n')))
+}
+fn code_prefix(line: &str) -> &str {
+    &line[..line.len() - line.trim_start_matches(' ').len()]
+}

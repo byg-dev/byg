@@ -12,6 +12,7 @@ const HELP: &str = "Byg · native bootstrap
   byg init [--dry-run]                create a standalone program here
   byg check [FILE]                    verify types and contracts' shape
   byg inspect [FILE]                  show calls, checks and behavior keys
+  byg inspect QUERY NAME [FILE]       symbol, callers, dependencies, effects or affected
   byg interpret [FILE]                evaluate main with the reference interpreter
   byg run [FILE] [--release]          compile and execute main
   byg build [FILE] [--release]        write a native program to .byg/bin
@@ -42,7 +43,17 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     }
     let mut positional = args.iter().copied().filter(|a| !a.starts_with('-'));
     let cmd = positional.next().unwrap_or_default();
-    let file = positional.next();
+    let mut file = positional.next();
+    let mut query = None;
+    if cmd == "inspect"
+        && let Some(kind @ ("symbol" | "callers" | "dependencies" | "affected" | "effects")) = file
+    {
+        let name = positional
+            .next()
+            .ok_or_else(|| vec![usage("expected a function name")])?;
+        query = Some((kind, name));
+        file = positional.next();
+    }
     if positional.next().is_some()
         || !matches!(
             cmd,
@@ -87,7 +98,8 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         }
         return workspace::relock(args.contains(&"--check")).map_err(single);
     }
-    if file.is_none()
+    if query.is_none()
+        && file.is_none()
         && Path::new("byg.toml")
             .try_exists()
             .map_err(|e| vec![Diagnostic::from(e)])?
@@ -112,6 +124,9 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     }
     let cache = Cache::new(context);
     let graph = check::analyze(&program, &cache)?;
+    if let Some((kind, name)) = query {
+        return graph.query(&program, kind, name).map_err(single);
+    }
     match cmd {
         "check" | "inspect" => Ok(json!(graph)),
         "lint" => workspace::format(path, &source, true),

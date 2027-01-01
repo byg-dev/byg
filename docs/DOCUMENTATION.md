@@ -1,6 +1,6 @@
 # Documentation and release history
 
-**Design proposal · January 1, 2027** · These commands describe the intended user experience. They are not yet available.
+**Design proposal · January 1, 2027** · The [bootstrap](../bootstrap/README.md) generates Markdown for function signatures and calls. The remaining outputs below are planned.
 
 The compiler can report that a reservation expires after ten minutes. Only the application owner can explain why ten minutes is right for this event. Preserve both kinds of information and make their origins clear.
 

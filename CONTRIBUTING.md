@@ -1,6 +1,6 @@
 # Contributing to Byg
 
-Byg is in the design phase. The most useful contribution today is a small example that helps us make a language decision.
+Byg has an [experimental bootstrap compiler](bootstrap/README.md). Run `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked` before submitting a compiler change. Include independent expectations for valid and rejected programs. Public pull requests do not run on the project's private hardware.
 
 [Open an issue](https://github.com/byg-dev/byg/issues/new) or propose a documentation change. Start with the [design record](docs/README.md) and [roadmap](ROADMAP.md).
 

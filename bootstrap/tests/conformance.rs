@@ -239,3 +239,32 @@ fn comment_edits_reuse_verified_results() {
         json!(["test_valid"])
     );
 }
+
+#[test]
+fn semantic_queries_include_invalidation_paths() {
+    let dir = case(include_str!("../../examples/tickets.byg"));
+    let query =
+        |kind| invoke(dir.path(), &["inspect", kind, "remaining"], 0)["result"]["answer"].clone();
+    assert_eq!(query("callers"), json!(["main", "test_last_ticket"]));
+    assert_eq!(query("affected")["tests"], json!(["test_last_ticket"]));
+    assert_eq!(
+        query("affected")["paths"]["main"],
+        json!(["remaining", "main"])
+    );
+    assert_eq!(query("symbol")["line"], 4);
+    invoke(dir.path(), &["inspect", "callers", "unknown"], 1);
+}
+
+#[test]
+fn formatter_preserves_groups_and_is_idempotent() {
+    let dir = case("#sample\r\nfunction main( ) returns Integer  \r\n    return (3+4)*-2 #x");
+    let d = dir.path();
+    invoke(d, &["fmt", "--check"], 1);
+    invoke(d, &["fmt"], 0);
+    invoke(d, &["fmt", "--check"], 0);
+    assert_eq!(
+        fs::read_to_string(d.join("main.byg")).expect("file"),
+        "# sample\nfunction main() returns Integer\n    return (3 + 4) * -2 # x\n"
+    );
+    assert_eq!(invoke(d, &["interpret"], 0)["result"]["value"], -14);
+}

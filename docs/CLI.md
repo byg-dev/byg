@@ -1,6 +1,6 @@
 # The Byg CLI
 
-**Design requirement · Applies to every command.** The CLI is the primary interface for people, agents and CI. Every invocation produces one structured result. The terminal and JSON renderers present the same findings, evidence and outcome. These commands are planned.
+**Design requirement · Applies to every command.** The CLI is the primary interface for people, agents and CI. Every invocation produces one structured result. The terminal and JSON renderers present the same findings, evidence and outcome. The [bootstrap guide](../bootstrap/README.md) describes the current implementation. This document also covers planned commands.
 
 ## One result, two presentations
 
