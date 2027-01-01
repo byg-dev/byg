@@ -1073,3 +1073,81 @@ fn diagnostics_keep_the_innermost_file_and_share_explain_guidance() {
     }
     invoke(dir.path(), &["explain", "BYG9999"], 2);
 }
+
+#[test]
+fn clock_tests_freeze_time_and_only_reuse_pure_results() {
+    let d = case(include_str!("../../examples/clock.byg"));
+    invoke(d.path(), &["fmt", "--check"], 0);
+    let native = invoke(d.path(), &["test", "--native"], 0);
+    assert_eq!(
+        native["result"]["passed"],
+        json!(["test_duration", "test_expiry"])
+    );
+    let warm = invoke(d.path(), &["test"], 0);
+    assert_eq!(warm["result"]["passed"], json!(["test_expiry"]));
+    assert_eq!(warm["result"]["reused"], json!(["test_duration"]));
+    let effect = invoke(d.path(), &["inspect", "effects", "expired"], 0);
+    assert_eq!(effect["result"]["answer"]["external"], json!(["clock"]));
+    invoke(d.path(), &["docs"], 0);
+    assert!(
+        fs::read_to_string(d.path().join(".byg/docs/main.md"))
+            .expect("docs")
+            .contains("needs clock")
+    );
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_secs()
+    };
+    for args in [&["interpret"][..], &["run"], &["run", "--release"]] {
+        let start = now();
+        let value = invoke(d.path(), args, 0)["result"]["value"]
+            .as_u64()
+            .expect("timestamp");
+        assert!((start..=now()).contains(&value));
+    }
+}
+
+#[test]
+fn clock_is_explicit_across_calls_and_cache_boundaries() {
+    let source = "function current() returns Integer\n    return 0\nfunction main() returns Integer\n    return current()";
+    let d = case(source);
+    invoke(d.path(), &["check"], 0);
+    invoke(d.path(), &["check"], 0);
+    fs::write(
+        d.path().join("main.byg"),
+        source.replace("return 0", "needs clock\n    return unix_seconds()"),
+    )
+    .expect("add clock effect");
+    assert_eq!(
+        invoke(d.path(), &["check"], 1)["diagnostics"][0]["id"],
+        "BYG2023"
+    );
+    for (body, id) in [
+        ("return unix_seconds()", "BYG2023"),
+        (
+            "needs clock\n    require unix_seconds() > 0\n    return 1",
+            "BYG2023",
+        ),
+        (
+            "needs clock\n    ensure result < current()\n    return 0",
+            "BYG2023",
+        ),
+        (
+            "match attempt read_time()\n        Success(t)\n            return t\n        NotAvailable\n            return 0",
+            "BYG2023",
+        ),
+        ("needs clock\n    return unix_seconds(1)", "BYG2001"),
+        ("needs network\n    return 0", "BYG1003"),
+    ] {
+        let d = case(&format!(
+            "function current() returns Integer\n    needs clock\n    return unix_seconds()\nfunction read_time() returns Integer\n    needs clock\n    fails NotAvailable\n    return current()\nfunction main() returns Integer\n    {body}"
+        ));
+        assert_eq!(
+            invoke(d.path(), &["check"], 1)["diagnostics"][0]["id"],
+            id,
+            "{body}"
+        );
+    }
+}

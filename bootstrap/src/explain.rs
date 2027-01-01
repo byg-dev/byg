@@ -58,6 +58,10 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         "BYG2022" => {
             "Match change and take at the call site with the parameter modes in the signature."
         }
+        "BYG2023" => {
+            "Declare needs clock on every caller. Pass a captured timestamp to pure calculations and contracts."
+        }
+        "BYG3007" => "Check whether the system clock can supply a timestamp since the Unix epoch.",
         "BYG3001" => "Check the arguments against the function's require clauses.",
         "BYG3002" => {
             "Check signed 64-bit bounds, division by zero and the minimum integer divided by minus one."

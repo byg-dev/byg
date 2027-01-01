@@ -26,6 +26,7 @@ const RESERVED: &[&str] = &[
     "use",
     "fail",
     "attempt",
+    "needs",
     "fails",
     "otherwise",
     "for",
@@ -436,7 +437,10 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let mut t = Tokens::new(line, header)?;
     t.expect("function")?;
     let name = t.name()?;
-    if matches!(name.as_str(), "byte_count" | "byte_at" | "slice" | "count") {
+    if matches!(
+        name.as_str(),
+        "byte_count" | "byte_at" | "slice" | "count" | "unix_seconds"
+    ) {
         return Err(t.error("reserved built-in operation"));
     }
     t.expect("(")?;
@@ -462,6 +466,16 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let result = t.ty()?;
     t.finish()?;
     let mut index = 1;
+    let mut needs_clock = false;
+    if let Some(&(row, text)) = lines.get(index) {
+        let mut declaration = Tokens::new(row, text)?;
+        if declaration.current().0 == 5 && declaration.eat("needs") {
+            declaration.expect("clock")?;
+            declaration.finish()?;
+            needs_clock = true;
+            index += 1;
+        }
+    }
     let mut fails = std::collections::BTreeSet::new();
     if let Some(&(row, text)) = lines.get(index) {
         let mut declaration = Tokens::new(row, text)?;
@@ -492,6 +506,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
             line,
             params,
             access,
+            needs_clock,
             fails,
             result,
             body,

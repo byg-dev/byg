@@ -26,6 +26,7 @@ impl Value {
 }
 pub struct Interpreter<'a> {
     program: &'a Program,
+    test_clock: bool,
     fuel: u64,
     depth: usize,
 }
@@ -33,8 +34,15 @@ impl<'a> Interpreter<'a> {
     pub fn new(program: &'a Program) -> Self {
         Self {
             program,
+            test_clock: false,
             fuel: 1_000_000,
             depth: 0,
+        }
+    }
+    pub fn for_test(program: &'a Program) -> Self {
+        Self {
+            test_clock: true,
+            ..Self::new(program)
         }
     }
     pub fn main_value(&mut self, inputs: &[String]) -> Result<serde_json::Value> {
@@ -287,6 +295,17 @@ impl<'a> Interpreter<'a> {
                     values.push(self.eval(arg, vars, line)?)
                 }
                 match (n.as_str(), values.as_slice()) {
+                    ("unix_seconds", []) => {
+                        if self.test_clock {
+                            return Ok(Value::Scalar(crate::TEST_EPOCH));
+                        }
+                        let elapsed = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_err(|_| {
+                                Diagnostic::new("BYG3007", "clock unavailable").at(line, e.column)
+                            })?;
+                        Ok(Value::Scalar(elapsed.as_secs() as i64))
+                    }
                     ("count", [Value::Array(items)]) => Ok(Value::Scalar(items.len() as i64)),
                     ("slice", [Value::Text(s), Value::Scalar(start), Value::Scalar(end)]) => s
                         .get(*start as usize..*end as usize)

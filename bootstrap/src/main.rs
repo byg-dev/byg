@@ -18,6 +18,8 @@ use serde_json::json;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+const TEST_EPOCH: i64 = 1_700_000_000;
+
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 fn cancelled() -> bool {
     CANCELLED.load(Ordering::Relaxed)

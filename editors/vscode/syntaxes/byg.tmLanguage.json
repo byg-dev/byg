@@ -64,7 +64,7 @@
     },
     {
       "name": "storage.modifier.byg",
-      "match": "\\b(change|take|as|returns|fails)\\b"
+      "match": "\\b(change|take|as|returns|needs|fails)\\b"
     },
     {
       "name": "storage.type.byg",
@@ -92,7 +92,7 @@
     },
     {
       "name": "support.function.byg",
-      "match": "\\b(byte_count|byte_at|count|slice)(?=\\s*\\()"
+      "match": "\\b(byte_count|byte_at|count|slice|unix_seconds)(?=\\s*\\()"
     },
     {
       "name": "entity.name.type.byg",

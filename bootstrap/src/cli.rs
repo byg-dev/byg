@@ -222,11 +222,11 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
             continue;
         }
         let key = &graph.behavior[name];
-        if passes.probe(key) && engine == Engine::Reference {
+        if !f.needs_clock && passes.probe(key) && engine == Engine::Reference {
             reused.push(name);
             continue;
         }
-        if Interpreter::new(program).call(name, &[])? != 1 {
+        if Interpreter::for_test(program).call(name, &[])? != 1 {
             return Err(Diagnostic::new("BYG3003", format!("{name} returned false"))
                 .at(f.line, 10)
                 .located(program, name));

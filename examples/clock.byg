@@ -1,0 +1,14 @@
+function expired(deadline as Integer) returns Bool
+    needs clock
+    return unix_seconds() >= deadline
+
+function main() returns Integer
+    needs clock
+    return unix_seconds()
+
+function test_expiry() returns Bool
+    needs clock
+    return expired(1700000000) and expired(1700000001) == false
+
+function test_duration() returns Bool
+    return 10 * 60 == 600

@@ -137,6 +137,7 @@ impl Access {
 pub struct Function {
     #[serde(skip)]
     pub line: usize,
+    pub needs_clock: bool,
     pub fails: std::collections::BTreeSet<Failure>,
     pub access: BTreeMap<String, Access>,
     pub params: Vec<(String, Type)>,
@@ -202,6 +203,9 @@ impl Function {
             .collect::<Vec<_>>()
             .join(", ");
         let mut text = format!("function {name}({params}) returns {}", self.result);
+        if self.needs_clock {
+            text.push_str("\n    needs clock");
+        }
         if !self.fails.is_empty() {
             let names = self
                 .fails

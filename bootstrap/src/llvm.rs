@@ -26,6 +26,7 @@ fn return_type(f: &crate::model::Function) -> String {
 }
 
 struct Builder<'a> {
+    test_clock: bool,
     outcome: Option<String>,
     program: &'a Program,
     vars: BTreeMap<String, Value>,
@@ -136,6 +137,26 @@ impl Builder<'_> {
                 let idx = self.checked_index(&v.ty, index);
                 let slot = self.snapshot(&v);
                 self.element(&v.ty, &slot, &idx)
+            }
+            Kind::Call(n, _) if n == "unix_seconds" => {
+                let operand = if self.test_clock {
+                    crate::TEST_EPOCH.to_string()
+                } else {
+                    let seconds = self.emit("call i64 @time(i64* null)".into());
+                    let valid = self.emit(format!("icmp sge i64 {seconds}, 0"));
+                    let next = self.fresh();
+                    let unavailable = self.fresh();
+                    self.branch(&valid, &next, &unavailable);
+                    self.label(&unavailable);
+                    self.text
+                        .push_str("  call void @exit(i32 45)\n  unreachable\n");
+                    self.label(&next);
+                    seconds
+                };
+                Value {
+                    ty: Type::Integer,
+                    operand,
+                }
             }
             Kind::Call(n, args) if n == "count" => {
                 let array = self.expr(&args[0]);
@@ -665,6 +686,7 @@ pub fn object_ir(p: &Program, graph: &Graph, name: &str) -> Result<String> {
 fn builder(p: &Program) -> Builder<'_> {
     Builder {
         program: p,
+        test_clock: false,
         outcome: None,
         vars: BTreeMap::new(),
         text: String::new(),
@@ -752,6 +774,7 @@ fn module_header(p: &Program) -> Builder<'_> {
 declare {i64,i1} @llvm.ssub.with.overflow.i64(i64,i64)
 declare {i64,i1} @llvm.smul.with.overflow.i64(i64,i64)
 declare void @exit(i32) noreturn
+declare i64 @time(i64*)
 declare i64 @strlen(i8*)
 declare i32 @memcmp(i8*, i8*, i64)
 %byg.text = type {i8*, i64}
@@ -821,6 +844,7 @@ declare i32 @printf(i8*, ...)
 // the one-based index of the first unexpected native result.
 pub fn suite(p: &Program, graph: &Graph, names: &[&String]) -> String {
     let mut b = module_header(p);
+    b.test_clock = true;
     let mut reachable = std::collections::BTreeSet::new();
     for name in names {
         reachable.extend(graph.reachable(name));
@@ -991,6 +1015,7 @@ pub fn execute(path: &Path, ty: &Type, inputs: &[String]) -> Result<serde_json::
         return Err(reason.diagnostic());
     }
     match status.code() {
+        Some(45) => Err(Diagnostic::new("BYG3007", "clock unavailable")),
         Some(44) => Err(Diagnostic::new("BYG3006", "postcondition failed")),
         Some(43) => Err(Diagnostic::new("BYG3005", "index outside bounds")),
         Some(0) if *ty == Type::Text => {

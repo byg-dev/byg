@@ -44,6 +44,12 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
             }
             Ok(*item)
         }
+        Kind::Call(n, args) if n == "unix_seconds" => {
+            if !args.is_empty() {
+                return Err(error("unix_seconds takes no arguments".into()));
+            }
+            Ok(Type::Integer)
+        }
         Kind::Call(n, args) if n == "count" => {
             if args.len() != 1 || !matches!(infer(&args[0], vars, p, row)?, Type::Array(..)) {
                 return Err(error("count expects one array".into()));
@@ -213,6 +219,13 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
     check_block(&f.body, vars, mutable, p, f)?;
     crate::ownership::verify(name, f, p)
 }
+fn clock_required(s: &Statement) -> Diagnostic {
+    Diagnostic::new(
+        "BYG2023",
+        "This call reads the clock. Declare needs clock on the calling function.",
+    )
+    .at(s.line, s.expr.column)
+}
 fn check_block(
     body: &[Statement],
     mut vars: BTreeMap<String, Type>,
@@ -262,6 +275,9 @@ fn check_block(
                         .at(s.line, s.expr.column),
                 );
             };
+            if target.needs_clock && !f.needs_clock {
+                return Err(clock_required(s));
+            }
             attempted = Some(target);
             for a in args {
                 calls(a, &mut deps, &mut types);
@@ -270,6 +286,20 @@ fn check_block(
             calls(&s.expr, &mut deps, &mut types);
         }
         for dep in deps {
+            let effectful = dep == "unix_seconds" || p.functions[&dep].needs_clock;
+            if effectful && matches!(s.action, Action::Ensure | Action::Require(_)) {
+                return Err(Diagnostic::new(
+                    "BYG2023",
+                    "Capture the time before evaluating a contract.",
+                )
+                .at(s.line, s.expr.column));
+            }
+            if effectful && !f.needs_clock {
+                return Err(clock_required(s));
+            }
+            if dep == "unix_seconds" {
+                continue;
+            }
             if let Some(reason) = p.functions[&dep].fails.difference(&f.fails).next() {
                 return Err(Diagnostic::new("BYG2015",format!("{dep} can fail with {reason:?}. Handle it with match attempt or declare it in fails.")).at(s.line,s.expr.column));
             }
@@ -572,6 +602,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
         }
         let mut deps = BTreeSet::new();
         block_calls(&f.body, &mut deps, &mut types);
+        deps.remove("unix_seconds");
         let signatures: Vec<_> = deps
             .iter()
             .map(|n| p.functions.get(n).map(|d| d.signature(n)))
@@ -712,7 +743,7 @@ impl Graph {
         let answer = match kind {
             "symbol" => json!({"line":f.line,"signature":f.signature(name)}),
             "effects" => {
-                json!({"external":[],"fails":f.fails,"parameters":f.access,"scope":"bootstrap"})
+                json!({"external":if f.needs_clock {vec!["clock"]} else {vec![]},"fails":f.fails,"parameters":f.access,"scope":"bootstrap"})
             }
             "callers" => json!(callers(name)),
             "dependencies" => json!(self.calls[name]),

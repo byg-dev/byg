@@ -24,6 +24,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | `byg run examples/quantity.byg -- " 3 "` | Import two Byg modules, parse input and calculate a price |
 | `byg run examples/arguments.byg -- Rasmus Aarhus` | Pass two UTF-8 arguments to a native program |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
+| `byg test examples/clock.byg --native` | Test an expiry deadline with a fixed clock |
 | `byg run examples/sort.byg` | Sort five integers with checked, in-place writes |
 | `byg run examples/ownership.byg` | Grant exclusive mutation and transfer a value |
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
@@ -42,7 +43,8 @@ The default test engine interprets pure tests and reuses matching passes. `--nat
 file        := ["module" dotted_name NEWLINE] ("use" dotted_name NEWLINE)* (record | variant | function)+
 record      := "record" TypeName NEWLINE INDENT (name "as" type NEWLINE)+ DEDENT
 variant     := "variant" TypeName NEWLINE INDENT (Case ["as" type] NEWLINE)+ DEDENT
-function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE INDENT [failures] statement+ DEDENT
+function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE INDENT [capability] [failures] statement+ DEDENT
+capability  := "needs" "clock" NEWLINE
 failures    := "fails" reason ("," reason)* NEWLINE
 parameter   := ["change" | "take"] name "as" type
 scalar      := "Integer" | "Bool" | "Text"
@@ -110,6 +112,18 @@ A plain parameter is read-only. `change` grants exclusive access to a variable f
 
 The bootstrap checks whole bindings and passes ordinary values by value. It has no stored references, partial field moves, heap ownership, destruction hooks or cross-task borrowing yet.
 
+## Reading the clock
+
+```byg
+function expired(deadline as Integer) returns Bool
+    needs clock
+    return unix_seconds() >= deadline
+```
+
+Declare `needs clock` before `fails` in every function that reads time or calls a function with this capability. A change to this declaration invalidates callers. Use `byg inspect effects expired examples/clock.byg --json` to see the requirement. Contracts must use a timestamp captured beforehand. The checker rejects an undeclared clock dependency or a clock read inside a contract with BYG2023.
+
+`unix_seconds()` returns whole seconds since the Unix epoch from the system clock. This clock can move backwards. A failed clock read reports BYG3007 (standalone exit 45). Under `byg test` both the interpreter and native code use a fixed timestamp of 1700000000. Tests that require the clock run on every invocation.
+
 ## Declaring and handling failures
 
 ```byg
@@ -126,7 +140,7 @@ function main() returns Integer
             return 0
 ```
 
-A function lists its possible business failures directly below its signature. `fail NotAvailable` returns the failure immediately. A false `require` with an `otherwise` reason does the same. A call propagates its declared reasons unless handled. The compiler rejects missing declarations (BYG2015) and missing, duplicate or invented outcomes (BYG2016). To handle the call, cover `Success(value)` and each reason exactly once. An arm can propagate a reason with `fail`.
+A function lists its possible business failures before its statements. `fail NotAvailable` returns the failure immediately. A false `require` with an `otherwise` reason does the same. A call propagates its declared reasons unless handled. The compiler rejects missing declarations (BYG2015) and missing, duplicate or invented outcomes (BYG2016). To handle the call, cover `Success(value)` and each reason exactly once. An arm can propagate a reason with `fail`.
 
 Arguments evaluate before the attempted call. Failures during argument evaluation propagate to the caller. Plain preconditions, arithmetic errors, bounds and postcondition failures cannot be caught as business failures. Postconditions run on success only.
 
