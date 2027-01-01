@@ -474,3 +474,16 @@ fn match_covers_each_variant_and_extracts_typed_payloads() {
         invoke(d.path(), &["check"], 1);
     }
 }
+
+#[test]
+fn native_test_mode_rechecks_cached_interpreter_success() {
+    let d = case(include_str!("../../examples/decision.byg"));
+    invoke(d.path(), &["test"], 0);
+    let r = invoke(d.path(), &["test", "--native"], 0);
+    assert_eq!(
+        r["result"]["engine"],
+        "interpreter+native-debug+native-release"
+    );
+    assert_eq!(r["result"]["passed"], json!(["test_no_tickets"]));
+    assert_eq!(r["result"]["reused"], json!([]));
+}

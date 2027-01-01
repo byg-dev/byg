@@ -18,7 +18,7 @@ const HELP: &str = "Byg · native bootstrap
   byg run [FILE] [--release]          compile and execute main
   byg build [FILE] [--release]        write a native program to .byg/bin
   byg ir [FILE]                       print generated LLVM IR
-  byg test [FILE]                     run pure test_ functions
+  byg test [FILE] [--native]          check test_ functions and optionally both native profiles
   byg docs [FILE] [--check]           generate or verify Markdown in .byg/docs
   byg fmt [FILE] [--check]            normalize whitespace
   byg lint [FILE]                     check semantics and formatting
@@ -79,6 +79,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
             && !matches!(
                 (cmd, *a),
                 ("init", "--dry-run")
+                    | ("test", "--native")
                     | ("build" | "run", "--release")
                     | ("docs" | "fmt" | "lock", "--check")
             )
@@ -99,6 +100,11 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         }
         return workspace::relock(args.contains(&"--check")).map_err(single);
     }
+    let engine = if args.contains(&"--native") {
+        Engine::Differential
+    } else {
+        Engine::Reference
+    };
     let mode = if args.contains(&"--check") {
         Mode::Check
     } else {
@@ -111,7 +117,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
             .map_err(|e| vec![Diagnostic::from(e)])?
         && matches!(cmd, "check" | "inspect" | "test" | "lint" | "docs" | "fmt")
     {
-        return verify_workspace(cmd, mode);
+        return verify_workspace(cmd, mode, engine);
     }
     let selected = Path::new(file.unwrap_or("main.byg"));
     let directory = selected.is_dir();
@@ -155,7 +161,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     match cmd {
         "check" | "inspect" => Ok(json!(graph)),
         "lint" => Ok(json!({"files":files})),
-        "test" => tests(&program, &graph, &cache),
+        "test" => tests(&program, &graph, &cache, engine),
         "docs" => workspace::docs(path, &program, &graph, args.contains(&"--check")),
         "interpret" => {
             if program.functions.contains_key("main") {
@@ -183,7 +189,13 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     }
     .map_err(single)
 }
-fn tests(program: &Program, graph: &check::Graph, cache: &Cache) -> Result<Value> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Engine {
+    Reference,
+    Differential,
+}
+
+fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine) -> Result<Value> {
     let mut passed = Vec::new();
     let mut reused = Vec::new();
     for (name, f) in &program.functions {
@@ -191,12 +203,27 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache) -> Result<Value
             continue;
         }
         let key = &graph.behavior[name];
-        if cache.hit("test", key) {
+        if engine == Engine::Reference && cache.hit("test", key) {
             reused.push(name);
             continue;
         }
         if Interpreter::new(program).call(name, &[])? != 1 {
             return Err(Diagnostic::new("BYG3003", format!("{name} returned false")).at(f.line, 10));
+        }
+        if engine == Engine::Differential {
+            let ir = llvm::lower(program, name)?;
+            let dir = tempfile::tempdir()?;
+            for opt in ["-O0", "-O3"] {
+                let exe = dir.path().join(format!("case{opt}"));
+                llvm::compile(&ir, &exe, opt)?;
+                if llvm::execute(&exe, &f.result)? != json!(1) {
+                    return Err(Diagnostic::new(
+                        "BYG3010",
+                        format!("{name} disagrees with the interpreter at {opt}"),
+                    )
+                    .at(f.line, 10));
+                }
+            }
         }
         passed.push(name);
         cache.record("test", key);
@@ -207,7 +234,11 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache) -> Result<Value
             "define a test_ function returning Bool",
         ));
     }
-    Ok(json!({"passed":passed,"reused":reused,"engine":"interpreter"}))
+    let verified = match engine {
+        Engine::Reference => "interpreter",
+        Engine::Differential => "interpreter+native-debug+native-release",
+    };
+    Ok(json!({"passed":passed,"reused":reused,"engine":verified}))
 }
 fn native(program: &Program, path: &Path, cmd: &str, opt: &str) -> Result<Value> {
     let ir = llvm::lower(program, "main")?;
@@ -314,7 +345,11 @@ impl Unit {
         Ok(Self { program, origins })
     }
 }
-fn verify_workspace(cmd: &str, mode: Mode) -> std::result::Result<Value, Vec<Diagnostic>> {
+fn verify_workspace(
+    cmd: &str,
+    mode: Mode,
+    engine: Engine,
+) -> std::result::Result<Value, Vec<Diagnostic>> {
     let single = |e| vec![e];
     let cache = Cache::new(workspace::verify(Path::new("main.byg")).map_err(single)?);
     let mut groups = BTreeMap::new();
@@ -353,7 +388,10 @@ fn verify_workspace(cmd: &str, mode: Mode) -> std::result::Result<Value, Vec<Dia
             result.insert(dir, artifact);
         } else if cmd == "test" {
             if program.functions.keys().any(|n| n.starts_with("test_")) {
-                result.insert(dir, tests(&program, &graph, &cache).map_err(single)?);
+                result.insert(
+                    dir,
+                    tests(&program, &graph, &cache, engine).map_err(single)?,
+                );
             }
         } else {
             result.insert(dir, json!({"graph":graph,"files":origins}));

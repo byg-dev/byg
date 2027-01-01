@@ -41,3 +41,6 @@ jobs:
           "$CARGO_TARGET_DIR/release/byg" docs examples/tickets.byg
           "$CARGO_TARGET_DIR/release/byg" docs examples/tickets.byg --check
           test "$("$CARGO_TARGET_DIR/release/byg" run examples/tickets.byg --release)" = 42
+          "$CARGO_TARGET_DIR/release/byg" test compiler --native --json
+          "$CARGO_TARGET_DIR/release/byg" test examples/inventory --native --json
+          test "$("$CARGO_TARGET_DIR/release/byg" run examples/decision.byg --release)" = "Last ticket reserved"

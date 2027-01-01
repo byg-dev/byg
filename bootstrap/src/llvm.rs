@@ -498,18 +498,39 @@ pub fn compile(ir: &str, path: &Path, optimization: &str) -> Result<()> {
     Ok(())
 }
 pub fn execute(path: &Path, ty: &Type) -> Result<serde_json::Value> {
-    let output = Command::new(path).output()?;
-    match output.status.code() {
+    use std::io::{Read, Seek};
+    use std::process::Stdio;
+    // A file avoids blocking a child that writes more than the pipe capacity.
+    let mut stdout = tempfile::tempfile()?;
+    let mut child = Command::new(path)
+        .stdout(stdout.try_clone()?)
+        .stderr(Stdio::null())
+        .spawn()?;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if crate::cancelled() {
+            let _ = child.kill();
+            child.wait()?;
+            return Err(Diagnostic::new("BYG9006", "cancelled"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    };
+    stdout.rewind()?;
+    let mut bytes = Vec::new();
+    stdout.read_to_end(&mut bytes)?;
+    match status.code() {
         Some(44) => Err(Diagnostic::new("BYG3006", "postcondition failed")),
         Some(43) => Err(Diagnostic::new("BYG3005", "text byte index outside bounds")),
         Some(0) if *ty == Type::Text => {
-            let value = std::str::from_utf8(&output.stdout)
+            let value = std::str::from_utf8(&bytes)
                 .ok()
                 .and_then(|s| s.strip_suffix('\n'))
                 .ok_or_else(|| Diagnostic::new("BYG9004", "invalid text output"))?;
             Ok(value.into())
         }
-        Some(0) => String::from_utf8_lossy(&output.stdout)
+        Some(0) => String::from_utf8_lossy(&bytes)
             .trim()
             .parse::<i64>()
             .map(Into::into)
