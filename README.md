@@ -22,6 +22,8 @@ Byg is an open-source, native programming language designed to make software eas
 
 ## Try Byg
 
+The [VS Code extension](editors/vscode/README.md) provides syntax highlighting and indentation for `.byg` files.
+
 With rustup and Clang installed, run these commands from the repository root.
 
 ```sh

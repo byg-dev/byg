@@ -1,0 +1,114 @@
+{
+  "name": "Byg",
+  "scopeName": "source.byg",
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.byg",
+      "match": "#.*$"
+    },
+    {
+      "name": "string.quoted.double.byg",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.byg",
+          "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4})"
+        },
+        {
+          "name": "invalid.illegal.escape.byg",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "match": "\\b(function)\\s+([a-z][a-z0-9_]*)\\b",
+      "captures": {
+        "1": {
+          "name": "storage.type.function.byg"
+        },
+        "2": {
+          "name": "entity.name.function.byg"
+        }
+      }
+    },
+    {
+      "match": "\\b(record|variant)\\s+([A-Z][A-Za-z0-9]*)\\b",
+      "captures": {
+        "1": {
+          "name": "storage.type.byg"
+        },
+        "2": {
+          "name": "entity.name.type.byg"
+        }
+      }
+    },
+    {
+      "match": "\\b(module|use)\\s+([a-z][a-z0-9_.]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.import.byg"
+        },
+        "2": {
+          "name": "entity.name.namespace.byg"
+        }
+      }
+    },
+    {
+      "name": "constant.language.boolean.byg",
+      "match": "\\b(true|false)\\b"
+    },
+    {
+      "name": "variable.language.result.byg",
+      "match": "\\bresult\\b"
+    },
+    {
+      "name": "storage.modifier.byg",
+      "match": "\\b(change|take|as|returns|fails)\\b"
+    },
+    {
+      "name": "storage.type.byg",
+      "match": "\\b(let|variable)\\b"
+    },
+    {
+      "name": "support.type.byg",
+      "match": "\\b(Integer|Bool|Text|Array)\\b"
+    },
+    {
+      "name": "keyword.control.byg",
+      "match": "\\b(if|else|while|for|in|return|match|attempt|set|require|ensure|otherwise|fail)\\b"
+    },
+    {
+      "name": "keyword.operator.logical.byg",
+      "match": "\\b(and|or)\\b"
+    },
+    {
+      "name": "keyword.operator.byg",
+      "match": "==|!=|>=|<=|[-+*/=<>]"
+    },
+    {
+      "name": "constant.numeric.integer.byg",
+      "match": "\\b[0-9]+\\b"
+    },
+    {
+      "name": "support.function.byg",
+      "match": "\\b(byte_count|byte_at|count|slice)(?=\\s*\\()"
+    },
+    {
+      "name": "entity.name.type.byg",
+      "match": "\\b[A-Z][A-Za-z0-9]*\\b"
+    },
+    {
+      "name": "entity.name.function.call.byg",
+      "match": "\\b[a-z][a-z0-9_]*(?=\\s*\\()"
+    },
+    {
+      "name": "variable.other.byg",
+      "match": "\\b[a-z][a-z0-9_]*\\b"
+    },
+    {
+      "name": "punctuation.separator.byg",
+      "match": "[.,]"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "name": "byg-language",
+  "displayName": "Byg",
+  "description": "Syntax highlighting and indentation for the Byg bootstrap language.",
+  "version": "0.0.1",
+  "publisher": "byg-dev",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/byg-dev/byg.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "byg",
+        "aliases": [
+          "Byg",
+          "byg"
+        ],
+        "extensions": [
+          ".byg"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "byg",
+        "scopeName": "source.byg",
+        "path": "./syntaxes/byg.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[byg]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4,
+        "editor.detectIndentation": false
+      }
+    }
+  }
+}
