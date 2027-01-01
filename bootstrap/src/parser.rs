@@ -523,12 +523,17 @@ fn block(
         *index += 1;
         let keyword = t.current().1;
         t.index += 1;
+        let mut element = None;
         let binding = if keyword == "for" {
             let name = t.name()?;
             t.expect("in")?;
             Some(name)
         } else if matches!(keyword, "let" | "variable" | "set") {
             let name = t.name()?;
+            if keyword == "set" && t.eat("[") {
+                element = Some(t.expr(1, 0)?);
+                t.expect("]")?;
+            }
             t.expect("=")?;
             Some(name)
         } else {
@@ -559,7 +564,10 @@ fn block(
         let action = match (keyword, binding) {
             ("let", Some(n)) => Action::Let(n),
             ("variable", Some(n)) => Action::Variable(n),
-            ("set", Some(n)) => Action::Set(n),
+            ("set", Some(n)) => match element {
+                Some(index) => Action::SetIndex(n, index),
+                None => Action::Set(n),
+            },
             ("require", _) => Action::Require(reason),
             ("ensure", _) => {
                 if indent != 4

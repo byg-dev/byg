@@ -1,0 +1,17 @@
+function sort(change values as Array<Integer, 5>) returns Integer
+    variable index = 1
+    while index < count(values)
+        let item = values[index]
+        variable position = index
+        while position > 0 and values[position - 1] > item
+            set values[position] = values[position - 1]
+            set position = position - 1
+        set values[position] = item
+        set index = index + 1
+    return values[0]
+
+function main() returns Integer
+    variable values = [8, 42, -3, 42, 55]
+    let smallest = sort(change values)
+    require smallest == -3 and values[4] == 55
+    return values[2]

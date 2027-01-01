@@ -118,6 +118,30 @@ impl<'a> Interpreter<'a> {
                 }
                 return self.block(&arm.body, vars);
             }
+            if let Action::SetIndex(name, index) = &s.action {
+                let pos = self.eval(index, vars, s.line)?.scalar() as usize;
+                let Value::Slot(slot) = &vars[name] else {
+                    unreachable!("checked mutable binding")
+                };
+                let slot = slot.clone();
+                {
+                    let contents = slot.borrow();
+                    let Value::Array(items) = &*contents else {
+                        unreachable!("checked array")
+                    };
+                    if pos >= items.len() {
+                        return Err(Diagnostic::new("BYG3005", "array index outside bounds")
+                            .at(s.line, index.column));
+                    }
+                }
+                let item = self.eval(&s.expr, vars, s.line)?;
+                let mut contents = slot.borrow_mut();
+                let Value::Array(items) = &mut *contents else {
+                    unreachable!("checked array")
+                };
+                std::rc::Rc::make_mut(items)[pos] = item;
+                continue;
+            }
             let value = self.eval(&s.expr, vars, s.line)?;
             match &s.action {
                 Action::Let(n) | Action::Variable(n) => {
@@ -167,7 +191,9 @@ impl<'a> Interpreter<'a> {
                     return self.block(&arm.body, vars);
                 }
                 Action::Fail(reason) => return Err(reason.diagnostic().at(s.line, s.expr.column)),
-                Action::Attempt(_) => unreachable!("handled before expression evaluation"),
+                Action::SetIndex(..) | Action::Attempt(_) => {
+                    unreachable!("handled before expression evaluation")
+                }
                 Action::Require(reason) => {
                     if value.scalar() == 0 {
                         if let Some(reason) = reason {

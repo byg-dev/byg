@@ -136,6 +136,7 @@ pub enum Action {
     Return,
     Variable(String),
     Set(String),
+    SetIndex(String, Expr),
     If(Vec<Statement>, Vec<Statement>),
     For(String, Vec<Statement>),
     While(Vec<Statement>),

@@ -31,6 +31,10 @@ pub fn verify(name: &str, f: &Function, p: &Program) -> Result<()> {
 impl State {
     fn expression(&mut self, statement: &Statement, p: &Program) -> Result<()> {
         let mut uses = BTreeMap::new();
+        if let Action::SetIndex(name, index) = &statement.action {
+            uses.insert(name.as_str(), (Access::Read, index.column));
+            visit(index, statement.line, p, &mut uses)?;
+        }
         visit(&statement.expr, statement.line, p, &mut uses)?;
         for (binding, (mode, col)) in uses {
             let error = |msg: String| Diagnostic::new("BYG2020", msg).at(statement.line, col);
@@ -126,7 +130,7 @@ impl State {
                     }
                     return Ok(true);
                 }
-                Action::Require(_) | Action::Ensure => {}
+                Action::SetIndex(..) | Action::Require(_) | Action::Ensure => {}
             }
         }
         for n in locals {

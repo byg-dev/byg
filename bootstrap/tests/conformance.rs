@@ -909,3 +909,47 @@ fn ownership_is_part_of_the_incremental_signature() {
         );
     }
 }
+
+#[test]
+fn indexed_writes_are_checked_before_rhs_and_keep_snapshots() {
+    compare(include_str!("../../examples/sort.byg"), Ok(42));
+    compare(
+        "function main() returns Integer\n    variable values = [20, 22]\n    let original = values\n    variable total = 0\n    for value in values\n        set values[1] = 100\n        set total = total + value\n    require original[1] == 22\n    return total",
+        Ok(42),
+    );
+    for index in [-1, 2] {
+        compare(
+            &format!(
+                "function main() returns Integer\n    variable numbers = [1, 2]\n    set numbers[{index}] = 1 / 0\n    return 0"
+            ),
+            Err("BYG3005"),
+        );
+    }
+    for bad in [
+        "let values = [1]\n    set values[0] = 2",
+        "variable values = [1]\n    set values[0] = true",
+        "variable values = [1]\n    set values[false] = 1",
+        "variable values = 1\n    set values[0] = 2",
+    ] {
+        let d = case(&format!(
+            "function main() returns Integer\n    {bad}\n    return 1"
+        ));
+        invoke(d.path(), &["check"], 1);
+    }
+}
+
+#[test]
+fn assignment_index_calls_invalidate_dependent_tests() {
+    let source = "function offset() returns Integer\n    return 0\nfunction test_first() returns Bool\n    variable values = [false, false]\n    set values[offset()] = true\n    return values[0]";
+    let d = case(source);
+    invoke(d.path(), &["test", "--native"], 0);
+    fs::write(
+        d.path().join("main.byg"),
+        source.replace("return 0", "return 1"),
+    )
+    .expect("edit");
+    assert_eq!(
+        invoke(d.path(), &["test"], 1)["diagnostics"][0]["id"],
+        "BYG3003"
+    );
+}

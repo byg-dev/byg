@@ -23,6 +23,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | --- | --- |
 | `byg run examples/arguments.byg -- Rasmus Aarhus` | Pass two UTF-8 arguments to a native program |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
+| `byg run examples/sort.byg` | Sort five integers with checked, in-place writes |
 | `byg run examples/ownership.byg` | Grant exclusive mutation and transfer a value |
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
 | `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
@@ -46,7 +47,8 @@ parameter   := ["change" | "take"] name "as" type
 scalar      := "Integer" | "Bool" | "Text"
 type        := scalar | TypeName | "Array" "<" scalar "," length ">"
 block       := INDENT statement+ DEDENT
-statement   := ("let" | "variable" | "set") name "=" expression NEWLINE
+statement   := ("let" | "variable") name "=" expression NEWLINE
+             | "set" name ["[" expression "]"] "=" expression NEWLINE
              | ("return" | "ensure") expression NEWLINE
              | "require" expression ["otherwise" reason] NEWLINE
              | "fail" reason NEWLINE
@@ -63,6 +65,7 @@ Binary operators associate to the left. From lowest to highest precedence they a
 
 - `let` creates an immutable binding. `variable` bindings and `change` parameters accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
 - `[12, 14, 16]` has type `Array<Integer, 3>`. Each array holds one scalar type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
+- `set prices[index] = value` writes one element of a variable or `change` parameter. Byg checks the index before evaluating the new value. The element type must match. Copies and active iterations retain their original values.
 - `for price in prices` evaluates the array once, then binds each element in order. The binding is immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
 - Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.

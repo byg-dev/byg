@@ -71,6 +71,17 @@ impl Builder<'_> {
         writeln!(self.text, "  store {array}, {ty}* {slot}").expect("write string");
         slot
     }
+    fn checked_index(&mut self, array: &Type, index: &Expr) -> String {
+        let Type::Array(_, len) = array else {
+            unreachable!("checked array")
+        };
+        let idx = self.expr(index);
+        let valid = self.emit(format!("icmp ult {idx}, {len}"));
+        let cont = self.fresh();
+        self.branch(&valid, &cont, "bounds");
+        self.label(&cont);
+        idx.operand
+    }
     fn element(&mut self, array: &Type, slot: &str, index: &str) -> Value {
         let Type::Array(item, _) = array else {
             unreachable!("checked array")
@@ -115,17 +126,16 @@ impl Builder<'_> {
                 Value { ty, operand }
             }
             Kind::Index(array, index) => {
+                if let Kind::Name(name) = &array.kind
+                    && let Some(slot) = self.slots.get(name).cloned()
+                {
+                    let idx = self.checked_index(&slot.ty, index);
+                    return self.element(&slot.ty, &slot.operand, &idx);
+                }
                 let v = self.expr(array);
-                let idx = self.expr(index);
-                let Type::Array(_, len) = v.ty else {
-                    unreachable!("checked array")
-                };
-                let valid = self.emit(format!("icmp ult {idx}, {len}"));
-                let cont = self.fresh();
-                self.branch(&valid, &cont, "bounds");
-                self.label(&cont);
+                let idx = self.checked_index(&v.ty, index);
                 let slot = self.snapshot(&v);
-                self.element(&v.ty, &slot, &idx.operand)
+                self.element(&v.ty, &slot, &idx)
             }
             Kind::Call(n, args) if n == "count" => {
                 let array = self.expr(&args[0]);
@@ -435,6 +445,19 @@ impl Builder<'_> {
                 terminated = true;
                 break;
             }
+            if let Action::SetIndex(name, index) = &s.action {
+                let slot = self.slots[name].clone();
+                let idx = self.checked_index(&slot.ty, index);
+                let v = self.expr(&s.expr);
+                let ty = slot.ty.llvm();
+                let pointer = self.emit(format!(
+                    "getelementptr {ty}, {ty}* {}, i64 0, i64 {idx}",
+                    slot.operand
+                ));
+                writeln!(self.text, "  store {v}, {}* {pointer}", v.ty.llvm())
+                    .expect("write string");
+                continue;
+            }
             let v = self.expr(&s.expr);
             match &s.action {
                 Action::Let(name) => {
@@ -454,7 +477,9 @@ impl Builder<'_> {
                     self.store(name, &v);
                 }
                 Action::Set(name) => self.store(name, &v),
-                Action::Attempt(_) => unreachable!("handled before expression evaluation"),
+                Action::SetIndex(..) | Action::Attempt(_) => {
+                    unreachable!("handled before expression evaluation")
+                }
                 Action::Fail(reason) => {
                     self.fail(&(*reason as i32).to_string());
                     terminated = true;

@@ -237,6 +237,13 @@ fn check_block(
         // normally, including calls to the very same fallible function.
         let mut deps = BTreeSet::new();
         let mut types = BTreeSet::new();
+        if let Action::SetIndex(_, idx) = &s.action {
+            if infer(idx, &vars, p, s.line)? != Type::Integer {
+                return Err(Diagnostic::new("BYG2005", "array index must be Integer")
+                    .at(s.line, idx.column));
+            }
+            calls(idx, &mut deps, &mut types);
+        }
         let mut attempted = None;
         if matches!(s.action, Action::Attempt(_)) {
             let Kind::Call(name, args) = &s.expr.kind else {
@@ -295,6 +302,20 @@ fn check_block(
             }
             Action::Fail(_) | Action::Require(_) | Action::Ensure => Type::Bool,
             Action::Return => f.result.clone(),
+            Action::SetIndex(n, idx) => {
+                if !mutable.contains(n) {
+                    return Err(Diagnostic::new(
+                        "BYG2012",
+                        format!("{n} must be a variable or change parameter"),
+                    )
+                    .at(s.line, idx.column));
+                }
+                let Type::Array(item, _) = &vars[n] else {
+                    return Err(Diagnostic::new("BYG2005", format!("{n} is not an array"))
+                        .at(s.line, idx.column));
+                };
+                *item.clone()
+            }
             Action::Set(n) => {
                 if !mutable.contains(n) {
                     return Err(Diagnostic::new(
@@ -416,6 +437,9 @@ fn check_block(
 fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     for s in body {
         calls(&s.expr, names, types);
+        if let Action::SetIndex(_, idx) = &s.action {
+            calls(idx, names, types);
+        }
         match &s.action {
             Action::If(yes, no) => {
                 block_calls(yes, names, types);
