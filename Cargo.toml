@@ -12,3 +12,7 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
+
+# CLI conformance tests hash the debug executable on each invocation.
+[profile.dev.package.sha2]
+opt-level = 3

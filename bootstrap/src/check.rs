@@ -14,6 +14,38 @@ pub struct Graph {
 fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Result<Type> {
     let error = |msg: String| Diagnostic::new("BYG2001", msg).at(row, e.column);
     match &e.kind {
+        Kind::Array(items) => {
+            let item = infer(&items[0], vars, p, row)?;
+            if !item.scalar() {
+                return Err(error("array elements must be Integer, Bool or Text".into()));
+            }
+            for value in &items[1..] {
+                let found = infer(value, vars, p, row)?;
+                if item != found {
+                    return Err(Diagnostic::new(
+                        "BYG2001",
+                        format!("array expects {item}, received {found}"),
+                    )
+                    .at(row, value.column));
+                }
+            }
+            Ok(Type::Array(Box::new(item), items.len()))
+        }
+        Kind::Index(array, index) => {
+            let Type::Array(item, _) = infer(array, vars, p, row)? else {
+                return Err(error("indexing requires an array".into()));
+            };
+            if infer(index, vars, p, row)? != Type::Integer {
+                return Err(error("array index must be Integer".into()));
+            }
+            Ok(*item)
+        }
+        Kind::Call(n, args) if n == "count" => {
+            if args.len() != 1 || !matches!(infer(&args[0], vars, p, row)?, Type::Array(..)) {
+                return Err(error("count expects one array".into()));
+            }
+            Ok(Type::Integer)
+        }
         Kind::Text(_) => Ok(Type::Text),
         Kind::Number(_) => Ok(Type::Integer),
         Kind::Boolean(_) => Ok(Type::Bool),
@@ -124,7 +156,7 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
         Kind::Binary(op, l, r) => {
             let left = infer(l, vars, p, row)?;
             let right = infer(r, vars, p, row)?;
-            if matches!(left, Type::Record(_)) || matches!(right, Type::Record(_)) {
+            if !left.scalar() || !right.scalar() {
                 return Err(error("compare or calculate with individual fields".into()));
             }
             let expected = match op.as_str() {
@@ -147,7 +179,7 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
 }
 
 fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
-    if name == "main" && matches!(f.result, Type::Record(_)) {
+    if name == "main" && !f.result.scalar() {
         return Err(
             Diagnostic::new("BYG2002", "main must return Integer, Bool or Text").at(f.line, 10),
         );
@@ -258,6 +290,22 @@ fn check_block(
                 check_block(no, vars.clone(), mutable.clone(), p, result)?;
                 Type::Bool
             }
+            Action::For(n, body) => {
+                let Type::Array(item, _) = found else {
+                    return Err(Diagnostic::new("BYG2005", "for requires an array")
+                        .at(s.line, s.expr.column));
+                };
+                let mut scope = vars.clone();
+                if n == "result" || scope.insert(n.clone(), *item).is_some() {
+                    return Err(Diagnostic::new(
+                        "BYG2004",
+                        format!("choose a fresh name instead of {n}"),
+                    )
+                    .at(s.line, s.expr.column));
+                }
+                check_block(body, scope, mutable.clone(), p, result)?;
+                continue;
+            }
             Action::While(body) => {
                 check_block(body, vars.clone(), mutable.clone(), p, result)?;
                 Type::Bool
@@ -287,7 +335,7 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
                     block_calls(&arm.body, names, types)
                 }
             }
-            Action::While(inner) => block_calls(inner, names, types),
+            Action::For(_, inner) | Action::While(inner) => block_calls(inner, names, types),
             _ => {}
         }
     }
@@ -295,7 +343,7 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
 fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     match &e.kind {
         Kind::Call(n, args) => {
-            if !matches!(n.as_str(), "byte_count" | "byte_at") {
+            if !matches!(n.as_str(), "byte_count" | "byte_at" | "count") {
                 names.insert(n.clone());
             }
             for a in args {
@@ -315,7 +363,12 @@ fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
             }
         }
         Kind::Field(base, _) => calls(base, names, types),
-        Kind::Binary(_, a, b) => {
+        Kind::Array(items) => {
+            for item in items {
+                calls(item, names, types);
+            }
+        }
+        Kind::Index(a, b) | Kind::Binary(_, a, b) => {
             calls(a, names, types);
             calls(b, names, types)
         }
@@ -352,7 +405,11 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
                         complete = false
                     }
                 } else {
-                    size += 1
+                    size += if let Type::Array(_, len) = ty {
+                        *len
+                    } else {
+                        1
+                    }
                 }
                 if size > 1024 {
                     return Err(

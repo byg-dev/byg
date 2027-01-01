@@ -5,7 +5,7 @@ use crate::model::{
 const RESERVED: &[&str] = &[
     "variant", "match", "ensure", "variable", "while", "set", "record", "true", "false",
     "function", "as", "returns", "return", "let", "require", "if", "else", "and", "or", "module",
-    "take", "change", "read",
+    "for", "in", "take", "change", "read",
 ];
 pub fn identifier(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -18,7 +18,7 @@ pub fn identifier(name: &str) -> bool {
 fn type_name(n: &str) -> bool {
     n.starts_with(|c: char| c.is_ascii_uppercase())
         && n.bytes().all(|c| c.is_ascii_alphanumeric())
-        && !matches!(n, "Integer" | "Bool" | "Text")
+        && !matches!(n, "Integer" | "Bool" | "Text" | "Array")
 }
 
 // Hashes inside quoted literals are data. Only an unquoted hash starts a comment.
@@ -83,7 +83,7 @@ impl<'src> Tokens<'src> {
                 }
             } else if b"<>=!".contains(&c) && s.as_bytes().get(i) == Some(&b'=') {
                 i += 1
-            } else if !b".(),+-*/<>=".contains(&c) {
+            } else if !b"[].(),+-*/<>=".contains(&c) {
                 return Err(Diagnostic::new("BYG1001", "unexpected character").at(line, start + 1));
             }
             tokens.push((start + 1, &s[start..i]));
@@ -149,7 +149,24 @@ impl<'src> Tokens<'src> {
         Ok(name.to_owned())
     }
     fn ty(&mut self) -> Result<Type> {
-        if self.eat("Text") {
+        if self.eat("Array") {
+            self.expect("<")?;
+            if !matches!(self.current().1, "Integer" | "Bool" | "Text") {
+                return Err(self.error("array elements must be Integer, Bool or Text"));
+            }
+            let element = self.ty()?;
+            self.expect(",")?;
+            let len = self
+                .current()
+                .1
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=1024).contains(n))
+                .ok_or_else(|| self.error("expected an array length from 1 to 1024"))?;
+            self.index += 1;
+            self.expect(">")?;
+            Ok(Type::Array(Box::new(element), len))
+        } else if self.eat("Text") {
             Ok(Type::Text)
         } else if self.eat("Integer") {
             Ok(Type::Integer)
@@ -181,6 +198,19 @@ impl<'src> Tokens<'src> {
             let inner = self.expr(1, depth + 1)?;
             self.expect(")")?;
             inner.kind
+        } else if self.eat("[") {
+            let mut items = Vec::new();
+            if self.current().1 == "]" {
+                return Err(self.error("an array literal needs at least one element"));
+            }
+            loop {
+                items.push(self.expr(1, depth + 1)?);
+                if self.eat("]") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+            Kind::Array(items)
         } else if self.eat("true") {
             Kind::Boolean(true)
         } else if self.eat("false") {
@@ -243,11 +273,18 @@ impl<'src> Tokens<'src> {
             }
         };
         let mut left = Expr { column, kind };
-        while self.eat(".") {
-            left = Expr {
-                column: self.current().0,
-                kind: Kind::Field(Box::new(left), self.name()?),
+        loop {
+            let column = self.current().0;
+            let kind = if self.eat(".") {
+                Kind::Field(Box::new(left), self.name()?)
+            } else if self.eat("[") {
+                let index = self.expr(1, depth + 1)?;
+                self.expect("]")?;
+                Kind::Index(Box::new(left), Box::new(index))
+            } else {
+                break;
             };
+            left = Expr { column, kind };
         }
         loop {
             let (column, op) = self.current();
@@ -277,7 +314,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let mut t = Tokens::new(line, header)?;
     t.expect("function")?;
     let name = t.name()?;
-    if matches!(name.as_str(), "byte_count" | "byte_at") {
+    if matches!(name.as_str(), "byte_count" | "byte_at" | "count") {
         return Err(t.error("reserved text operation"));
     }
     t.expect("(")?;
@@ -343,7 +380,11 @@ fn block(
         *index += 1;
         let keyword = t.current().1;
         t.index += 1;
-        let binding = if matches!(keyword, "let" | "variable" | "set") {
+        let binding = if keyword == "for" {
+            let name = t.name()?;
+            t.expect("in")?;
+            Some(name)
+        } else if matches!(keyword, "let" | "variable" | "set") {
             let name = t.name()?;
             t.expect("=")?;
             Some(name)
@@ -411,6 +452,7 @@ fn block(
                 returns = true;
                 Action::Match(arms)
             }
+            ("for", Some(n)) => Action::For(n, block(lines, index, indent + 4)?.0),
             ("while", _) => Action::While(block(lines, index, indent + 4)?.0),
             ("if", _) => {
                 let (yes, yes_returns) = block(lines, index, indent + 4)?;
@@ -578,20 +620,31 @@ pub fn canonical(source: &str) -> Result<String> {
             out.push_str(&code[..code.len() - code.trim_start_matches(' ').len()]);
             let mut last = "";
             let mut negative = false;
+            let mut array_type = false;
             for (_, token) in tokens.tokens {
                 let end_value = identifier(last)
-                    || last == ")"
+                    || matches!(last, ")" | "]")
                     || matches!(last, "true" | "false")
                     || last.starts_with(|c: char| c.is_ascii_digit());
                 if !(last.is_empty()
                     || negative
-                    || last == "("
+                    || matches!(last, "(" | "[")
+                    || token == "[" && end_value
+                    || token == "]"
+                    || token == "<" && last == "Array"
+                    || array_type && (last == "<" || token == ">")
                     || last == "."
                     || token == "."
                     || matches!(token, ")" | ",")
                     || token == "(" && (identifier(last) || type_name(last)))
                 {
                     out.push(' ')
+                }
+                if last == "Array" && token == "<" {
+                    array_type = true;
+                }
+                if token == ">" {
+                    array_type = false;
                 }
                 negative = token == "-" && !end_value;
                 out.push_str(token);

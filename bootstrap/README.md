@@ -22,6 +22,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | Try this | What it demonstrates |
 | --- | --- |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
+| `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
 | `byg test examples/inventory --native` | Multiple files, immutable records and runtime contracts |
 | `byg run examples/decision.byg` | A closed variant and exhaustive handling of every case |
@@ -37,11 +38,13 @@ record      := "record" TypeName NEWLINE INDENT (name "as" type NEWLINE)+ DEDENT
 variant     := "variant" TypeName NEWLINE INDENT (Case ["as" type] NEWLINE)+ DEDENT
 function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE block
 parameter   := name "as" type
-type        := "Integer" | "Bool" | "Text" | TypeName
+scalar      := "Integer" | "Bool" | "Text"
+type        := scalar | TypeName | "Array" "<" scalar "," length ">"
 block       := INDENT statement+ DEDENT
 statement   := ("let" | "variable" | "set") name "=" expression NEWLINE
              | ("return" | "require" | "ensure") expression NEWLINE
              | "if" expression NEWLINE block ["else" NEWLINE block]
+             | "for" name "in" expression NEWLINE block
              | "while" expression NEWLINE block
              | "match" expression NEWLINE INDENT arm+ DEDENT
 arm         := Case ["(" name ")"] NEWLINE block
@@ -52,11 +55,13 @@ Four spaces indent a block. Use ASCII lower-case identifiers with underscores an
 Binary operators associate to the left. From lowest to highest precedence they are `or`, `and`, comparisons (`== != < <= > >=`), addition and subtraction, then multiplication and division. Boolean operations short-circuit. Integer arithmetic checks signed 64-bit overflow. Division truncates toward zero.
 
 - `let` creates an immutable binding. Only `variable` bindings accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
+- `[12, 14, 16]` has type `Array<Integer, 3>`. Each array holds one scalar type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
+- `for price in prices` evaluates the array once, then binds each element in order. The binding is immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
 - Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.
 - Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. Text is backed by immutable literals. Embedded NUL is unsupported.
 - `require` checks a Boolean predicate when reached. Put `ensure` clauses before executable statements. They can refer to the parameters and `result`, and run on every successful return. These checks are dynamic.
-- `main()` returns Integer, Bool or Text. Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid byte index or failed postcondition respectively.
+- `main()` returns Integer, Bool or Text. Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
 The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator derives the operator and identifier tables before parsing user code. The remainder of the compiler is still Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
 

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone)]
 enum Value {
+    Array(std::rc::Rc<[Value]>),
     Scalar(i64),
     Text(String),
     Variant(String, Option<Box<Value>>),
@@ -12,7 +13,9 @@ impl Value {
     fn scalar(self) -> i64 {
         match self {
             Self::Scalar(n) => n,
-            Self::Record(_) | Self::Text(_) | Self::Variant(..) => unreachable!("checked scalar"),
+            Self::Array(_) | Self::Record(_) | Self::Text(_) | Self::Variant(..) => {
+                unreachable!("checked scalar")
+            }
         }
     }
 }
@@ -33,7 +36,9 @@ impl<'a> Interpreter<'a> {
         match self.invoke("main", &[])? {
             Value::Text(s) => Ok(s.into()),
             Value::Scalar(n) => Ok(n.into()),
-            Value::Record(_) | Value::Variant(..) => unreachable!("checked main result"),
+            Value::Array(_) | Value::Record(_) | Value::Variant(..) => {
+                unreachable!("checked main result")
+            }
         }
     }
     pub fn call(&mut self, name: &str, args: &[i64]) -> Result<i64> {
@@ -95,6 +100,18 @@ impl<'a> Interpreter<'a> {
                         return Ok(Some(output));
                     }
                 }
+                Action::For(n, body) => {
+                    let Value::Array(items) = value else {
+                        unreachable!("checked array")
+                    };
+                    for item in items.iter() {
+                        vars.insert(n.clone(), item.clone());
+                        if let Some(output) = self.block(body, vars)? {
+                            return Ok(Some(output));
+                        }
+                    }
+                    vars.remove(n);
+                }
                 Action::Match(arms) => {
                     let Value::Variant(case, payload) = value else {
                         unreachable!("checked variant")
@@ -144,6 +161,22 @@ impl<'a> Interpreter<'a> {
         }
         self.fuel -= 1;
         match &e.kind {
+            Kind::Array(items) => {
+                let values = items
+                    .iter()
+                    .map(|item| self.eval(item, vars, line))
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(Value::Array(values.into()))
+            }
+            Kind::Index(array, index) => {
+                let Value::Array(items) = self.eval(array, vars, line)? else {
+                    unreachable!("checked array")
+                };
+                let pos = self.eval(index, vars, line)?.scalar();
+                items.get(pos as usize).cloned().ok_or_else(|| {
+                    Diagnostic::new("BYG3005", "array index outside bounds").at(line, e.column)
+                })
+            }
             Kind::Text(text) => Ok(Value::Text(text.clone())),
             Kind::Number(n) => Ok(Value::Scalar(*n)),
             Kind::Boolean(b) => Ok(Value::Scalar(i64::from(*b))),
@@ -174,6 +207,7 @@ impl<'a> Interpreter<'a> {
                     values.push(self.eval(arg, vars, line)?)
                 }
                 match (n.as_str(), values.as_slice()) {
+                    ("count", [Value::Array(items)]) => Ok(Value::Scalar(items.len() as i64)),
                     ("byte_count", [Value::Text(s)]) => Ok(Value::Scalar(s.len() as i64)),
                     ("byte_at", [Value::Text(s), Value::Scalar(i)]) => s
                         .as_bytes()

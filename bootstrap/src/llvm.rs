@@ -47,8 +47,63 @@ impl Builder<'_> {
         self.branch(bad, "arithmetic", &cont);
         self.label(&cont);
     }
+    // Allocate once in the entry block, even when indexed in a nested loop.
+    fn snapshot(&mut self, array: &Value) -> String {
+        let slot = format!("%{}", self.fresh());
+        let ty = array.ty.llvm();
+        writeln!(self.allocations, "  {slot} = alloca {ty}").expect("write string");
+        writeln!(self.text, "  store {array}, {ty}* {slot}").expect("write string");
+        slot
+    }
+    fn element(&mut self, array: &Type, slot: &str, index: &str) -> Value {
+        let Type::Array(item, _) = array else {
+            unreachable!("checked array")
+        };
+        let ty = array.llvm();
+        let pointer = self.emit(format!(
+            "getelementptr {ty}, {ty}* {slot}, i64 0, i64 {index}"
+        ));
+        let kind = item.llvm();
+        Value {
+            ty: *item.clone(),
+            operand: self.emit(format!("load {kind}, {kind}* {pointer}")),
+        }
+    }
     fn expr(&mut self, e: &Expr) -> Value {
         match &e.kind {
+            Kind::Array(items) => {
+                let first = self.expr(&items[0]);
+                let ty = Type::Array(Box::new(first.ty.clone()), items.len());
+                let mut operand = self.emit(format!("insertvalue {} undef, {first}, 0", ty.llvm()));
+                for (i, item) in items.iter().enumerate().skip(1) {
+                    let v = self.expr(item);
+                    operand = self.emit(format!("insertvalue {} {operand}, {v}, {i}", ty.llvm()));
+                }
+                Value { ty, operand }
+            }
+            Kind::Index(array, index) => {
+                let v = self.expr(array);
+                let idx = self.expr(index);
+                let Type::Array(_, len) = v.ty else {
+                    unreachable!("checked array")
+                };
+                let valid = self.emit(format!("icmp ult {idx}, {len}"));
+                let cont = self.fresh();
+                self.branch(&valid, &cont, "bounds");
+                self.label(&cont);
+                let slot = self.snapshot(&v);
+                self.element(&v.ty, &slot, &idx.operand)
+            }
+            Kind::Call(n, args) if n == "count" => {
+                let array = self.expr(&args[0]);
+                let Type::Array(_, len) = array.ty else {
+                    unreachable!("checked array")
+                };
+                Value {
+                    ty: Type::Integer,
+                    operand: len.to_string(),
+                }
+            }
             Kind::Text(text) => {
                 let symbol = self.fresh();
                 let len = text.len() + 1;
@@ -320,6 +375,34 @@ impl Builder<'_> {
                     terminated = true;
                     break;
                 }
+                Action::For(name, body) => {
+                    let Type::Array(_, len) = v.ty else {
+                        unreachable!("checked array")
+                    };
+                    let slot = self.snapshot(&v);
+                    let from = self.block.clone();
+                    let test = self.fresh();
+                    let start = self.fresh();
+                    let step = self.fresh();
+                    let end = self.fresh();
+                    let next = self.fresh();
+                    self.jump(&test);
+                    self.label(&test);
+                    let index = self.emit(format!("phi i64 [0, %{from}], [%{next}, %{step}]"));
+                    let valid = self.emit(format!("icmp ult i64 {index}, {len}"));
+                    self.branch(&valid, &start, &end);
+                    self.label(&start);
+                    let item = self.element(&v.ty, &slot, &index);
+                    self.vars.insert(name.clone(), item);
+                    if !self.statements(body, ensures) {
+                        self.jump(&step);
+                    }
+                    self.vars.remove(name);
+                    self.label(&step);
+                    writeln!(self.text, "  %{next} = add i64 {index}, 1").expect("write string");
+                    self.jump(&test);
+                    self.label(&end);
+                }
                 Action::Match(arms) => {
                     let Type::Record(name) = &v.ty else {
                         unreachable!("checked variant")
@@ -468,7 +551,7 @@ declare i32 @printf(i8*, ...)
             writeln!(b.text,"define i32 @main() {{\n  %value = call i8* @byg_{entry}()\n  call i32 @puts(i8* %value)\n  ret i32 0\n}}").expect("write string");
             return Ok(b.text);
         }
-        Type::Record(_) => unreachable!("checked main result"),
+        Type::Array(..) | Type::Record(_) => unreachable!("checked main result"),
         Type::Bool => "zext i1 %value to i64",
         Type::Integer => "add i64 %value, 0",
     };
@@ -522,7 +605,7 @@ pub fn execute(path: &Path, ty: &Type) -> Result<serde_json::Value> {
     stdout.read_to_end(&mut bytes)?;
     match status.code() {
         Some(44) => Err(Diagnostic::new("BYG3006", "postcondition failed")),
-        Some(43) => Err(Diagnostic::new("BYG3005", "text byte index outside bounds")),
+        Some(43) => Err(Diagnostic::new("BYG3005", "index outside bounds")),
         Some(0) if *ty == Type::Text => {
             let value = std::str::from_utf8(&bytes)
                 .ok()

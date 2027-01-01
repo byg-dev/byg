@@ -487,3 +487,83 @@ fn native_test_mode_rechecks_cached_interpreter_success() {
     assert_eq!(r["result"]["passed"], json!(["test_no_tickets"]));
     assert_eq!(r["result"]["reused"], json!([]));
 }
+
+#[test]
+fn arrays_are_values_and_iteration_takes_one_snapshot() {
+    compare(include_str!("../../examples/arrays.byg"), Ok(42));
+    compare(
+        r#"record Batch
+    names as Array<Text, 2>
+
+function flags() returns Array<Bool, 2>
+    return [true, false]
+
+function main() returns Integer
+    let batch = Batch(names = ["A", "B"])
+    variable numbers = [2, 4]
+    variable sum = 0
+    for n in numbers
+        set numbers = [10, 20]
+        for name in batch.names
+            if name == "B" and flags()[0]
+                set sum = sum + n
+    return sum + numbers[count(numbers) - 1]"#,
+        Ok(26),
+    );
+    compare(
+        "function main() returns Integer\n    for number in [42]\n        return number\n    return 0",
+        Ok(42),
+    );
+    for expr in ["[1, 2][-1]", "[3][1]", "count([9, [3][2]])"] {
+        compare(
+            &format!("function main() returns Integer\n    return {expr}"),
+            Err("BYG3005"),
+        );
+    }
+}
+
+#[test]
+fn arrays_reject_invalid_types_and_scopes() {
+    for statement in [
+        "return [1, true][0]",
+        "return [1][false]",
+        "return count(3)",
+        "return []",
+        "return [1] == [1]",
+        "for item in 1\n        return 2\n    return 3",
+        "for n in [1]\n        set n = 2\n    return 3",
+        "for n in [1]\n        let copy = n\n    return n",
+        "let n = 1\n    for n in [1]\n        return n\n    return 2",
+    ] {
+        let d = case(&format!("function main() returns Integer\n    {statement}"));
+        invoke(d.path(), &["check"], 1);
+    }
+    let d = case(
+        "function first(values as Array<Integer, 2>) returns Integer\n    return values[0]\nfunction main() returns Integer\n    return first([1])",
+    );
+    invoke(d.path(), &["check"], 1);
+}
+
+#[test]
+fn loop_calls_and_array_literals_track_transitive_behavior() {
+    let source = "function fee() returns Integer\n    return 1\nfunction add(n as Integer) returns Integer\n    return n + 2\nfunction test_price() returns Bool\n    for n in [fee()]\n        return [add(n)][0] == 3\n    return false\nfunction test_other() returns Bool\n    return true";
+    let d = case(source);
+    invoke(d.path(), &["test"], 0);
+    for changed in [
+        source.replace("return 1", "return 2"),
+        source.replace("+ 2", "+ 3"),
+    ] {
+        fs::write(d.path().join("main.byg"), changed).expect("edit");
+        let check = invoke(d.path(), &["check"], 0);
+        assert!(
+            check["result"]["reused"]
+                .as_array()
+                .expect("reused")
+                .contains(&json!("test_price"))
+        );
+        assert_eq!(
+            invoke(d.path(), &["test"], 1)["diagnostics"][0]["id"],
+            "BYG3003"
+        );
+    }
+}

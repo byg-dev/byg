@@ -2,12 +2,15 @@ module compiler.precedence
 
 # Precedence for ASCII single-character operators. Zero ends an expression.
 function single_operator(code as Integer) returns Integer
-    if code == 42 or code == 47
-        return 5
-    if code == 43 or code == 45
-        return 4
-    if code == 60 or code == 62
-        return 3
+    for symbol in [42, 47]
+        if code == symbol
+            return 5
+    for symbol in [43, 45]
+        if code == symbol
+            return 4
+    for symbol in [60, 62]
+        if code == symbol
+            return 3
     return 0
 
 function test_binding() returns Bool

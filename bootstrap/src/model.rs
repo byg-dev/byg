@@ -69,22 +69,28 @@ pub enum Type {
     Integer,
     Bool,
     Text,
+    Array(Box<Type>, usize),
     Record(String),
 }
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Array(item, len) => write!(f, "Array<{item}, {len}>"),
             Self::Record(name) => f.write_str(name),
             _ => write!(f, "{self:?}"),
         }
     }
 }
 impl Type {
+    pub fn scalar(&self) -> bool {
+        matches!(self, Self::Integer | Self::Bool | Self::Text)
+    }
     pub fn llvm(&self) -> String {
         match self {
             Self::Integer => "i64".into(),
             Self::Bool => "i1".into(),
             Self::Text => "i8*".into(),
+            Self::Array(item, len) => format!("[{len} x {}]", item.llvm()),
             Self::Record(n) => format!("%record.{n}"),
         }
     }
@@ -106,6 +112,7 @@ pub enum Action {
     Variable(String),
     Set(String),
     If(Vec<Statement>, Vec<Statement>),
+    For(String, Vec<Statement>),
     While(Vec<Statement>),
     Match(Vec<Arm>),
 }
@@ -130,6 +137,8 @@ pub struct Expr {
 }
 #[derive(Debug, Serialize)]
 pub enum Kind {
+    Array(Vec<Expr>),
+    Index(Box<Expr>, Box<Expr>),
     Text(String),
     Number(i64),
     Boolean(bool),
