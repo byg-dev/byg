@@ -567,3 +567,64 @@ fn loop_calls_and_array_literals_track_transitive_behavior() {
         );
     }
 }
+
+#[test]
+fn native_objects_distinguish_body_signature_and_layout_edits() {
+    let source = "record Price\n    amount as Integer\nfunction fee() returns Integer\n    return 2\nfunction price() returns Price\n    return Price(amount = fee())\nfunction main() returns Integer\n    return price().amount\nfunction unused() returns Integer\n    return 999";
+    let dir = case(source);
+    let run = || invoke(dir.path(), &["run"], 0)["result"].clone();
+    assert_eq!(
+        run()["codegen"]["compiled"],
+        json!(["fee", "main", "price"])
+    );
+    assert_eq!(run()["codegen"]["reused"], json!(["fee", "main", "price"]));
+    let edit = |s: &str| fs::write(dir.path().join("main.byg"), s).expect("edit");
+    let changed = source.replace("return 2", "return 42");
+    edit(&changed);
+    let result = run();
+    assert_eq!(result["value"], 42);
+    assert_eq!(result["codegen"]["compiled"], json!(["fee"]));
+    assert_eq!(result["codegen"]["reused"], json!(["main", "price"]));
+    let layout = changed
+        .replace("    amount", "    valid as Bool\n    amount")
+        .replace("Price(amount", "Price(valid = true, amount");
+    edit(&layout);
+    let result = run();
+    assert_eq!(result["value"], 42);
+    assert_eq!(result["codegen"]["compiled"], json!(["main", "price"]));
+    let signature = layout
+        .replace(
+            "fee() returns Integer\n    return 42",
+            "fee() returns Bool\n    return true",
+        )
+        .replace("valid = true, amount = fee()", "valid = fee(), amount = 43");
+    edit(&signature);
+    let result = run();
+    assert_eq!(result["value"], 43);
+    assert_eq!(result["codegen"]["reused"], json!(["main"]));
+    let fresh = invoke(dir.path(), &["run", "--release"], 0);
+    assert_eq!(fresh["result"]["value"], 43);
+    assert_eq!(fresh["result"]["codegen"]["mode"], "whole");
+    assert_eq!(fresh["result"]["codegen"]["reused"], json!([]));
+}
+
+#[test]
+fn corrupted_object_is_rebuilt_from_checked_source() {
+    let dir = case("function main() returns Text\n    return \"hello\"");
+    let run = || invoke(dir.path(), &["run"], 0)["result"].clone();
+    assert_eq!(run()["value"], "hello");
+    let first = |path: &Path| {
+        fs::read_dir(path)
+            .expect("cache")
+            .next()
+            .expect("entry")
+            .expect("read")
+            .path()
+    };
+    let version = first(&dir.path().join(".cache/byg/bootstrap"));
+    let object = first(&version.join("object"));
+    fs::write(object, b"corrupt").expect("truncate");
+    let rebuilt = run();
+    assert_eq!(rebuilt["value"], "hello");
+    assert_eq!(rebuilt["codegen"]["compiled"], json!(["main"]));
+}

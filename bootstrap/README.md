@@ -74,3 +74,15 @@ With a manifest, bare `check`, `inspect`, `lint`, `test`, `fmt` and `docs` scan 
 Use `byg inspect` with `symbol`, `callers`, `dependencies`, `effects` or `affected`, a function name and a file. Affected paths show which tests could observe an edit. Type results depend on the caller body and callee signatures. Passing pure interpreter tests additionally depend on transitive behavior. Positions and comments are excluded. Results are local to the compiler binary and lock inputs under `~/.cache/byg/bootstrap`. Set `BYG_NO_CACHE=1` for fresh verification. The local user owns this trust boundary.
 
 `byg fmt` compares the parsed program before writing. `byg docs` generates signatures and call relationships under `.byg/docs`. Both accept `--check`. The [JSON envelope](result.schema.json) uses one-based positions and zero when no position is available. Exit codes are 0 for success, 1 for rejection, 2 for usage, 3 for tool errors and 130 for handled cancellation. Run `byg --help` for current commands.
+
+### What a native edit reuses
+
+Debug `run` and `build` compile only functions reachable from `main`. Each has a separate object keyed by its definition, called signatures, referenced layouts, lock inputs, Byg executable and Clang driver plan. A body-only edit rebuilds that object. The caller can reuse its object while affected interpreter tests rerun. `--json` shows `result.codegen.compiled` and `result.codegen.reused`. The linker still runs on each build.
+
+The local object cache checks for corruption. It requires a trusted home directory and toolchain. Clang identification uses its reported version and effective invocation, without hashing the entire toolchain. Use `BYG_NO_CACHE=1` after replacing a toolchain in place with an identical reported identity. Release builds and native differential tests use a fresh, whole reachable module for cross-function optimization. Verification still parses every input file.
+
+### Reproduce the measurements
+
+Run `cargo test --release --locked --test measure -- --ignored --nocapture` from a clean checkout. The fixture starts with an empty private cache, 500 functions and 500 tests. The program measures fresh process invocations with JSON output. Each warm check must reuse all definitions. Each distinct logic edit must recheck exactly one definition or rerun one affected test. The test measurement uses an independent edit and includes type checking. Timings exclude writing source files.
+
+The second fixture compiles an optimized integer sum and times the resulting executable separately, including process startup and output. Every run must print 50000005000000. Both measurements are synthetic. Record hardware, background load and the emitted JSON when comparing runs.

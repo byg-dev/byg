@@ -175,9 +175,11 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
                 ))
             }
         }
-        "ir" => llvm::lower(&program, "main").map(|text| json!({"text":text})),
+        "ir" => llvm::lower(&program, &graph, "main").map(|text| json!({"text":text})),
         _ => native(
             &program,
+            &graph,
+            &cache,
             path,
             cmd,
             if args.contains(&"--release") {
@@ -211,7 +213,7 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
             return Err(Diagnostic::new("BYG3003", format!("{name} returned false")).at(f.line, 10));
         }
         if engine == Engine::Differential {
-            let ir = llvm::lower(program, name)?;
+            let ir = llvm::lower(program, graph, name)?;
             let dir = tempfile::tempdir()?;
             for opt in ["-O0", "-O3"] {
                 let exe = dir.path().join(format!("case{opt}"));
@@ -240,16 +242,23 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
     };
     Ok(json!({"passed":passed,"reused":reused,"engine":verified}))
 }
-fn native(program: &Program, path: &Path, cmd: &str, opt: &str) -> Result<Value> {
-    let ir = llvm::lower(program, "main")?;
+fn native(
+    program: &Program,
+    graph: &check::Graph,
+    cache: &Cache,
+    path: &Path,
+    cmd: &str,
+    opt: &str,
+) -> Result<Value> {
     let dir = tempfile::tempdir()?;
     let exe = dir.path().join("program");
-    llvm::compile(&ir, &exe, opt)?;
+    let codegen = crate::native::build(program, graph, cache, &exe, opt)?;
     if crate::cancelled() {
         return Err(Diagnostic::new("BYG9006", "cancelled"));
     }
     if cmd == "run" {
-        return llvm::execute(&exe, &program.functions["main"].result).map(|v| json!({"value":v}));
+        return llvm::execute(&exe, &program.functions["main"].result)
+            .map(|v| json!({"value":v,"codegen":codegen}));
     }
     let target = workspace::output(path, "bin")?;
     fs::create_dir_all(&target)?;
@@ -257,7 +266,7 @@ fn native(program: &Program, path: &Path, cmd: &str, opt: &str) -> Result<Value>
     let tmp = tempfile::NamedTempFile::new_in(&target)?;
     fs::copy(exe, tmp.path())?;
     tmp.persist(&output).map_err(|e| e.error)?;
-    Ok(json!({"artifact":output,"optimization":opt}))
+    Ok(json!({"artifact":output,"optimization":opt,"codegen":codegen}))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

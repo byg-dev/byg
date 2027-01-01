@@ -1,4 +1,5 @@
 //! Direct LLVM lowering for checked, immutable SSA values.
+use crate::check::Graph;
 use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result, Statement, Type};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -470,7 +471,7 @@ impl Builder<'_> {
         self.slots = slots;
         terminated
     }
-    fn function(&mut self, n: &str) {
+    fn function(&mut self, n: &str, linkage: &str) {
         let f = &self.program.functions[n];
         let mut args = Vec::new();
         self.vars.clear();
@@ -484,7 +485,7 @@ impl Builder<'_> {
         }
         writeln!(
             self.text,
-            "define internal {} @byg_{n}({}) {{",
+            "define {linkage} {} @byg_{n}({}) {{",
             f.result.llvm(),
             args.join(", ")
         )
@@ -505,7 +506,15 @@ impl Builder<'_> {
     }
 }
 
-pub fn lower(p: &Program, entry: &str) -> Result<String> {
+pub fn lower(p: &Program, graph: &Graph, entry: &str) -> Result<String> {
+    module(p, graph, entry, false)
+}
+
+pub fn object_ir(p: &Program, graph: &Graph, name: &str) -> Result<String> {
+    module(p, graph, name, true)
+}
+
+fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<String> {
     let f = p.functions.get(entry).ok_or_else(|| {
         Diagnostic::new(
             "BYG2007",
@@ -542,10 +551,32 @@ declare i32 @printf(i8*, ...)
             .join(", ");
         writeln!(b.text, "%record.{name} = type {{ {types} }}").expect("write string");
     }
-    for n in p.functions.keys() {
-        b.function(n)
+    if separate {
+        for name in &graph.calls[entry] {
+            let callee = &p.functions[name];
+            let params = callee
+                .params
+                .iter()
+                .map(|(_, ty)| ty.llvm())
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(
+                b.text,
+                "declare {} @byg_{name}({params})",
+                callee.result.llvm()
+            )
+            .expect("write string");
+        }
+        b.function(entry, "hidden");
+    } else {
+        for name in graph.reachable(entry) {
+            b.function(name, "internal");
+        }
     }
     b.text.push_str(&b.literals);
+    if separate && entry != "main" {
+        return Ok(b.text);
+    }
     let conversion = match f.result {
         Type::Text => {
             writeln!(b.text,"define i32 @main() {{\n  %value = call i8* @byg_{entry}()\n  call i32 @puts(i8* %value)\n  ret i32 0\n}}").expect("write string");

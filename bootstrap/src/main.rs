@@ -4,6 +4,7 @@ mod cli;
 mod interpreter;
 mod llvm;
 mod model;
+mod native;
 mod parser;
 mod precedence;
 mod workspace;

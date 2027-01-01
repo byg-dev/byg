@@ -6,8 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default, Serialize)]
 pub struct Graph {
     pub calls: BTreeMap<String, BTreeSet<String>>,
+    #[serde(skip)]
+    callers: BTreeMap<String, BTreeSet<String>>,
     pub checked: Vec<String>,
     pub reused: Vec<String>,
+    #[serde(skip)]
+    pub definitions: BTreeMap<String, String>,
     pub behavior: BTreeMap<String, String>,
 }
 
@@ -443,7 +447,6 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
 pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Diagnostic>> {
     let mut graph = Graph::default();
     let mut errors = Vec::new();
-    let mut keys = BTreeMap::new();
     let layouts = layouts(p, cache).map_err(|e| vec![e])?;
     for (name, f) in &p.functions {
         let mut types = BTreeSet::new();
@@ -459,10 +462,17 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
             .map(|n| p.functions.get(n).map(|d| d.signature(n)))
             .collect();
         for dep in &deps {
-            if let Some(target) = p.functions.get(dep)
-                && let Type::Record(n) = &target.result
-            {
-                types.insert(n.clone());
+            if let Some(target) = p.functions.get(dep) {
+                for ty in target
+                    .params
+                    .iter()
+                    .map(|(_, ty)| ty)
+                    .chain([&target.result])
+                {
+                    if let Type::Record(n) = ty {
+                        types.insert(n.clone());
+                    }
+                }
             }
         }
         let mut inputs = Vec::new();
@@ -489,30 +499,49 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
             cache.record("type", &key)
         }
         graph.calls.insert(name.clone(), deps);
-        keys.insert(name, key);
+        graph.definitions.insert(name.clone(), key);
     }
     if !errors.is_empty() {
         return Err(errors);
     }
-    // Limit call depth before entering the recursive reference evaluator.
-    for _ in 0..64 {
-        let mut ready = Vec::new();
-        for (n, deps) in &graph.calls {
-            if graph.behavior.contains_key(n) {
-                continue;
-            }
-            if let Some(inputs) = deps
-                .iter()
-                .map(|d| graph.behavior.get(d))
-                .collect::<Option<Vec<_>>>()
-            {
-                ready.push((n.clone(), cache.digest(&(&keys[n], inputs))));
+    // Each edge advances once. A caller becomes ready only after its last
+    // dependency has a behavior key. The maximum dependency depth follows it.
+    let mut pending = BTreeMap::new();
+    let mut queue = std::collections::VecDeque::new();
+    for (name, deps) in &graph.calls {
+        pending.insert(name, (deps.len(), 1usize));
+        if deps.is_empty() {
+            queue.push_back(name);
+        }
+        for dep in deps {
+            graph
+                .callers
+                .entry(dep.clone())
+                .or_default()
+                .insert(name.clone());
+        }
+    }
+    while let Some(name) = queue.pop_front() {
+        let depth = pending[name].1;
+        if depth > 64 {
+            continue;
+        }
+        let inputs = graph.calls[name]
+            .iter()
+            .map(|d| &graph.behavior[d])
+            .collect::<Vec<_>>();
+        graph.behavior.insert(
+            name.clone(),
+            cache.digest(&(&graph.definitions[name], inputs)),
+        );
+        for caller in graph.callers.get(name).into_iter().flatten() {
+            let (remaining, max_depth) = pending.get_mut(caller).expect("known caller");
+            *max_depth = (*max_depth).max(depth + 1);
+            *remaining -= 1;
+            if *remaining == 0 {
+                queue.push_back(caller);
             }
         }
-        if ready.is_empty() {
-            break;
-        }
-        graph.behavior.extend(ready);
     }
     if let Some((n, f)) = p
         .functions
@@ -531,6 +560,17 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
 }
 
 impl Graph {
+    pub fn reachable<'a>(&'a self, root: &'a str) -> BTreeSet<&'a str> {
+        let mut pending = vec![root];
+        let mut seen = BTreeSet::new();
+        while let Some(name) = pending.pop() {
+            if seen.insert(name) {
+                pending.extend(self.calls[name].iter().map(String::as_str));
+            }
+        }
+        seen
+    }
+
     pub fn query(&self, p: &Program, kind: &str, name: &str) -> Result<serde_json::Value> {
         use serde_json::json;
         if kind == "symbol"
@@ -545,9 +585,11 @@ impl Graph {
             .get(name)
             .ok_or_else(|| Diagnostic::new("BYG2008", format!("unknown symbol {name}")))?;
         let callers = |n: &str| {
-            self.calls
-                .iter()
-                .filter_map(|(caller, deps)| deps.contains(n).then_some(caller.as_str()))
+            self.callers
+                .get(n)
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
                 .collect::<Vec<_>>()
         };
         let answer = match kind {

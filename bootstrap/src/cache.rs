@@ -51,13 +51,35 @@ impl Cache {
             == Some(key)
     }
     pub fn record(&self, kind: &str, key: &str) {
+        self.write(kind, key, key.as_bytes());
+    }
+    // A checksum binds bytes to the requested key and catches truncation or
+    // misplaced files. The cache must still be private to the invoking user.
+    fn checksum(key: &str, bytes: &[u8]) -> [u8; 32] {
+        Sha256::new()
+            .chain_update(key)
+            .chain_update(bytes)
+            .finalize()
+            .into()
+    }
+    pub fn read_object(&self, key: &str) -> Option<Vec<u8>> {
+        let data = fs::read(self.path("object", key)?).ok()?;
+        let (checksum, object) = data.split_at_checked(32)?;
+        (checksum == Self::checksum(key, object)).then(|| object.to_vec())
+    }
+    pub fn record_object(&self, key: &str, object: &[u8]) {
+        let mut data = Self::checksum(key, object).to_vec();
+        data.extend_from_slice(object);
+        self.write("object", key, &data);
+    }
+    fn write(&self, kind: &str, key: &str, data: &[u8]) {
         let Some(path) = self.path(kind, key) else {
             return;
         };
         let Some(dir) = path.parent() else { return };
         if fs::create_dir_all(dir).is_ok()
             && let Ok(mut temp) = tempfile::NamedTempFile::new_in(dir)
-            && temp.write_all(key.as_bytes()).is_ok()
+            && temp.write_all(data).is_ok()
         {
             let _ = temp.persist(path);
         }
