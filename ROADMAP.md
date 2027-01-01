@@ -11,13 +11,15 @@ Design every part of Byg together from day one. Build in dependency order. Verif
 - [ ] Define readable syntax, value semantics, ownership, effects, failures, contracts and task lifetimes. Include accepted and rejected examples and ask unfamiliar readers to predict outcomes.
 - [ ] Agree on stable definition identities and how signatures, bodies, schemas, policies and evidence change independently. Include documentation, packages and deployment plans in the graph from the start.
 - [ ] Specify the versioned API profile, capabilities, authorization boundaries, transaction and delivery guarantees, audit requirements and compatibility rules.
-- [ ] Choose the bootstrap language, initial targets, source extension and reference execution model. Set no-op and body-edit measurement targets before implementation.
+- [ ] Define the Byg subset and dependencies needed to compile the production compiler with the Rust bootstrap. Identify the first compiler modules to exercise it.
+- [ ] Confirm initial targets, source extension and reference execution model. Set no-op and body-edit measurement targets before implementation.
 
 ### Dependencies and evidence
 
 | Area | Builds on | How we verify it |
 | --- | --- | --- |
 | Language and native compiler | Grammar, types, ownership and intermediate representation | Compare a reference interpreter with debug and optimized LLVM output. Check ABI, source locations and allocation budgets. Linux x86-64 is the proposed first target. |
+| [Self-hosting](docs/DECISIONS.md#byg-will-compile-itself) | Rust bootstrap, compiler source in Byg, runtime, standard library and LLVM interface | Build from a clean checkout, compare Stage 1 and Stage 2 behavior and verify repeatable self-compilation. Benchmark edits to Byg's own compiler. |
 | Runtime and standard library | Value layout, effects and task lifetimes | Exercise cancellation, backpressure, deterministic cleanup and bounded resource use. Run standalone programs without service infrastructure. |
 | CLI, editor, formatting and lint | Shared syntax tree, type information and diagnostics | Compare human and machine output, check formatting preserves behavior and review proposed fixes against rejected examples. |
 | Package manager and plugins | Module identity, capability grants and version rules | Reproduce an offline locked build and reject missing inputs, unauthorized effects or providers with insufficient guarantees. |

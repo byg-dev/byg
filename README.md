@@ -35,6 +35,7 @@ Ten minutes is a policy choice. For this operation to compile, the reservation l
 
 - **Readability is a requirement.** A reader should be able to predict what an ordinary service does from the source and its declared policies. If that requires studying generated infrastructure, the design needs work.
 - **Readable code can run natively.** A dedicated frontend checks types, ownership, effects and contracts before lowering to LLVM. Ordinary values need no tracing garbage collector.
+- **Byg should compile itself.** A small compiler written in Rust will build the first compiler written in Byg. That compiler will then rebuild itself using LLVM. The [bootstrap plan](docs/DECISIONS.md#byg-will-compile-itself) keeps the entire path reproducible.
 - **A small edit can stay small.** Track dependencies down to individual definitions. Explain every reused result and widen verification whenever the evidence is incomplete.
 - **One contract can serve many clients.** Use canonical Protobuf schemas, Google API Improvement Proposals and ConnectRPC. Existing clients should be able to call a Byg service without a rewrite.
 - **Documentation can keep up with code.** Generate Markdown and compatibility reports from the same facts the compiler checks. Leave design rationale to people.

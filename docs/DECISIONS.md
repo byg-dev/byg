@@ -33,11 +33,32 @@ Use indentation, a small vocabulary and one canonical spelling. Infer routine in
 
 ## Byg owns its semantics
 
-Build a dedicated parser, semantic model, checker, typed intermediate representation, runtime and standard library. Lower checked programs to LLVM for native code generation. A bootstrap language is an implementation choice. User programs must never depend on translation through another high-level language.
+Build a dedicated parser, semantic model, checker, typed intermediate representation, runtime and standard library. Lower checked programs directly to LLVM for native code generation. The language used to implement the compiler does not change the meaning of a Byg program.
 
 Ordinary values have one owner. A plain parameter borrows for reading, `change` grants exclusive access for the call, and `take` transfers ownership. Infer lifetimes where safe and explain rejected access at the relevant source locations. Explicit shared ownership and opt-in managed regions come later. They must respect allocation and garbage-collection boundaries.
 
 Effects expose access to storage, clocks, network, randomness, secrets and other capabilities. Every declared failure must be handled or propagated. Scoped tasks finish or cancel before their owner exits. Show which invariants have proofs, which have runtime checks and which remain unverified.
+
+## Byg will compile itself
+
+Self-hosting is an architectural requirement from day one. The production compiler will be written in Byg. Rust provides the starting point. LLVM remains the native backend throughout. These stages describe how to build a compiler, independently of the platform delivery schedule.
+
+| Stage | What runs | What it builds |
+| --- | --- | --- |
+| 0 | A pinned Rust toolchain | A small native Byg compiler written in Rust that emits LLVM IR |
+| 1 | The Stage 0 compiler | The first native build of the production compiler from its Byg source |
+| 2 | The Stage 1 compiler | A fresh build of the same production compiler from the same Byg source |
+
+Keep Stage 0 small by specifying the subset of Byg needed to build the compiler and its dependencies. Include the required runtime, standard library and LLVM interface in the build plan. Every feature used by the compiler must be available to the compiler building it. Exercise this rule early with real compiler modules. Stage 0 must diagnose unsupported constructs explicitly.
+
+### How to verify the handoff
+
+1. **Start clean.** Build from a checkout with no installed Byg compiler or existing build cache. Pin the source revision, Rust toolchain, LLVM, linker, dependencies, target and build options. Record commands and artifact digests.
+2. **Compare behavior.** Give Stages 1 and 2 the same independently maintained valid and invalid programs. Check acceptance, diagnostic codes and spans, observable program output and failures against expected results. Include the compiler's own source. A discrepancy blocks the handoff.
+3. **Check reproducibility separately.** Have Stage 2 rebuild the same source with identical inputs. Compare that artifact with Stage 2 byte for byte on the reproducible target. Repeat the clean bootstrap in a separate checkout. Record and investigate any difference. Matching binaries alone cannot rule out a compiler bug shared by both builds.
+4. **Measure everyday work.** Edit one compiler function, then a shared type. Compare warm checks, affected tests and generated documentation with clean runs. Track latency, memory, rechecked definitions and reuse reasons. Review whether compiler engineers can express ordinary operations clearly in Byg.
+
+After the handoff, develop the production compiler in Byg. Keep the Rust bootstrap source and the pinned path to each release available. When the compiler starts using a newer language feature, preserve a reproducible route from Stage 0 through any required intermediate compiler versions. A new checkout must never depend on an unexplained prebuilt Byg binary.
 
 ## New projects follow one path
 

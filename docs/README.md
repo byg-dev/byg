@@ -2,7 +2,9 @@
 
 The [January 1, 2027 specification](SPECIFICATION.md) is preserved as written. Its version, **0.2**, identifies a design document. It does not identify a compiler release.
 
-Three decisions supersede its opening note and the private-repository recommendation in section 24. The language is **Byg**, the command is **`byg`**, and development is **public under Apache 2.0**. Read `lang` in the original examples as `byg`. The proposed source extension is `.byg`.
+The language is **Byg**, the command is **`byg`**, and development is **public under Apache 2.0**. Read `lang` in the original examples as `byg`. The proposed source extension is `.byg`.
+
+The [self-hosting decision](DECISIONS.md#byg-will-compile-itself) settles the bootstrap choice left open in sections 17 and 24. Rust builds the initial compiler. The production compiler will be written in Byg and target LLVM. This commitment applies from the start of the roadmap, including the early compiler design.
 
 | Document | Role |
 | --- | --- |

@@ -11,6 +11,9 @@ Design the whole platform together. Build in dependency order and verify each
 component continuously. Reference applications validate the design without
 limiting scope. Require readable source and never infer business intent.
 
+Plan for self-hosting from day one. Rust bootstraps the compiler written in
+Byg. Keep LLVM as the native backend and preserve a clean source rebuild path.
+
 Keep illustrative syntax distinct from supported behavior. Include a positive
 case and a rejection case with proposed language rules. Never claim a benchmark,
 proof or integration without evidence. Keep private operational details out of
