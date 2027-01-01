@@ -122,6 +122,7 @@ cd examples/store
 byg test --native
 byg run services/tickets -- 3
 byg inspect affected packages.pricing.total --json
+byg cache status
 byg test --json
 ```
 
@@ -212,6 +213,12 @@ Use `byg inspect` with `symbol`, `callers`, `dependencies`, `effects` or `affect
 `byg changes BEFORE AFTER` accepts two files or directories under the same selection rules as `check`. For example, `byg changes examples/loops.byg examples/sort.byg` prints Markdown. Add `--json` for the individual changes, declarations to review, input changes and affected tests. The command checks both snapshots and reports changes to definitions, signatures, layouts and bodies. It excludes comments, positions and literal contents from the report. A literal edit still counts as a body edit.
 
 Affected definitions include transitive callers. The test list predicts which current tests depend on changed behavior. Run `byg test` to execute tests. The comparison uses the current compiler for both snapshots. It does not resolve Git revisions, verify wire compatibility, infer intent or certify a release.
+
+### Preview an edit
+
+Run `byg cache status` in a workspace or select one file or directory. The command performs semantic checks without publishing their results or executing tests. It shows which pure test results are reusable in the default interpreter mode. Native suites always run in full. An empty cache, evicted key or corrupted entry produces a miss.
+
+`--json` includes `types.checked`, `types.reused`, `tests.wouldReuse` and `tests.wouldRun`. Each test that would run has a reason and a list of reachable definitions whose inputs differ from the last successful suite for this selection. Inputs include the definition itself, called signatures and referenced layouts. A missing comparison baseline yields `null`. The comparison is advisory. Only a matching pass for the entire transitive behavior authorizes reuse.
 
 ### What a native edit reuses
 

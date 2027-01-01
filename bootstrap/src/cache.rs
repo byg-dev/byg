@@ -8,12 +8,14 @@ use std::path::PathBuf;
 pub struct Cache {
     dir: Option<PathBuf>,
     context: String,
+    read_only: bool,
 }
 impl Cache {
     pub fn disabled() -> Self {
         Self {
             dir: None,
             context: String::new(),
+            read_only: true,
         }
     }
     pub fn new(context: String) -> Self {
@@ -25,7 +27,18 @@ impl Cache {
                 .map(|p| p.join(".cache/byg/bootstrap"))
                 .filter(|p| p.is_absolute())
         };
-        Self { dir, context }
+        Self {
+            dir,
+            context,
+            read_only: false,
+        }
+    }
+    pub fn preview(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+    pub fn available(&self) -> bool {
+        self.path("type", "0").is_some()
     }
     pub fn digest(&self, input: &impl Serialize) -> String {
         let bytes = serde_json::to_vec(&(&self.context, input))
@@ -66,6 +79,9 @@ impl Cache {
         (checksum == Self::checksum(key, object)).then(|| object.to_vec())
     }
     pub fn record_blob(&self, kind: &str, key: &str, object: &[u8]) {
+        if self.read_only {
+            return;
+        }
         let mut data = Self::checksum(key, object).to_vec();
         data.extend_from_slice(object);
         self.write(kind, key, &data);

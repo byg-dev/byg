@@ -13,7 +13,7 @@ const HELP: &str = "Byg · native bootstrap
   byg init [--dry-run]                create a standalone program here
   byg check [FILE]                    verify types and contracts' shape
   byg explain CODE                    explain a diagnostic and suggest a next step
-  byg changes BEFORE AFTER            compare checked sources and list affected tests
+  byg cache status [FILE]             preview local check and test reuse without writing\n  byg changes BEFORE AFTER            compare checked sources and list affected tests
   byg inspect affected packages.NAME.FUNCTION  trace tests across a workspace
   byg inspect [FILE]                  show calls, checks and behavior keys
   byg inspect QUERY NAME [FILE]       symbol, callers, dependencies, effects or affected
@@ -73,6 +73,9 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         return crate::changes::compare(&snapshot(before)?, &snapshot(after)?)
             .map_err(|error| vec![error]);
     }
+    if cmd == "cache" && positional.next() != Some("status") {
+        return Err(vec![usage("expected cache status [FILE]")]);
+    }
     let mut file = positional.next();
     let mut query = None;
     if cmd == "inspect"
@@ -90,6 +93,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
             "init"
                 | "lock"
                 | "check"
+                | "cache"
                 | "inspect"
                 | "interpret"
                 | "run"
@@ -150,7 +154,10 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         && Path::new("byg.toml")
             .try_exists()
             .map_err(|e| vec![Diagnostic::from(e)])?
-        && matches!(cmd, "check" | "inspect" | "test" | "lint" | "docs" | "fmt")
+        && matches!(
+            cmd,
+            "cache" | "check" | "inspect" | "test" | "lint" | "docs" | "fmt"
+        )
     {
         return verify_workspace(cmd, mode, engine);
     }
@@ -161,6 +168,11 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         return Ok(json!({"files":files}));
     }
     let cache = Cache::new(context.lock);
+    let cache = if cmd == "cache" {
+        cache.preview()
+    } else {
+        cache
+    };
     let graph = check::analyze(&program, &cache)?;
     if matches!(cmd, "run" | "interpret")
         && let Some(main) = program.functions.get("main")
@@ -183,7 +195,8 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     match cmd {
         "check" | "inspect" => Ok(json!(graph)),
         "lint" => Ok(json!({"files":files})),
-        "test" => tests(&program, &graph, &cache, engine),
+        "test" => tests(&program, &graph, &cache, engine, &files),
+        "cache" => Ok(crate::status::report(&cache, &files, &program, &graph)),
         "docs" => workspace::docs(path, &program, &graph, args.contains(&"--check")),
         "interpret" => {
             if program.functions.contains_key("main") {
@@ -220,7 +233,13 @@ enum Engine {
     Differential,
 }
 
-fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine) -> Result<Value> {
+fn tests(
+    program: &Program,
+    graph: &check::Graph,
+    cache: &Cache,
+    engine: Engine,
+    files: &[PathBuf],
+) -> Result<Value> {
     let mut passed = Vec::new();
     let mut passes = cache.passes("test");
     let mut reused = Vec::new();
@@ -269,6 +288,7 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
         }
     }
     passes.publish();
+    crate::status::remember(cache, files, graph);
     let verified = match engine {
         Engine::Reference => "interpreter",
         Engine::Differential => "interpreter+native-debug+native-release",
@@ -457,6 +477,11 @@ fn verify_workspace(
     let single = |e| vec![e];
     let context = workspace::verify(Path::new("main.byg")).map_err(single)?;
     let cache = Cache::new(context.lock.clone());
+    let cache = if cmd == "cache" {
+        cache.preview()
+    } else {
+        cache
+    };
     if context.groups.is_empty() {
         return Err(vec![Diagnostic::new(
             "BYG4008",
@@ -484,11 +509,13 @@ fn verify_workspace(
                 workspace::docs(&dir.join("main.byg"), &program, &graph, mode == Mode::Check)
                     .map_err(single)?;
             result.insert(dir, artifact);
+        } else if cmd == "cache" {
+            result.insert(dir, crate::status::report(&cache, files, &program, &graph));
         } else if cmd == "test" {
             if program.functions.keys().any(|n| n.starts_with("test_")) {
                 result.insert(
                     dir,
-                    tests(&program, &graph, &cache, engine).map_err(single)?,
+                    tests(&program, &graph, &cache, engine, files).map_err(single)?,
                 );
             }
         } else {
@@ -500,6 +527,20 @@ fn verify_workspace(
             "BYG3004",
             "no test_ functions found in the workspace",
         )]);
+    }
+    if cmd == "cache" {
+        let text = result
+            .iter()
+            .map(|(dir, report)| {
+                format!(
+                    "{}\n{}",
+                    dir.display(),
+                    report["text"].as_str().unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        return Ok(json!({"text":text,"groups":result,"checked":checked,"reused":reused}));
     }
     Ok(json!({"groups":result,"checked":checked,"reused":reused}))
 }

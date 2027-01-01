@@ -12,6 +12,7 @@ mod native;
 mod ownership;
 mod parser;
 mod precedence;
+mod status;
 mod workspace;
 
 use model::Diagnostic;

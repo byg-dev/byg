@@ -1500,3 +1500,70 @@ function main() returns Integer
         );
     }
 }
+
+#[test]
+fn preview_explains_misses_without_running_tests_or_warming_the_cache() {
+    let source = "function rate() returns Integer\n    return 3\nfunction fee() returns Integer\n    return rate() * 2\nfunction test_price() returns Bool\n    return fee() == 6\nfunction test_extra() returns Bool\n    return true\nfunction test_time() returns Bool\n    needs clock\n    return unix_seconds() > 0";
+    let dir = case(source);
+    let d = dir.path();
+    let preview = || invoke(d, &["cache", "status"], 0)["result"].clone();
+    let cold = preview();
+    assert_eq!(cold["hasBaseline"], false);
+    assert_eq!(
+        cold["tests"]["wouldRun"]["test_price"]["reason"],
+        "NO_MATCHING_PASS"
+    );
+    assert!(!d.join(".cache").exists());
+    assert_eq!(preview(), cold);
+    invoke(d, &["test"], 0);
+    let warm = preview();
+    assert_eq!(warm["types"]["checked"], json!([]));
+    assert_eq!(
+        warm["tests"]["wouldReuse"],
+        json!(["test_extra", "test_price"])
+    );
+    assert_eq!(
+        warm["tests"]["wouldRun"]["test_time"]["reason"],
+        "CLOCK_REQUIRED"
+    );
+    fs::write(d.join("main.byg"), source.replace("return 3", "return 4")).expect("change rate");
+    let edit = preview();
+    assert_eq!(edit["types"]["checked"], json!(["rate"]));
+    assert_eq!(
+        edit["tests"]["wouldRun"]["test_price"]["changedDefinitionInputs"],
+        json!(["rate"])
+    );
+    assert_eq!(edit["tests"]["wouldReuse"], json!(["test_extra"]));
+    assert_eq!(invoke(d, &["test"], 1)["diagnostics"][0]["id"], "BYG3003");
+    let after = preview();
+    assert_eq!(after["types"]["checked"], json!([]));
+    assert_eq!(after["tests"], edit["tests"]);
+    fs::write(d.join("main.byg"), source).expect("revert");
+    assert_eq!(preview(), warm);
+    invoke(d, &["cache"], 2);
+    invoke(d, &["cache", "status", "--native"], 2);
+}
+
+#[test]
+fn cache_preview_covers_workspace_groups_and_does_not_publish_test_results() {
+    let dir = pricing_workspace();
+    let d = dir.path();
+    invoke(d, &["test"], 0);
+    let base = d.join("packages/rates/base/logic.byg");
+    fs::write(
+        &base,
+        fs::read_to_string(&base)
+            .expect("source")
+            .replace("14", "16"),
+    )
+    .expect("change rate");
+    let preview = invoke(d, &["cache", "status"], 0);
+    let orders = &preview["result"]["groups"]["./services/orders"];
+    assert_eq!(
+        orders["tests"]["wouldRun"]["test_total"]["changedDefinitionInputs"],
+        json!(["price"])
+    );
+    let actual = invoke(d, &["test", "services/orders"], 0);
+    assert_eq!(actual["result"]["reused"], orders["tests"]["wouldReuse"]);
+    assert_eq!(actual["result"]["passed"], json!(["test_total"]));
+}

@@ -32,6 +32,7 @@ byg run examples/hello.byg
 byg run examples/decision.byg --release
 byg test examples/inventory --native
 byg inspect affected hold examples/inventory --json
+byg cache status examples/inventory
 ```
 
 [The inventory example](examples/inventory/inventory.byg) keeps the total number of seats constant when a buyer places a hold.
@@ -44,7 +45,7 @@ function hold(stock as Inventory, quantity as Integer) returns Inventory
     return Inventory(available = stock.available - quantity, held = stock.held + quantity)
 ```
 
-The last command shows which tests depend on `hold`.
+`byg inspect affected` traces the tests that depend on `hold`. After an edit, `byg cache status` explains which tests would run again. For a [multi-package example](bootstrap/README.md#shared-code-in-a-monorepo), trace a price change from a shared package through checkout.
 
 ## Two buyers. One ticket.
 
