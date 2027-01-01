@@ -43,7 +43,12 @@ jobs:
           "$CARGO_TARGET_DIR/release/byg" docs examples/tickets.byg
           "$CARGO_TARGET_DIR/release/byg" docs examples/tickets.byg --check
           test "$("$CARGO_TARGET_DIR/release/byg" run examples/tickets.byg --release)" = 42
-          "$CARGO_TARGET_DIR/release/byg" test compiler --native --json
+          (
+            cd compiler
+            "$CARGO_TARGET_DIR/release/byg" lock --check
+            "$CARGO_TARGET_DIR/release/byg" lint
+            "$CARGO_TARGET_DIR/release/byg" test --native --json
+          )
           "$CARGO_TARGET_DIR/release/byg" test runtime --native --json
           (
             cd examples/store

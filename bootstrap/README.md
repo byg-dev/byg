@@ -35,7 +35,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 | `byg test examples/inventory --native` | Multiple files, immutable records and runtime contracts |
 | `byg run examples/decision.byg` | A closed variant and exhaustive handling of every case |
 | `byg run compiler -- 'let seats = [1, 2]'` | Count the tokens on a source line with a Byg program |
-| `byg test compiler --native` | The rules used to classify identifier characters and rank operators |
+| `(cd compiler && byg test --native)` | Check the lexer, operator rules and Byg-written arithmetic compiler |
 
 The default test engine interprets pure tests and reuses matching passes. `--native` runs each test again from source. It compiles the suite and its reachable dependencies once at `-O0` and once at `-O3`, then runs both binaries. A test must return true in all three modes. The Rust conformance suite adds separate expected outputs and diagnostics.
 
@@ -79,7 +79,22 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `require` checks a Boolean predicate when reached. Put `ensure` clauses before executable statements. They can refer to the parameters and `result`, and run on every successful return. These checks are dynamic.
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. The byte validator is [written in Byg](../runtime/utf8.byg). Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
-The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/lexer.byg). The Rust parser consumes those tables for user code. The Byg implementation of `next_token` returns both the spelling and its byte range. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. Parsing, type checking and LLVM lowering still run in Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+The Rust seed parser reads [operator rules](../compiler/packages/frontend/precedence.byg) and [character rules](../compiler/packages/frontend/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/packages/frontend/lexer.byg). The Rust parser consumes those tables for user code. The Byg implementation of `next_token` returns both the spelling and its byte range. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. Parsing, type checking and LLVM lowering still run in Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+
+## Compile a program with a compiler written in Byg
+
+The [arithmetic compiler](../compiler/services/emit) shares the lexer and precedence rules with the Rust bootstrap. It reads a canonical entry point from one argument, checks the expression and writes LLVM IR. Try it from the repository root.
+
+```sh
+byg build compiler/services/emit --release
+out=compiler/services/emit/.byg
+"$out/bin/main" 'function main() returns Integer
+    return 40 + 6 / 3' > "$out/answer.ll"
+clang -O3 "$out/answer.ll" -o "$out/answer"
+"$out/answer"
+```
+
+The result is `42`. The current subset accepts a single `return` with signed decimal Integer literals and `+`, `-`, `*` or `/`. Unsupported input exits with `InvalidInput` (65). The generated program checks overflow and division by zero (42). The Rust conformance tests link the emitted IR at both optimization levels and compare the results with independent expectations. Compiling the compiler itself still requires the Rust bootstrap.
 
 ## Standard modules
 

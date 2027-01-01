@@ -1,0 +1,64 @@
+use packages.frontend
+use standard.numbers
+
+# Each fragment owns its instructions and names the operand they compute.
+record Fragment
+    code as Text
+    operand as Text
+    end as Integer
+
+function literal(line as Text, start as Integer) returns Fragment
+    fails InvalidInput
+    let token = next_token(line, start)
+    variable last = token
+    variable spelling = token.spelling
+    if spelling == "-"
+        set last = next_token(line, token.end)
+        set spelling = join(["-", last.spelling])
+    let value = parse_integer(spelling)
+    return Fragment(code = "", operand = decimal(value), end = last.end)
+
+function operation(symbol as Text) returns Text
+    fails InvalidInput
+    if symbol == "+"
+        return "@add"
+    if symbol == "-"
+        return "@sub"
+    if symbol == "*"
+        return "@mul"
+    if symbol == "/"
+        return "@div"
+    fail InvalidInput
+
+function combine(left as Fragment, operator as Token, right as Fragment) returns Fragment
+    fails InvalidInput
+    let name = join(["%v", decimal(operator.start)])
+    let instruction = join(["  ", name, " = call i64 ", operation(operator.spelling), "(i64 ", left.operand, ", i64 ", right.operand, ")\n"])
+    return Fragment(code = join([left.code, right.code, instruction]), operand = name, end = right.end)
+
+function rank(token as Token) returns Integer
+    if byte_count(token.spelling) == 1
+        return single_operator(byte_at(token.spelling, 0))
+    return 0
+
+function product(line as Text, start as Integer) returns Fragment
+    fails InvalidInput
+    variable left = literal(line, start)
+    variable operator = next_token(line, left.end)
+    while rank(operator) == 5
+        let right = literal(line, operator.end)
+        set left = combine(left, operator, right)
+        set operator = next_token(line, left.end)
+    return left
+
+function expression(line as Text) returns Fragment
+    fails InvalidInput
+    require token_count(line) < 256 otherwise InvalidInput
+    variable left = product(line, 0)
+    variable operator = next_token(line, left.end)
+    while rank(operator) == 4
+        let right = product(line, operator.end)
+        set left = combine(left, operator, right)
+        set operator = next_token(line, left.end)
+    require operator.spelling == "" otherwise InvalidInput
+    return left

@@ -12,7 +12,9 @@ pub fn lookup(code: u8) -> u8 {
     TABLE.get().map_or(0, |t| t[usize::from(code)])
 }
 pub fn initialize() -> Result<(), Vec<Diagnostic>> {
-    let p = parser::parse(include_str!("../../compiler/precedence.byg"))?;
+    let p = parser::parse(include_str!(
+        "../../compiler/packages/frontend/precedence.byg"
+    ))?;
     check::analyze(&p, &Cache::disabled())?;
     let mut interpreter = Interpreter::new(&p);
     let mut table = [0; 128];
@@ -54,8 +56,10 @@ impl Lexer {
     }
 }
 fn initialize_lexer() -> Result<(), Vec<Diagnostic>> {
-    let mut p = parser::parse(include_str!("../../compiler/characters.byg"))?;
-    let lexer = parser::parse(include_str!("../../compiler/lexer.byg"))?;
+    let mut p = parser::parse(include_str!(
+        "../../compiler/packages/frontend/characters.byg"
+    ))?;
+    let lexer = parser::parse(include_str!("../../compiler/packages/frontend/lexer.byg"))?;
     p.functions.extend(lexer.functions);
     p.records.extend(lexer.records);
     check::analyze(&p, &Cache::disabled())?;

@@ -73,7 +73,7 @@ fn conditions_and_contracts() {
 }
 #[test]
 fn first_byg_compiler_function() {
-    let source = include_str!("../../compiler/precedence.byg");
+    let source = include_str!("../../compiler/packages/frontend/precedence.byg");
     compare(
         &format!(
             "{source}\nfunction main() returns Bool\n    return test_binding() and test_delimiter()"
@@ -412,7 +412,7 @@ function main() returns Text
 }
 #[test]
 fn scanner_runs_as_native_byg() {
-    let src = include_str!("../../compiler/characters.byg");
+    let src = include_str!("../../compiler/packages/frontend/characters.byg");
     compare(
         &format!(
             "{src}\nfunction main() returns Bool\n    return test_spelling() and valid_spelling(\"a5\")"
@@ -1350,4 +1350,90 @@ fn joined_text_is_bounded_per_execution_and_per_native_test() {
         .collect::<String>();
     let d = case(&format!("{body}{tests}"));
     invoke(d.path(), &["test", "--native"], 0);
+}
+
+#[test]
+fn byg_written_emitter_builds_native_arithmetic_programs() {
+    // Build the Byg compiler once, then use its executable without the Rust driver.
+    let dir = tempfile::tempdir().expect("compiler workspace");
+    let d = dir.path();
+    let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler");
+    for name in ["byg.toml", "byg.lock"] {
+        fs::copy(compiler.join(name), d.join(name)).expect("workspace input");
+    }
+    for folder in ["packages/frontend", "services/emit"] {
+        fs::create_dir_all(d.join(folder)).expect("compiler folder");
+        for entry in fs::read_dir(compiler.join(folder)).expect("compiler sources") {
+            let path = entry.expect("entry").path();
+            if path.extension().is_some_and(|ext| ext == "byg") {
+                fs::copy(
+                    &path,
+                    d.join(folder).join(path.file_name().expect("file name")),
+                )
+                .expect("compiler module");
+            }
+        }
+    }
+    let built = invoke(d, &["build", "services/emit", "--release"], 0);
+    let emitter = d.join(built["result"]["artifact"].as_str().expect("path"));
+    let ir = d.join("answer.ll");
+    let exe = d.join("answer");
+    for (expression, expected) in [
+        ("40 + 6 / 3", Some(42)),
+        ("20 - 3 - 4 * 3 + -9 / 2", Some(1)),
+        ("-9223372036854775808 # minimum", Some(i64::MIN)),
+        ("9223372036854775807 + 1", None),
+        ("-9223372036854775808 / -1", None),
+        ("42 / 0", None),
+    ] {
+        let source = format!("function main() returns Integer\n    return {expression}\n");
+        let emitted = Command::new(&emitter)
+            .arg(&source)
+            .output()
+            .expect("emit IR");
+        assert!(emitted.status.success(), "{source}");
+        let seed = invoke(d, &["interpret", "services/emit", "--", &source], 0);
+        let reference = seed["result"]["value"].as_str().expect("IR");
+        assert_eq!(emitted.stdout, format!("{reference}\n").as_bytes());
+        fs::write(&ir, emitted.stdout).expect("IR");
+        for opt in ["-O0", "-O3"] {
+            let output = Command::new("clang")
+                .args(["-Wno-override-module", opt])
+                .arg(&ir)
+                .arg("-o")
+                .arg(&exe)
+                .output()
+                .expect("link emitted IR");
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let result = Command::new(&exe).output().expect("generated executable");
+            if let Some(value) = expected {
+                assert!(result.status.success());
+                assert_eq!(result.stdout, format!("{value}\n").as_bytes(), "{source}");
+            } else {
+                assert_eq!(result.status.code(), Some(42), "{source}");
+                assert!(result.stdout.is_empty());
+            }
+        }
+    }
+    for invalid in [
+        "",
+        "1 +",
+        "2 3",
+        "true",
+        "3 == 3",
+        "9223372036854775808",
+        "1 # comment\n    return 2",
+    ] {
+        let source = format!("function main() returns Integer\n    return {invalid}");
+        let rejected = Command::new(&emitter)
+            .arg(&source)
+            .output()
+            .expect("reject source");
+        assert_eq!(rejected.status.code(), Some(65), "{source}");
+        assert!(rejected.stdout.is_empty());
+    }
 }

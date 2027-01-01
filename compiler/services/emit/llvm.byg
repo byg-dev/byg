@@ -1,0 +1,27 @@
+# LLVM arithmetic helpers preserve the seed compiler's checked i64 semantics.
+function arithmetic(name as Text) returns Text
+    let intrinsic = join(["@llvm.s", name, ".with.overflow.i64"])
+    let declaration = join(["declare {i64,i1} ", intrinsic, "(i64, i64)\n"])
+    let signature = join(["define internal i64 @", name, "(i64 %a, i64 %b) {\n"])
+    let pair = join(["  %pair = call {i64,i1} ", intrinsic, "(i64 %a, i64 %b)\n"])
+    let check = "  %bad = extractvalue {i64,i1} %pair, 1\n  br i1 %bad, label %error, label %ok\n"
+    let value = "  %value = extractvalue {i64,i1} %pair, 0\n"
+    return join([declaration, signature, pair, check, checked_result(value)])
+
+function checked_result(instruction as Text) returns Text
+    let error = "error:\n  call void @exit(i32 42)\n  unreachable\n"
+    return join([error, "ok:\n", instruction, "  ret i64 %value\n}\n"])
+
+function division() returns Text
+    let signature = "define internal i64 @div(i64 %a, i64 %b) {\n"
+    let zero = "  %zero = icmp eq i64 %b, 0\n"
+    let minimum_value = "  %minimum = icmp eq i64 %a, -9223372036854775808\n  %negative = icmp eq i64 %b, -1\n"
+    let check = "  %overflow = and i1 %minimum, %negative\n  %bad = or i1 %zero, %overflow\n  br i1 %bad, label %error, label %ok\n"
+    return join([signature, zero, minimum_value, check, checked_result("  %value = sdiv i64 %a, %b\n")])
+
+function emit_module(body as Fragment) returns Text
+    let external = "declare void @exit(i32) noreturn\ndeclare i32 @printf(i8*, ...)\n"
+    let format = "@fmt = private constant [6 x i8] c\"%lld\\0A\\00\"\n"
+    let operators = join([arithmetic("add"), arithmetic("sub"), arithmetic("mul"), division()])
+    let print = "  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 "
+    return join([external, format, operators, "define i32 @main() {\n", body.code, print, body.operand, ")\n  ret i32 0\n}"])

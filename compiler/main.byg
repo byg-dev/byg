@@ -1,6 +1,11 @@
 module compiler.frontend
+use packages.frontend
 
 # Exercise the lexer on one source line from the command line.
 function main(line as Text) returns Integer
     fails InvalidInput
     return token_count(line)
+
+function test_input() returns Bool
+    fails InvalidInput
+    return main("let seats = [1, 2]") == 8

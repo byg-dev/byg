@@ -897,8 +897,8 @@ mod tests {
             }
         }
         for source in [
-            include_str!("../../compiler/lexer.byg"),
-            include_str!("../../compiler/characters.byg"),
+            include_str!("../../compiler/packages/frontend/lexer.byg"),
+            include_str!("../../compiler/packages/frontend/characters.byg"),
             include_str!("../../runtime/utf8.byg"),
         ] {
             for (row, line) in source.lines().enumerate() {

@@ -1,0 +1,31 @@
+use standard.text
+
+# The first compiler written in Byg accepts one canonical Integer entry point.
+# Only validated decimal operands and generated names enter the output.
+function main(source as Text) returns Text
+    fails InvalidInput
+    let prefix = "function main() returns Integer\n    return "
+    require starts_with(source, prefix) otherwise InvalidInput
+    variable end = byte_count(source)
+    if ends_with(source, "\n")
+        set end = end - 1
+    let line = slice(source, byte_count(prefix), end)
+    variable index = 0
+    while index < byte_count(line)
+        let code = byte_at(line, index)
+        require code != 10 and code != 13 otherwise InvalidInput
+        set index = index + 1
+    let body = expression(line)
+    return emit_module(body)
+
+function test_precedence() returns Bool
+    fails InvalidInput
+    let body = expression("10 + 3 * -2")
+    return body.operand == "%v3" and starts_with(body.code, "  %v7 = call i64 @mul(i64 3, i64 -2)\n")
+
+function test_invalid_input() returns Bool
+    match attempt main("function main() returns Integer\n    return 1 + true")
+        Success(code)
+            return false
+        InvalidInput
+            return true
