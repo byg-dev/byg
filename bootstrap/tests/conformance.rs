@@ -187,3 +187,55 @@ fn concurrent_verification() {
         2
     );
 }
+
+#[test]
+fn monorepo_scope_and_tool_pins() {
+    let dir = tempfile::tempdir().expect("workspace");
+    let d = dir.path();
+    fs::create_dir_all(d.join("services/seats")).expect("service");
+    fs::create_dir_all(d.join("apps/mobile")).expect("app");
+    fs::write(d.join("apps/mobile/ignore.byg"), "unrelated foreign app").expect("foreign source");
+    fs::write(
+        d.join("services/seats/count.byg"),
+        "function seats() returns Integer\n    return 7",
+    )
+    .expect("source");
+    fs::write(
+        d.join("services/seats/count.test.byg"),
+        "function test_count() returns Bool\n    return seats() == 7",
+    )
+    .expect("test");
+    fs::write(
+        d.join("byg.toml"),
+        "[project]\nname='tickets'\nversion='1'\n[tools.generator]\nversion='1'\nexecutable='sh'\n",
+    )
+    .expect("manifest");
+    invoke(d, &["lock", "--check"], 1);
+    invoke(d, &["lock"], 0);
+    invoke(d, &["test"], 0);
+    let warm = invoke(d, &["check"], 0);
+    assert_eq!(
+        warm["result"]["reused"].as_array().expect("checks").len(),
+        2
+    );
+    let lock = fs::read_to_string(d.join("byg.lock")).expect("lockfile");
+    assert!(lock.contains("sha256"));
+    fs::write(d.join("byg.lock"), lock.replace("sha256", "stale")).expect("simulate drift");
+    invoke(d, &["test"], 1);
+    invoke(d, &["lock"], 0);
+    fs::create_dir(d.join("api")).expect("api");
+    fs::write(d.join("api/unknown.proto"), "").expect("unverified input");
+    assert_eq!(invoke(d, &["check"], 1)["diagnostics"][0]["id"], "BYG5001");
+}
+
+#[test]
+fn comment_edits_reuse_verified_results() {
+    let src = "function test_valid() returns Bool\n    return true";
+    let dir = case(src);
+    invoke(dir.path(), &["test"], 0);
+    fs::write(dir.path().join("main.byg"), format!("# Context\n{src}")).expect("edit comment");
+    assert_eq!(
+        invoke(dir.path(), &["test"], 0)["result"]["reused"],
+        json!(["test_valid"])
+    );
+}

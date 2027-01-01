@@ -7,9 +7,16 @@ use std::path::PathBuf;
 // Only trust the invoking user's cache. Never read pass markers from a checkout.
 pub struct Cache {
     dir: Option<PathBuf>,
+    context: String,
 }
 impl Cache {
-    pub fn new() -> Self {
+    pub fn disabled() -> Self {
+        Self {
+            dir: None,
+            context: String::new(),
+        }
+    }
+    pub fn new(context: String) -> Self {
         let dir = if std::env::var_os("BYG_NO_CACHE").is_some() {
             None
         } else {
@@ -18,11 +25,11 @@ impl Cache {
                 .map(|p| p.join(".cache/byg/bootstrap"))
                 .filter(|p| p.is_absolute())
         };
-        Self { dir }
+        Self { dir, context }
     }
     pub fn digest(&self, input: &impl Serialize) -> String {
-        let bytes =
-            serde_json::to_vec(input).expect("compiler data contains only serializable types");
+        let bytes = serde_json::to_vec(&(&self.context, input))
+            .expect("compiler data contains only serializable types");
         format!("{:x}", Sha256::digest(bytes))
     }
     fn path(&self, kind: &str, key: &str) -> Option<PathBuf> {

@@ -11,7 +11,7 @@ function single_operator(code as Integer) returns Integer
     return 0
 
 function test_binding() returns Bool
-    return single_operator(42) > single_operator(43) and single_operator(43) > single_operator(60)
+    return single_operator(42) == 5 and single_operator(43) == 4 and single_operator(60) == 3
 
 function test_delimiter() returns Bool
     return single_operator(41) == 0

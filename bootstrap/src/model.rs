@@ -46,6 +46,7 @@ impl Type {
 }
 #[derive(Debug, Serialize)]
 pub struct Function {
+    #[serde(skip)]
     pub line: usize,
     pub params: Vec<(String, Type)>,
     pub result: Type,
@@ -56,16 +57,18 @@ pub enum Action {
     Let(String),
     Require,
     Return,
-    When(usize, Box<Expr>),
+    When(#[serde(skip)] usize, Box<Expr>),
 }
 #[derive(Debug, Serialize)]
 pub struct Statement {
+    #[serde(skip)]
     pub line: usize,
     pub action: Action,
     pub expr: Expr,
 }
 #[derive(Debug, Serialize)]
 pub struct Expr {
+    #[serde(skip)]
     pub column: usize,
     pub kind: Kind,
 }

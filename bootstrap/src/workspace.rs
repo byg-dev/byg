@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 #[serde(deny_unknown_fields)]
 struct Manifest {
     project: Project,
+    #[serde(default)]
+    tools: std::collections::BTreeMap<String, Tool>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +20,13 @@ struct Project {
     name: String,
     version: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tool {
+    version: String,
+    executable: String,
+}
+
 fn lock(manifest: &str) -> String {
     format!(
         "format = 1\ncompiler = \"{}\"\nmanifest = \"{:x}\"\n",
@@ -25,17 +34,13 @@ fn lock(manifest: &str) -> String {
         Sha256::digest(manifest)
     )
 }
-pub fn verify(path: &Path) -> Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let manifest = dir.join("byg.toml");
-    if !manifest.try_exists()? {
-        return Ok(());
-    }
-    let raw = fs::read_to_string(manifest)?;
+fn resolve(dir: &Path) -> Result<String> {
+    use std::fmt::Write as _;
+    let raw = fs::read_to_string(dir.join("byg.toml"))?;
     let m: Manifest = toml::from_str(&raw).map_err(|_| {
         Diagnostic::new(
             "BYG4001",
-            "bootstrap accepts only [project] name and version",
+            "expected [project] name and version and optional [tools.NAME] version and executable",
         )
     })?;
     if m.project.name.is_empty() || m.project.version.is_empty() {
@@ -44,13 +49,60 @@ pub fn verify(path: &Path) -> Result<()> {
             "project name and version must be nonempty",
         ));
     }
-    if fs::read_to_string(dir.join("byg.lock")).ok().as_deref() != Some(&lock(&raw)) {
-        return Err(Diagnostic::new(
-            "BYG4002",
-            "missing or outdated byg.lock for this compiler and manifest",
-        ));
+    let mut text = lock(&raw);
+    for (name, tool) in m.tools {
+        if !crate::parser::identifier(&name)
+            || tool.version.is_empty()
+            || !tool
+                .version
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b".-+".contains(&c))
+            || tool.executable.is_empty()
+            || tool.executable.contains('/')
+        {
+            return Err(Diagnostic::new(
+                "BYG4006",
+                "expected a tool name, version and executable basename",
+            ));
+        }
+        let paths = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::env::split_paths(&paths)
+            .map(|p| p.join(&tool.executable))
+            .find(|p| p.is_file())
+            .ok_or_else(|| Diagnostic::new("BYG4006", format!("missing pinned tool {name}")))?;
+        let mut hash = Sha256::new();
+        std::io::copy(&mut fs::File::open(path)?, &mut hash)?;
+        writeln!(
+            text,
+            "\n[tools.{name}]\nversion = \"{}\"\nsha256 = \"{:x}\"",
+            tool.version,
+            hash.finalize()
+        )
+        .expect("write string");
     }
-    Ok(())
+    Ok(text)
+}
+pub fn relock(check: bool) -> Result<Value> {
+    update(Path::new("byg.lock"), &resolve(Path::new("."))?, check)
+}
+pub fn verify(path: &Path) -> Result<String> {
+    let absolute = std::path::absolute(path)?;
+    for dir in absolute.ancestors().skip(1) {
+        if dir.join("byg.toml").try_exists()? {
+            let expected = resolve(dir)?;
+            if fs::read_to_string(dir.join("byg.lock")).ok().as_deref() != Some(&expected) {
+                return Err(Diagnostic::new(
+                    "BYG4002",
+                    "manifest or tool drift detected. Review the inputs before running byg lock",
+                ));
+            }
+            return Ok(expected);
+        }
+        if dir.join(".git").try_exists()? {
+            break;
+        }
+    }
+    Ok(String::new())
 }
 pub fn init(dry_run: bool) -> Result<Value> {
     let raw = "[project]\nname = \"hello\"\nversion = \"0.1.0\"\n";
@@ -149,4 +201,51 @@ pub fn docs(path: &Path, p: &Program, g: &Graph, check: bool) -> Result<Value> {
         .join(path.file_name().expect("source file"))
         .with_extension("md");
     update(&dest, &text, check)
+}
+
+pub fn discover(
+    dir: &Path,
+    groups: &mut std::collections::BTreeMap<PathBuf, Vec<PathBuf>>,
+) -> Result<()> {
+    let mut entries = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        let name = entry.file_name();
+        if kind.is_dir() {
+            if dir == Path::new(".")
+                && !matches!(name.to_str(), Some("services" | "packages" | "api"))
+            {
+                continue;
+            }
+            if name == ".byg" {
+                continue;
+            }
+            if path.join("byg.toml").try_exists()? {
+                return Err(Diagnostic::new(
+                    "BYG4007",
+                    format!("nested workspace {} is unsupported", path.display()),
+                ));
+            }
+            discover(&path, groups)?;
+        } else if path.extension().is_some_and(|s| s == "proto") {
+            return Err(Diagnostic::new(
+                "BYG5001",
+                format!(
+                    "{} requires API conformance evidence unavailable in the bootstrap compiler",
+                    path.display()
+                ),
+            ));
+        } else if path.extension().is_some_and(|s| s == "byg") && name != ".byg" {
+            if !kind.is_file() {
+                return Err(Diagnostic::new(
+                    "BYG4007",
+                    "expected a regular Byg source file",
+                ));
+            }
+            groups.entry(dir.to_owned()).or_default().push(path);
+        }
+    }
+    Ok(())
 }

@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 
 const HELP: &str = "Byg · native bootstrap
+  byg lock [--check]                  pin or verify project inputs and tool binaries
   byg init [--dry-run]                create a standalone program here
   byg check [FILE]                    verify types and contracts' shape
   byg inspect [FILE]                  show calls, checks and behavior keys
@@ -46,6 +47,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         || !matches!(
             cmd,
             "init"
+                | "lock"
                 | "check"
                 | "inspect"
                 | "interpret"
@@ -66,7 +68,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
                 (cmd, *a),
                 ("init", "--dry-run")
                     | ("build" | "run", "--release")
-                    | ("docs" | "fmt", "--check")
+                    | ("docs" | "fmt" | "lock", "--check")
             )
         {
             return Err(vec![usage("unsupported option")]);
@@ -79,11 +81,25 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         }
         return workspace::init(args.contains(&"--dry-run")).map_err(single);
     }
+    if cmd == "lock" {
+        if file.is_some() {
+            return Err(vec![usage("run lock in the project directory")]);
+        }
+        return workspace::relock(args.contains(&"--check")).map_err(single);
+    }
+    if file.is_none()
+        && Path::new("byg.toml")
+            .try_exists()
+            .map_err(|e| vec![Diagnostic::from(e)])?
+        && matches!(cmd, "check" | "inspect" | "test" | "lint")
+    {
+        return verify_workspace(cmd);
+    }
     let path = Path::new(file.unwrap_or("main.byg"));
     if path.extension().is_none_or(|s| s != "byg") {
         return Err(vec![usage("expected a .byg file")]);
     }
-    workspace::verify(path).map_err(single)?;
+    let context = workspace::verify(path).map_err(single)?;
     let source = fs::read_to_string(path).map_err(|e| {
         vec![Diagnostic::new(
             "BYG9001",
@@ -94,7 +110,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     if cmd == "fmt" {
         return workspace::format(path, &source, args.contains(&"--check")).map_err(single);
     }
-    let cache = Cache::new();
+    let cache = Cache::new(context);
     let graph = check::analyze(&program, &cache)?;
     match cmd {
         "check" | "inspect" => Ok(json!(graph)),
@@ -171,4 +187,79 @@ fn native(program: &Program, path: &Path, cmd: &str, opt: &str) -> Result<Value>
     fs::copy(exe, tmp.path())?;
     tmp.persist(&output).map_err(|e| e.error)?;
     Ok(json!({"artifact":output,"optimization":opt}))
+}
+
+fn verify_workspace(cmd: &str) -> std::result::Result<Value, Vec<Diagnostic>> {
+    use std::collections::BTreeMap;
+    let single = |e| vec![e];
+    let cache = Cache::new(workspace::verify(Path::new("main.byg")).map_err(single)?);
+    let mut groups = BTreeMap::new();
+    workspace::discover(Path::new("."), &mut groups).map_err(single)?;
+    if groups.is_empty() {
+        return Err(vec![Diagnostic::new(
+            "BYG4008",
+            "no Byg files in root, services or packages",
+        )]);
+    }
+    let mut result = BTreeMap::new();
+    let mut checked = Vec::new();
+    let mut reused = Vec::new();
+    for (dir, files) in groups {
+        let mut program = Program::new();
+        let mut origins = BTreeMap::new();
+        for path in files {
+            let source = fs::read_to_string(&path).map_err(|e| vec![Diagnostic::from(e)])?;
+            let parsed = parser::parse(&source).map_err(|mut errors| {
+                for e in &mut errors {
+                    e.message = format!("{} {}", path.display(), e.message)
+                }
+                errors
+            })?;
+            if cmd == "lint" {
+                workspace::format(&path, &source, true).map_err(single)?;
+            }
+            for (name, f) in parsed {
+                if let Some(first) = origins.insert(name.clone(), path.clone()) {
+                    return Err(vec![
+                        Diagnostic::new(
+                            "BYG1004",
+                            format!(
+                                "duplicate {name} in {} and {}",
+                                first.display(),
+                                path.display()
+                            ),
+                        )
+                        .at(f.line, 10),
+                    ]);
+                }
+                program.insert(name, f);
+            }
+        }
+        let graph = check::analyze(&program, &cache).map_err(|mut errors| {
+            for e in &mut errors {
+                e.message = format!("{} {}", dir.display(), e.message)
+            }
+            errors
+        })?;
+        for n in &graph.checked {
+            checked.push(format!("{}::{n}", dir.display()))
+        }
+        for n in &graph.reused {
+            reused.push(format!("{}::{n}", dir.display()))
+        }
+        if cmd == "test" {
+            if program.keys().any(|n| n.starts_with("test_")) {
+                result.insert(dir, tests(&program, &graph, &cache).map_err(single)?);
+            }
+        } else {
+            result.insert(dir, json!({"graph":graph,"files":origins}));
+        }
+    }
+    if result.is_empty() {
+        return Err(vec![Diagnostic::new(
+            "BYG3004",
+            "no test_ functions found in the workspace",
+        )]);
+    }
+    Ok(json!({"groups":result,"checked":checked,"reused":reused}))
 }

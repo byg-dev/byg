@@ -154,9 +154,8 @@ impl<'src> Tokens<'src> {
             let precedence = match op {
                 "or" => 1,
                 "and" => 2,
-                "==" | "!=" | "<" | ">" | "<=" | ">=" => 3,
-                "+" | "-" => 4,
-                "*" | "/" => 5,
+                "==" | "!=" | "<=" | ">=" => 3,
+                "+" | "-" | "*" | "/" | "<" | ">" => crate::precedence::lookup(op.as_bytes()[0]),
                 _ => break,
             };
             if precedence < min {

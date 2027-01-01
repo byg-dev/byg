@@ -5,6 +5,7 @@ mod interpreter;
 mod llvm;
 mod model;
 mod parser;
+mod precedence;
 mod workspace;
 
 use model::Diagnostic;
@@ -29,6 +30,7 @@ fn main() -> ExitCode {
         .map_or("help", String::as_str);
     let result = ctrlc::set_handler(|| CANCELLED.store(true, Ordering::Relaxed))
         .map_err(|e| vec![Diagnostic::new("BYG9005", e.to_string())])
+        .and_then(|()| precedence::initialize())
         .and_then(|()| cli::run(&args));
     let (status, errors, data) = match result {
         _ if cancelled() => (

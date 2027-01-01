@@ -4,12 +4,14 @@ use std::collections::BTreeMap;
 pub struct Interpreter<'a> {
     program: &'a Program,
     fuel: u64,
+    depth: usize,
 }
 impl<'a> Interpreter<'a> {
     pub fn new(program: &'a Program) -> Self {
         Self {
             program,
             fuel: 1_000_000,
+            depth: 0,
         }
     }
     pub fn call(&mut self, name: &str, args: &[i64]) -> Result<i64> {
@@ -43,6 +45,17 @@ impl<'a> Interpreter<'a> {
         unreachable!("parser requires a final return")
     }
     fn eval(&mut self, e: &Expr, vars: &BTreeMap<&str, i64>, line: usize) -> Result<i64> {
+        if self.depth >= 256 {
+            return Err(
+                Diagnostic::new("BYG9002", "evaluation stack limit exceeded").at(line, e.column),
+            );
+        }
+        self.depth += 1;
+        let result = self.step(e, vars, line);
+        self.depth -= 1;
+        result
+    }
+    fn step(&mut self, e: &Expr, vars: &BTreeMap<&str, i64>, line: usize) -> Result<i64> {
         if self.fuel == 0 || crate::cancelled() {
             return Err(Diagnostic::new(
                 "BYG9002",
