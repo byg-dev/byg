@@ -1,0 +1,43 @@
+module runtime.utf8
+
+# State 0 starts a scalar. States 1 through 3 count ordinary continuation bytes.
+# States 4 through 7 restrict the first continuation after E0, ED, F0 or F4.
+# A negative result rejects the byte. A complete string ends in state 0.
+function utf8_step(state as Integer, byte as Integer) returns Integer
+    if state == 0
+        if byte <= 127
+            return 0
+        if byte < 194
+            return -1
+        if byte <= 223
+            return 1
+        if byte == 224
+            return 4
+        if byte == 237
+            return 5
+        if byte <= 239
+            return 2
+        if byte == 240
+            return 6
+        if byte == 244
+            return 7
+        if byte <= 243
+            return 3
+        return -1
+    if byte < 128 or byte > 191
+        return -1
+    if state == 4 or state == 5
+        if state == 4 and byte < 160 or state == 5 and byte >= 160
+            return -1
+        return 1
+    if state == 6 or state == 7
+        if state == 6 and byte < 144 or state == 7 and byte >= 144
+            return -1
+        return 2
+    return state - 1
+
+function test_valid_scalar() returns Bool
+    return utf8_step(utf8_step(utf8_step(utf8_step(0, 240), 159), 146), 153) == 0
+
+function test_reject_invalid_scalar() returns Bool
+    return utf8_step(0, 192) == -1 and utf8_step(5, 160) == -1 and utf8_step(7, 144) == -1

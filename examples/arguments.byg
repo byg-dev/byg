@@ -1,0 +1,6 @@
+function main(name as Text, city as Text) returns Text
+    fails InvalidInput
+    require byte_count(name) > 0 otherwise InvalidInput
+    if city == "Aarhus"
+        return name
+    return city

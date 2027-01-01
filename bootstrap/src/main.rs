@@ -21,11 +21,20 @@ fn cancelled() -> bool {
 }
 
 fn main() -> ExitCode {
+    let mut invalid = false;
     let args: Vec<_> = std::env::args_os()
         .skip(1)
-        .map(|s| s.to_string_lossy().into_owned())
+        .map(|s| {
+            s.into_string().unwrap_or_else(|_| {
+                invalid = true;
+                String::new()
+            })
+        })
         .collect();
-    let machine = args.iter().any(|a| a == "--json");
+    let machine = args
+        .iter()
+        .take_while(|a| *a != "--")
+        .any(|a| a == "--json");
     let command = args
         .iter()
         .find(|a| !a.starts_with('-'))
@@ -33,7 +42,16 @@ fn main() -> ExitCode {
     let result = ctrlc::set_handler(|| CANCELLED.store(true, Ordering::Relaxed))
         .map_err(|e| vec![Diagnostic::new("BYG9005", e.to_string())])
         .and_then(|()| precedence::initialize())
-        .and_then(|()| cli::run(&args));
+        .and_then(|()| {
+            if invalid {
+                Err(vec![Diagnostic::new(
+                    "BYG0001",
+                    "arguments must be valid UTF-8",
+                )])
+            } else {
+                cli::run(&args)
+            }
+        });
     let (status, errors, data) = match result {
         _ if cancelled() => (
             130,

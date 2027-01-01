@@ -189,12 +189,12 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
         );
     }
     let vars: BTreeMap<_, _> = f.params.iter().cloned().collect();
-    if (name == "main" && !f.params.is_empty())
+    if (name == "main" && f.params.iter().any(|(_, ty)| *ty != Type::Text))
         || (name.starts_with("test_") && (!f.params.is_empty() || f.result != Type::Bool))
     {
         return Err(Diagnostic::new(
             "BYG2002",
-            "main takes no arguments and test_ functions must take no arguments and return Bool",
+            "main takes only Text arguments and test_ functions must take no arguments and return Bool",
         )
         .at(f.line, 10));
     }

@@ -32,8 +32,9 @@ impl<'a> Interpreter<'a> {
             depth: 0,
         }
     }
-    pub fn main_value(&mut self) -> Result<serde_json::Value> {
-        match self.invoke("main", &[])? {
+    pub fn main_value(&mut self, inputs: &[String]) -> Result<serde_json::Value> {
+        let values = inputs.iter().cloned().map(Value::Text).collect::<Vec<_>>();
+        match self.invoke("main", &values)? {
             Value::Text(s) => Ok(s.into()),
             Value::Scalar(n) => Ok(n.into()),
             Value::Array(_) | Value::Record(_) | Value::Variant(..) => {

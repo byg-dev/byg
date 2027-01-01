@@ -611,6 +611,82 @@ pub fn object_ir(p: &Program, graph: &Graph, name: &str) -> Result<String> {
     module(p, graph, name, true)
 }
 
+fn builder(p: &Program) -> Builder<'_> {
+    Builder {
+        program: p,
+        outcome: None,
+        vars: BTreeMap::new(),
+        text: String::new(),
+        next: 0,
+        slots: BTreeMap::new(),
+        allocations: String::new(),
+        literals: String::new(),
+        block: String::new(),
+    }
+}
+
+fn arguments(text: &mut String, count: usize) -> Result<String> {
+    if count > 0 {
+        let runtime = crate::parser::parse(include_str!("../../runtime/utf8.byg"))
+            .map_err(|_| Diagnostic::new("BYG9007", "cannot parse the Byg runtime"))?;
+        crate::check::analyze(&runtime, &crate::cache::Cache::disabled())
+            .map_err(|_| Diagnostic::new("BYG9007", "invalid Byg runtime"))?;
+        let mut b = builder(&runtime);
+        b.function("utf8_step", "internal");
+        // The dot keeps runtime symbols outside the user identifier grammar.
+        text.push_str(&b.text.replace("@byg_", "@runtime."));
+        text.push_str(
+            r#"define internal i1 @runtime.valid(i8* %text) {
+entry:
+  br label %scan
+scan:
+  %current = phi i8* [ %text, %entry ], [ %next, %more ]
+  %state = phi i64 [ 0, %entry ], [ %updated, %more ]
+  %byte = load i8, i8* %current
+  %end = icmp eq i8 %byte, 0
+  br i1 %end, label %done, label %more
+more:
+  %code = zext i8 %byte to i64
+  %updated = call i64 @runtime.utf8_step(i64 %state, i64 %code)
+  %next = getelementptr i8, i8* %current, i64 1
+  %invalid = icmp slt i64 %updated, 0
+  br i1 %invalid, label %bad, label %scan
+bad:
+  ret i1 false
+done:
+  %complete = icmp eq i64 %state, 0
+  ret i1 %complete
+}
+"#,
+        );
+    }
+    writeln!(
+        text,
+        "define i32 @main(i32 %argc, i8** %argv) {{
+  %arity = icmp eq i32 %argc, {}
+  br i1 %arity, label %input0, label %usage
+usage:
+  ret i32 2
+input0:",
+        count + 1
+    )
+    .expect("write string");
+    let mut args = Vec::new();
+    for i in 1..=count {
+        writeln!(
+            text,
+            "  %ptr{i} = getelementptr i8*, i8** %argv, i64 {i}
+  %arg{i} = load i8*, i8** %ptr{i}
+  %valid{i} = call i1 @runtime.valid(i8* %arg{i})
+  br i1 %valid{i}, label %input{i}, label %usage
+input{i}:"
+        )
+        .expect("write string");
+        args.push(format!("i8* %arg{i}"));
+    }
+    Ok(args.join(", "))
+}
+
 fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<String> {
     let f = p.functions.get(entry).ok_or_else(|| {
         Diagnostic::new(
@@ -618,12 +694,9 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
             format!("define function {entry}() to run a program"),
         )
     })?;
-    let mut b = Builder {
-        program: p,
-        outcome: None,
-        vars: BTreeMap::new(),
-        text: String::from(
-            r#"declare {i64,i1} @llvm.sadd.with.overflow.i64(i64,i64)
+    let mut b = builder(p);
+    b.text = String::from(
+        r#"declare {i64,i1} @llvm.sadd.with.overflow.i64(i64,i64)
 declare {i64,i1} @llvm.ssub.with.overflow.i64(i64,i64)
 declare {i64,i1} @llvm.smul.with.overflow.i64(i64,i64)
 declare void @exit(i32) noreturn
@@ -633,13 +706,7 @@ declare i32 @puts(i8*)
 declare i32 @printf(i8*, ...)
 @fmt = private constant [6 x i8] c"%lld\0A\00"
 "#,
-        ),
-        next: 0,
-        slots: BTreeMap::new(),
-        allocations: String::new(),
-        literals: String::new(),
-        block: String::new(),
-    };
+    );
     for (name, r) in &p.records {
         let types = r
             .fields
@@ -675,15 +742,19 @@ declare i32 @printf(i8*, ...)
     if separate && entry != "main" {
         return Ok(b.text);
     }
-    b.text.push_str("define i32 @main() {\n");
+    let args = arguments(&mut b.text, f.params.len())?;
     if f.fails.is_empty() {
-        writeln!(b.text, "  %value = call {} @byg_{entry}()", f.result.llvm())
-            .expect("write string");
+        writeln!(
+            b.text,
+            "  %value = call {} @byg_{entry}({args})",
+            f.result.llvm()
+        )
+        .expect("write string");
     } else {
         let ty = return_type(f);
         writeln!(
             b.text,
-            "  %outcome = call {ty} @byg_{entry}()
+            "  %outcome = call {ty} @byg_{entry}({args})
   %code = extractvalue {ty} %outcome, 0
   %ok = icmp eq i32 %code, 0
   br i1 %ok, label %success, label %failed
@@ -729,12 +800,13 @@ pub fn compile(ir: &str, path: &Path, optimization: &str) -> Result<()> {
     }
     Ok(())
 }
-pub fn execute(path: &Path, ty: &Type) -> Result<serde_json::Value> {
+pub fn execute(path: &Path, ty: &Type, inputs: &[String]) -> Result<serde_json::Value> {
     use std::io::{Read, Seek};
     use std::process::Stdio;
     // A file avoids blocking a child that writes more than the pipe capacity.
     let mut stdout = tempfile::tempfile()?;
     let mut child = Command::new(path)
+        .args(inputs)
         .stdout(stdout.try_clone()?)
         .stderr(Stdio::null())
         .spawn()?;

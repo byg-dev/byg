@@ -14,8 +14,8 @@ const HELP: &str = "Byg · native bootstrap
   byg check [FILE]                    verify types and contracts' shape
   byg inspect [FILE]                  show calls, checks and behavior keys
   byg inspect QUERY NAME [FILE]       symbol, callers, dependencies, effects or affected
-  byg interpret [FILE]                evaluate main with the reference interpreter
-  byg run [FILE] [--release]          compile and execute main
+  byg interpret [FILE] [-- ARGS...]  evaluate main with the reference interpreter
+  byg run [FILE] [--release] [-- ARGS...]  compile and execute main
   byg build [FILE] [--release]        write a native program to .byg/bin
   byg ir [FILE]                       print generated LLVM IR
   byg test [FILE] [--native]          check test_ functions and optionally both native profiles
@@ -31,6 +31,10 @@ fn usage(message: &str) -> Diagnostic {
 }
 
 pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
+    let (args, inputs) = match args.iter().position(|a| a == "--") {
+        Some(i) => (&args[..i], Some(&args[i + 1..])),
+        None => (args, None),
+    };
     let args: Vec<_> = args
         .iter()
         .map(String::as_str)
@@ -44,6 +48,10 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     }
     let mut positional = args.iter().copied().filter(|a| !a.starts_with('-'));
     let cmd = positional.next().unwrap_or_default();
+    if inputs.is_some() && !matches!(cmd, "run" | "interpret") {
+        return Err(vec![usage("program arguments require run or interpret")]);
+    }
+    let inputs = inputs.unwrap_or_default();
     let mut file = positional.next();
     let mut query = None;
     if cmd == "inspect"
@@ -153,6 +161,19 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     let program = unit.program;
     let cache = Cache::new(context);
     let graph = check::analyze(&program, &cache)?;
+    if matches!(cmd, "run" | "interpret")
+        && let Some(main) = program.functions.get("main")
+        && main.params.len() != inputs.len()
+    {
+        return Err(vec![Diagnostic::new(
+            "BYG0001",
+            format!(
+                "main expects {} text arguments after --, received {}",
+                main.params.len(),
+                inputs.len()
+            ),
+        )]);
+    }
     if let Some((kind, name)) = query {
         let mut result = graph.query(&program, kind, name).map_err(single)?;
         result["file"] = json!(unit.origins[name]);
@@ -166,7 +187,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         "interpret" => {
             if program.functions.contains_key("main") {
                 Interpreter::new(&program)
-                    .main_value()
+                    .main_value(inputs)
                     .map(|v| json!({"value":v}))
             } else {
                 Err(Diagnostic::new(
@@ -182,6 +203,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
             &cache,
             path,
             cmd,
+            inputs,
             if args.contains(&"--release") {
                 "-O3"
             } else {
@@ -219,7 +241,7 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
             for opt in ["-O0", "-O3"] {
                 let exe = dir.path().join(format!("case{opt}"));
                 llvm::compile(&ir, &exe, opt)?;
-                if llvm::execute(&exe, &f.result)? != json!(1) {
+                if llvm::execute(&exe, &f.result, &[])? != json!(1) {
                     return Err(Diagnostic::new(
                         "BYG3010",
                         format!("{name} disagrees with the interpreter at {opt}"),
@@ -249,6 +271,7 @@ fn native(
     cache: &Cache,
     path: &Path,
     cmd: &str,
+    inputs: &[String],
     opt: &str,
 ) -> Result<Value> {
     let dir = tempfile::tempdir()?;
@@ -258,7 +281,7 @@ fn native(
         return Err(Diagnostic::new("BYG9006", "cancelled"));
     }
     if cmd == "run" {
-        return llvm::execute(&exe, &program.functions["main"].result)
+        return llvm::execute(&exe, &program.functions["main"].result, inputs)
             .map(|v| json!({"value":v,"codegen":codegen}));
     }
     let target = workspace::output(path, "bin")?;

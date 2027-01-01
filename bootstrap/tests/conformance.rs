@@ -735,3 +735,69 @@ fn failure_contracts_are_visible_to_agents_and_documentation() {
             .contains("fails InvalidInput, NotAvailable")
     );
 }
+
+#[test]
+fn arguments_are_text_values_and_never_compiler_flags() {
+    let dir = case(include_str!("../../examples/arguments.byg"));
+    for mode in ["interpret", "run"] {
+        let r = invoke(dir.path(), &[mode, "--", "København 💙", "Aarhus"], 0);
+        assert_eq!(r["result"]["value"], "København 💙");
+        let r = invoke(dir.path(), &[mode, "--", "--help", "--json"], 0);
+        assert_eq!(r["result"]["value"], "--json");
+        invoke(dir.path(), &[mode, "--", "one"], 2);
+        invoke(dir.path(), &[mode, "--", "one", "two", "three"], 2);
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_byg"))
+        .current_dir(dir.path())
+        .args(["interpret", "--", "--json", "Aarhus"])
+        .output()
+        .expect("text output");
+    assert_eq!(out.stdout, b"--json\n");
+    invoke(dir.path(), &["check", "--", "arg"], 2);
+    let invalid = case("function main(n as Integer) returns Integer\n    return n");
+    invoke(invalid.path(), &["check"], 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn standalone_program_validates_utf8_and_arity_before_entry() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let d = case("function main(value as Text) returns Text\n    return value");
+    invoke(d.path(), &["build", "--release"], 0);
+    let exe = d.path().join(".byg/bin/main");
+    for bytes in [
+        &b""[..],
+        b"ok",
+        b"\x7f",
+        b"\xc2\x80",
+        b"\xe0\xa0\x80",
+        b"\xed\x9f\xbf",
+        b"\xf0\x90\x80\x80",
+        b"\xf4\x8f\xbf\xbf",
+        b"\x80",
+        b"\xc0\x80",
+        b"\xe0\x9f\x80",
+        b"\xed\xa0\x80",
+        b"\xf0\x8f\xbf\xbf",
+        b"\xf4\x90\x80\x80",
+        b"\xff",
+        b"abc\xe2\x82",
+    ] {
+        let out = Command::new(&exe)
+            .arg(OsStr::from_bytes(bytes))
+            .output()
+            .expect("execute");
+        if std::str::from_utf8(bytes).is_ok() {
+            assert!(out.status.success());
+            assert_eq!(out.stdout, [bytes, b"\n"].concat());
+        } else {
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
+        }
+    }
+    assert_eq!(
+        Command::new(&exe).output().expect("missing").status.code(),
+        Some(2)
+    );
+}

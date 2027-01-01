@@ -21,6 +21,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 
 | Try this | What it demonstrates |
 | --- | --- |
+| `byg run examples/arguments.byg -- Rasmus Aarhus` | Pass two UTF-8 arguments to a native program |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
 | `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
@@ -65,7 +66,7 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.
 - Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. Text is backed by immutable literals. Embedded NUL is unsupported.
 - `require` checks a Boolean predicate when reached. Put `ensure` clauses before executable statements. They can refer to the parameters and `result`, and run on every successful return. These checks are dynamic.
-- `main()` returns Integer, Bool or Text. Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
+- `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. The byte validator is [written in Byg](../runtime/utf8.byg). Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
 The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator derives the operator and identifier tables before parsing user code. The remainder of the compiler is still Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
 
