@@ -17,7 +17,7 @@ import { themeIcons, useTheme } from "./theme-menu";
 const groupIcons = { explore: faCompass, resources: faBookOpen };
 
 const tabClass =
-  "flex h-16 w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl text-xs font-medium text-muted-foreground outline-none transition-all duration-150 ease-in-out focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset active:scale-95 aria-expanded:text-foreground";
+  "flex h-13 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-full text-[11px] leading-none font-medium text-muted-foreground outline-none transition-all duration-150 ease-in-out hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring active:scale-95 aria-expanded:bg-accent aria-expanded:text-foreground";
 
 const rowClass =
   "flex w-full cursor-pointer items-center gap-3 rounded-xl p-3 text-left text-sm outline-none transition-all duration-150 ease-in-out hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring active:scale-[0.98]";
@@ -52,7 +52,7 @@ function SettingsHeading(props: ComponentProps<"h3">) {
   return <h3 className="px-3 pt-4 pb-1 text-sm text-muted-foreground" {...props} />;
 }
 
-/** Bottom navigation on phones. */
+/** Floating bottom navigation on phones. */
 export function MobileBar({
   locale,
   path,
@@ -74,9 +74,9 @@ export function MobileBar({
   return (
     <nav
       aria-label={labels.menu}
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border-strong bg-card px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-sm rounded-full border border-border-strong bg-card p-1.5 md:hidden"
     >
-      <ul className="mx-auto grid max-w-md grid-cols-4">
+      <ul className="grid grid-cols-4 gap-0.5">
         {groups.map((group) => (
           <li key={group.id}>
             <SheetTab icon={groupIcons[group.id]} label={group.label}>
@@ -101,11 +101,6 @@ export function MobileBar({
             </SheetTab>
           </li>
         ))}
-        <li>
-          <a href={tryLink.href} data-press data-event="try_byg_click" className={tabClass}>
-            <TabContent icon={faTerminal} label={tryLink.label} />
-          </a>
-        </li>
         <li>
           <SheetTab icon={faSliders} label={labels.settings}>
             <SettingsHeading id="settings-language">{labels.language}</SettingsHeading>
@@ -143,6 +138,16 @@ export function MobileBar({
               ))}
             </div>
           </SheetTab>
+        </li>
+        <li>
+          <a
+            href={tryLink.href}
+            data-press
+            data-event="try_byg_click"
+            className={cn(tabClass, "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground")}
+          >
+            <TabContent icon={faTerminal} label={tryLink.label} />
+          </a>
         </li>
       </ul>
     </nav>

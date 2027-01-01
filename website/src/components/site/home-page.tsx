@@ -12,9 +12,9 @@ import { cn } from "@/lib/utils";
 import { AffectedGraph } from "./affected-graph";
 import { BygSource, CodeWell, Prompt } from "./code";
 import { CopyButton } from "./copy-button";
+import { HeroDemo } from "./hero-demo";
 import { Icon } from "./icon";
 import { JsonLd } from "./json-ld";
-import { AnimatedMark } from "./logo";
 import { PageShell } from "./page-shell";
 import { Surface, SurfaceHeading } from "./surface";
 
@@ -41,12 +41,10 @@ export function HomePage({ locale }: { locale: Locale }) {
 function Hero() {
   const t = useTranslations("hero");
   return (
-    <Surface className="grid items-center gap-12 py-12 sm:py-20 md:grid-cols-[minmax(0,1fr)_auto] lg:px-16 lg:py-28">
-      <div>
-        <h1 className="text-5xl font-bold tracking-[-0.045em] text-balance sm:text-6xl lg:text-7xl">
-          {t("title")}
-        </h1>
-        <p className="mt-5 max-w-md text-lg leading-relaxed text-pretty text-muted-foreground sm:text-xl">
+    <Surface className="grid grid-cols-1 overflow-hidden p-0 sm:p-0 lg:grid-cols-2">
+      <div className="flex flex-col justify-center px-6 py-12 sm:px-10 sm:py-16 lg:px-14">
+        <h1 className="text-6xl leading-[0.95] font-bold tracking-[-0.05em] sm:text-7xl lg:text-8xl">{t("title")}</h1>
+        <p className="mt-6 max-w-md text-lg leading-relaxed text-pretty text-muted-foreground sm:text-xl">
           {t("body")}
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
@@ -63,7 +61,7 @@ function Hero() {
           </Button>
         </div>
       </div>
-      <AnimatedMark className="order-first h-32 w-auto justify-self-start sm:h-44 md:order-none md:h-64 lg:h-80" />
+      <HeroDemo label={t("demo")} />
     </Surface>
   );
 }

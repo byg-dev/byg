@@ -74,7 +74,7 @@ export function Analytics({
   return (
     <section
       aria-label={labels.label}
-      className="fixed inset-x-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-2xl flex-col gap-4 rounded-2xl border border-border-strong bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:pl-6 md:bottom-4"
+      className="fixed inset-x-4 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-2xl flex-col gap-4 rounded-2xl border border-border-strong bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:pl-6 md:bottom-4"
     >
       <p className="text-sm leading-relaxed">
         {labels.body}{" "}

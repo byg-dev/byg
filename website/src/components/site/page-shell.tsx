@@ -17,7 +17,7 @@ export function PageShell({ locale, path, children }: { locale: Locale; path: Pa
       >
         {t("skip")}
       </a>
-      <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-0">
+      <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-0">
         <Header locale={locale} path={path} />
         <main id="content" className="flex flex-col gap-4 sm:gap-6">
           {children}

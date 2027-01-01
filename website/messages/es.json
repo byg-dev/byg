@@ -61,7 +61,8 @@
     "title": "For builders.",
     "body": "Byg es un lenguaje de programación nativo y de código abierto para personas y agentes de IA.",
     "try": "Prueba Byg",
-    "github": "GitHub"
+    "github": "GitHub",
+    "demo": "Una función en Byg y sus tests superados"
   },
   "agents": {
     "title": "Hecho para agentes.",
