@@ -38,6 +38,7 @@ fn native_bootstrap_handoff() {
     rejected_inputs(&emitter);
     control_flow(&harness);
     utf8_transitions(&harness);
+    compiler_precedence(&harness);
 }
 
 struct Harness<'a> {
@@ -108,6 +109,15 @@ fn arithmetic_cases(harness: &Harness<'_>) {
 
 fn rejected_inputs(emitter: &Path) {
     for declarations in [
+        "let x = 1\n    set x = 2",
+        "variable x = 1\n    set x = false",
+        "set missing = 1",
+        "while 1\n        return 2",
+        "while true\n    else\n        return 2",
+        "for n in [1, true]\n        return 2",
+        "for n in []\n        return 2",
+        "for n in [1, 2]\n        set n = 1",
+        "for n in [1, 2]\n        let local = n\n    let later = local",
         "let x = x",
         "let true = 1",
         "let x = 1\n    let x = 2",
@@ -177,6 +187,24 @@ fn rejected_inputs(emitter: &Path) {
 
 fn control_flow(harness: &Harness<'_>) {
     harness.verify(include_str!("../../../examples/tickets.byg"), "", 0, "42\n");
+    harness.verify(include_str!("../../../examples/loops.byg"), "", 0, "42\n");
+    harness.verify(
+        r#"function main() returns Integer
+    variable total = 0
+    variable active = true
+    while active and total < 100
+        for flag in [true, false, true]
+            if flag
+                for item in [10, -1, 12]
+                    variable partial = item
+                    set total = total + partial
+        set active = false
+    return total
+"#,
+        "",
+        0,
+        "42\n",
+    );
     harness.verify(
         "function main() returns Integer\n    require false\n    return 0",
         "",
@@ -233,7 +261,35 @@ fn utf8_transitions(harness: &Harness<'_>) {
             ));
         }
     }
-    let driver = r#"
+    let driver = table_driver("call i64 @byg.utf8_step(i64 %state, i64 %byte)", 2048);
+    harness.verify(
+        include_str!("../../../runtime/utf8.byg"),
+        &driver,
+        0,
+        &expected,
+    );
+}
+
+fn compiler_precedence(harness: &Harness<'_>) {
+    let expected: String = (0..=u8::MAX)
+        .map(|byte| match byte {
+            b'*' | b'/' => 'F',
+            b'+' | b'-' => 'E',
+            b'<' | b'>' => 'D',
+            _ => 'A',
+        })
+        .collect();
+    let driver = table_driver("call i64 @byg.single_operator(i64 %byte)", 256);
+    harness.verify(
+        include_str!("../../../compiler/packages/frontend/precedence.byg"),
+        &driver,
+        0,
+        &expected,
+    );
+}
+
+fn table_driver(call: &str, count: usize) -> String {
+    r#"
 declare i32 @putchar(i32)
 define i32 @main() {
 entry:
@@ -242,21 +298,17 @@ step:
   %i = phi i64 [0, %entry], [%next, %step]
   %state = lshr i64 %i, 8
   %byte = and i64 %i, 255
-  %value = call i64 @byg.utf8_step(i64 %state, i64 %byte)
+  %value = CALL
   %small = trunc i64 %value to i32
   %code = add i32 %small, 65
   call i32 @putchar(i32 %code)
   %next = add i64 %i, 1
-  %more = icmp ult i64 %next, 2048
+  %more = icmp ult i64 %next, COUNT
   br i1 %more, label %step, label %done
 done:
   ret i32 0
 }
-"#;
-    harness.verify(
-        include_str!("../../../runtime/utf8.byg"),
-        driver,
-        0,
-        &expected,
-    );
+"#
+    .replace("CALL", call)
+    .replace("COUNT", &count.to_string())
 }

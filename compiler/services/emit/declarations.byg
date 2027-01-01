@@ -38,6 +38,7 @@ record Bindings
     names as Array<Text, 64>
     values as Array<Text, 64>
     types as Array<Text, 64>
+    mutable as Array<Bool, 64>
     size as Integer
 
 function lookup(bindings as Bindings, name as Text) returns Integer
@@ -104,7 +105,7 @@ function header(line as Line) returns Header
         require size == 0 otherwise InvalidInput
     if starts_with(name.spelling, "test_")
         require output == "i1" and size == 0 otherwise InvalidInput
-    let parameters = Bindings(names = names, values = values, types = types, size = size)
+    let parameters = Bindings(names = names, values = values, types = types, mutable = repeat(false, 64), size = size)
     return Header(name = name.spelling, parameters = parameters, inputs = inputs, output = output, definition = definition)
 
 record Functions

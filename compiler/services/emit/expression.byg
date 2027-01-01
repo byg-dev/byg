@@ -132,8 +132,15 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 require size < count(values) otherwise InvalidInput
                 let binding = lookup(bindings, symbol)
                 if binding >= 0
-                    set values[size] = bindings.values[binding]
-                    set types[size] = bindings.types[binding]
+                    let ty = bindings.types[binding]
+                    let value = bindings.values[binding]
+                    set types[size] = ty
+                    if bindings.mutable[binding]
+                        let loaded = join(["%load", decimal(line.start + token.start)])
+                        set code = join([code, "  ", loaded, " = load ", ty, ", ", ty, "* ", value, "\n"])
+                        set values[size] = loaded
+                    else
+                        set values[size] = value
                 else
                     if symbol == "true" or symbol == "false"
                         set values[size] = symbol

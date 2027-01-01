@@ -7,7 +7,9 @@ function lower_function(source as Text, functions as Functions, caller as Intege
     variable names = signature.parameters.names
     variable values = signature.parameters.values
     variable types = signature.parameters.types
+    variable mutable = signature.parameters.mutable
     variable size = signature.parameters.size
+    variable blocks = repeat("", 40)
     variable labels = repeat("", 40)
     variable scopes = repeat(0, 40)
     variable alternative = repeat(false, 40)
@@ -15,7 +17,10 @@ function lower_function(source as Text, functions as Functions, caller as Intege
     variable depth = 0
     variable terminated = false
     variable empty = true
-    variable code = join(["define ", signature.output, " @byg.", signature.name, "(", signature.definition, ") {\n"])
+    variable globals = ""
+    variable slots = ""
+    variable code = ""
+    let opening = join(["define ", signature.output, " @byg.", signature.name, "(", signature.definition, ") {\n"])
     variable end = byte_count(source)
     if caller + 1 < functions.size
         set end = functions.starts[caller + 1]
@@ -34,15 +39,21 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                 set depth = depth - 1
                 set size = scopes[depth]
                 let id = labels[depth]
-                if terminated == false
-                    set code = join([code, "  br label %end", id, "\n"])
-                if alternative[depth] == false
-                    set code = join([code, "else", id, ":\n  br label %end", id, "\n"])
-                set terminated = terminated and alternative[depth] and returned[depth]
-                if terminated == false
+                if blocks[depth] == "if"
+                    if terminated == false
+                        set code = join([code, "  br label %end", id, "\n"])
+                    if alternative[depth] == false
+                        set code = join([code, "else", id, ":\n  br label %end", id, "\n"])
+                    set terminated = terminated and alternative[depth] and returned[depth]
+                    if terminated == false
+                        set code = join([code, "end", id, ":\n"])
+                else
+                    if terminated == false
+                        set code = join([code, "  br label %step", id, "\n"])
                     set code = join([code, "end", id, ":\n"])
+                    set terminated = false
             if action == "else"
-                require depth == level + 1 and empty == false and alternative[level] == false otherwise InvalidInput
+                require depth == level + 1 and blocks[level] == "if" and empty == false and alternative[level] == false otherwise InvalidInput
                 require next_token(line.text, line.first.end).spelling == "" otherwise InvalidInput
                 set alternative[level] = true
                 set returned[level] = terminated
@@ -55,44 +66,78 @@ function lower_function(source as Text, functions as Functions, caller as Intege
             else
                 require terminated == false otherwise InvalidInput
                 set empty = false
-                let bindings = Bindings(names = names, values = values, types = types, size = size)
-                variable start = line.first.end
-                variable binding = ""
-                if action == "let"
-                    let name = next_token(line.text, start)
-                    require size < count(names) and binding_name(name.spelling) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
-                    let equals = next_token(line.text, name.end)
-                    require equals.spelling == "=" otherwise InvalidInput
-                    set start = equals.end
-                    set binding = name.spelling
-                let item = expression(line, start, bindings, functions, caller, change calls)
-                set code = join([code, item.code])
-                if action == "let"
-                    set names[size] = binding
-                    set values[size] = item.operand
-                    set types[size] = item.kind
-                    set size = size + 1
-                if action == "return"
-                    require item.kind == signature.output otherwise InvalidInput
-                    set code = join([code, "  ret ", item.kind, " ", item.operand, "\n"])
-                    set terminated = true
-                if action == "if"
-                    require item.kind == "i1" and depth < count(labels) otherwise InvalidInput
-                    let id = decimal(line.start)
-                    set code = join([code, "  br i1 ", item.operand, ", label %then", id, ", label %else", id, "\nthen", id, ":\n"])
+                let id = decimal(line.start)
+                let bindings = Bindings(names = names, values = values, types = types, mutable = mutable, size = size)
+                if action == "if" or action == "while" or action == "for"
+                    require depth < count(labels) otherwise InvalidInput
                     set labels[depth] = id
                     set scopes[depth] = size
+                    set blocks[depth] = action
                     set alternative[depth] = false
                     set returned[depth] = false
                     set depth = depth + 1
                     set empty = true
-                if action == "require"
-                    require item.kind == "i1" otherwise InvalidInput
-                    let id = decimal(line.start)
-                    set code = join([code, "  br i1 ", item.operand, ", label %pass", id, ", label %fail", id, "\nfail", id, ":\n  call void @exit(i32 41)\n  unreachable\npass", id, ":\n"])
-                require action == "let" or action == "return" or action == "if" or action == "require" otherwise InvalidInput
+                if action == "for"
+                    let loop = iteration(line, id)
+                    require size < count(names) and lookup(bindings, loop.name) == -1 otherwise InvalidInput
+                    set names[size] = loop.name
+                    set values[size] = join(["%item", id])
+                    set types[size] = loop.item_type
+                    set mutable[size] = false
+                    set size = size + 1
+                    set globals = join([globals, loop.storage])
+                    set code = join([code, loop.code])
+                else
+                    variable start = line.first.end
+                    variable binding = ""
+                    if action == "let" or action == "variable" or action == "set"
+                        let name = next_token(line.text, start)
+                        require binding_name(name.spelling) otherwise InvalidInput
+                        let equals = next_token(line.text, name.end)
+                        require equals.spelling == "=" otherwise InvalidInput
+                        set start = equals.end
+                        set binding = name.spelling
+                    if action == "while"
+                        set code = join([code, "  br label %step", id, "\nstep", id, ":\n"])
+                    let item = expression(line, start, bindings, functions, caller, change calls)
+                    set code = join([code, item.code])
+                    let ty = item.kind
+                    if action == "let" or action == "variable"
+                        require size < count(names) and lookup(bindings, binding) == -1 otherwise InvalidInput
+                        set names[size] = binding
+                        set types[size] = ty
+                        set mutable[size] = action == "variable"
+                        if action == "variable"
+                            let slot = join(["%slot", id])
+                            set slots = join([slots, "  ", slot, " = alloca ", ty, "\n"])
+                            set code = join([code, store_value(item, slot)])
+                            set values[size] = slot
+                        else
+                            set values[size] = item.operand
+                        set size = size + 1
+                    if action == "set"
+                        let position = lookup(bindings, binding)
+                        require position >= 0 and mutable[position] and types[position] == ty otherwise InvalidInput
+                        set code = join([code, store_value(item, values[position])])
+                    if action == "return"
+                        require ty == signature.output otherwise InvalidInput
+                        set code = join([code, "  ret ", ty, " ", item.operand, "\n"])
+                        set terminated = true
+                    if action == "if" or action == "while"
+                        require ty == "i1" otherwise InvalidInput
+                        variable miss = "else"
+                        if action == "while"
+                            set miss = "end"
+                        set code = join([code, "  br i1 ", item.operand, ", label %then", id, ", label %", miss, id, "\nthen", id, ":\n"])
+                    if action == "require"
+                        require ty == "i1" otherwise InvalidInput
+                        set code = join([code, "  br i1 ", item.operand, ", label %pass", id, ", label %fail", id, "\nfail", id, ":\n  call void @exit(i32 41)\n  unreachable\npass", id, ":\n"])
+                    require binding != "" or action == "return" or action == "if" or action == "while" or action == "require" otherwise InvalidInput
     require terminated otherwise InvalidInput
     while depth > 0
         set depth = depth - 1
         require alternative[depth] and returned[depth] otherwise InvalidInput
-    return join([code, "}\n"])
+    return join([globals, opening, slots, code, "}\n"])
+
+function store_value(item as Fragment, slot as Text) returns Text
+    return join(["  store ", item.kind, " ", item.operand, ", ", item.kind, "* ", slot, "\n"])
