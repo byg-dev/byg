@@ -135,7 +135,11 @@ function header(line as Line, layouts as Layouts) returns Header
     require starts_with(output, "%record.") == false or layout_index(layouts, output) >= 0 otherwise InvalidInput
     require next_token(line.text, result_type.end).spelling == "" otherwise InvalidInput
     if name.spelling == "main"
-        require size == 0 and (output == "i64" or output == "i1" or output == "%byg.text") otherwise InvalidInput
+        require output == "i64" or output == "i1" or output == "%byg.text" otherwise InvalidInput
+        variable parameter = 0
+        while parameter < size
+            require types[parameter] == "%byg.text" and mutable[parameter] == false otherwise InvalidInput
+            set parameter = parameter + 1
     if starts_with(name.spelling, "test_")
         require output == "i1" and size == 0 otherwise InvalidInput
     let parameters = Bindings(names = names, values = values, types = types, mutable = mutable, size = size)
@@ -152,6 +156,7 @@ record Functions
     failures as Array<Text, 32>
     size as Integer
     entry as Integer
+    arity as Integer
 
 function find_function(functions as Functions, name as Text) returns Integer
     variable index = 0
@@ -187,6 +192,7 @@ function declarations(source as Text) returns Functions
     variable failures = repeat("", 32)
     variable size = 0
     variable entry = -1
+    variable arity = 0
     variable named = false
     variable index = 0
     while index < byte_count(source)
@@ -229,9 +235,10 @@ function declarations(source as Text) returns Functions
             set prior = prior + 1
         if signature.name == "main"
             set entry = index
+            set arity = signature.parameters.size
         set names[index] = signature.name
         set inputs[index] = signature.inputs
         set outputs[index] = signature.output
         set index = index + 1
     require named or entry >= 0 otherwise InvalidInput
-    return Functions(names = names, inputs = inputs, outputs = outputs, layouts = layouts, ends = ends, starts = starts, bodies = bodies, failures = failures, size = size, entry = entry)
+    return Functions(names = names, inputs = inputs, outputs = outputs, layouts = layouts, ends = ends, starts = starts, bodies = bodies, failures = failures, size = size, entry = entry, arity = arity)

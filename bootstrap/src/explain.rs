@@ -47,7 +47,7 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         }
         "BYG2016" => "Match a fallible call with Success(value) and one arm per declared failure.",
         "BYG2017" => {
-            "Use standard.numbers, standard.text or an existing packages.NAME directory in the locked workspace."
+            "Use standard.numbers, standard.text, standard.utf8 or an existing packages.NAME directory in the locked workspace."
         }
         "BYG2020" => {
             "Check ownership on every path. Reassign a consumed variable before reading it again."

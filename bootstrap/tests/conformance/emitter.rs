@@ -46,6 +46,7 @@ fn native_bootstrap_handoff() {
     exclusive_access(&harness);
     records(&harness);
     variants(&harness);
+    process_arguments(&harness);
     backend_fixed_point(&harness);
 }
 
@@ -55,6 +56,14 @@ struct Harness<'a> {
 }
 impl Harness<'_> {
     fn verify(&self, source: &str, driver: &str, exit: i32, expected: &str) {
+        self.verify_with(source, driver, |exe, opt| {
+            let result = Command::new(exe).output().expect("generated executable");
+            assert_eq!(result.status.code(), Some(exit), "{opt} {source}");
+            assert_eq!(result.stdout, expected.as_bytes(), "{opt} {source}");
+        });
+    }
+
+    fn verify_with(&self, source: &str, driver: &str, verify: impl Fn(&Path, &str)) {
         let d = self.workspace;
         let ir = d.join("answer.ll");
         let exe = d.join("answer");
@@ -82,9 +91,7 @@ impl Harness<'_> {
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
-            let result = Command::new(&exe).output().expect("generated executable");
-            assert_eq!(result.status.code(), Some(exit), "{opt} {source}");
-            assert_eq!(result.stdout, expected.as_bytes(), "{opt} {source}");
+            verify(&exe, opt);
         }
     }
 }
@@ -364,6 +371,54 @@ fn text_modules(harness: &Harness<'_>) {
         let program = format!("function main() returns Integer\n    return {statement}");
         harness.verify(&program, "", 43, "");
     }
+}
+
+fn process_arguments(harness: &Harness<'_>) {
+    harness.verify_with(
+        include_str!("../../../examples/arguments.byg"),
+        "",
+        |exe, opt| {
+            for (args, exit, expected) in [
+                (&["Ø💙", "Aarhus"][..], 0, "Ø💙\n"),
+                (&["--json", "Aarhus"], 0, "--json\n"),
+                (&["Byg", "Copenhagen"], 0, "Copenhagen\n"),
+                (&["", "Aarhus"], 65, ""),
+                (&["Byg"], 2, ""),
+                (&["Byg", "Aarhus", "extra"], 2, ""),
+            ] {
+                let result = Command::new(exe).args(args).output().expect("arguments");
+                assert_eq!(result.status.code(), Some(exit), "{opt} {args:?}");
+                assert_eq!(result.stdout, expected.as_bytes(), "{opt} {args:?}");
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                for bad in [
+                    &b"\xc0\x80"[..],
+                    b"\xed\xa0\x80",
+                    b"\xf4\x90\x80\x80",
+                    b"\xe2\x82",
+                    b"\x80",
+                ] {
+                    let result = Command::new(exe)
+                        .arg("Byg")
+                        .arg(std::ffi::OsStr::from_bytes(bad))
+                        .output()
+                        .expect("invalid UTF-8");
+                    assert_eq!(result.status.code(), Some(2), "{opt} {bad:?}");
+                    assert!(result.stdout.is_empty());
+                }
+            }
+        },
+    );
+    reject_module(
+        harness.emitter,
+        "function main(x as Integer) returns Integer\n    return x",
+    );
+    reject_module(
+        harness.emitter,
+        "function main(change x as Text) returns Text\n    return x",
+    );
 }
 
 fn variants(harness: &Harness<'_>) {

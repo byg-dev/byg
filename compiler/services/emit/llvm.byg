@@ -21,17 +21,20 @@ function division() returns Text
     let check = "  %overflow = and i1 %minimum, %negative\n  %bad = or i1 %zero, %overflow\n  br i1 %bad, label %error, label %ok\n"
     return join([signature, zero, minimum_value, check, checked_result("  %value = sdiv i64 %a, %b\n")])
 
-function emit_module(code as Text, output as Text, tags as Text) returns Text
+function emit_module(code as Text, output as Text, tags as Text, arity as Integer) returns Text
     let external = join([text_runtime(), join_runtime(), "declare void @exit(i32) noreturn\ndeclare i32 @printf(i8*, ...)\n"])
     let format = "@fmt = private constant [6 x i8] c\"%lld\\0A\\00\"\n"
     let operators = join([arithmetic("add"), arithmetic("sub"), arithmetic("mul"), division()])
     let print = "  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 "
     if output == ""
         return join([external, operators, code])
-    variable entry = join(["define i32 @main() {\n  %value = call ", output, " @byg.main()\n"])
+    variable parameters = ""
+    let opening = entry_arguments(arity, change parameters)
+    let invoke = join([" @byg.main(", parameters, ")\n"])
+    variable entry = join([opening, "  %value = call ", output, invoke])
     if tags != ""
         let ty = outcome_type(output, tags)
-        let call_main = join(["define i32 @main() {\n  %pair = call ", ty, " @byg.main()\n"])
+        let call_main = join([opening, "  %pair = call ", ty, invoke])
         let check = join(["  %status = extractvalue ", ty, " %pair, 0\n  %ok = icmp eq i32 %status, 0\n  br i1 %ok, label %success, label %failure\n"])
         let fail_main = "failure:\n  call void @runtime.clear()\n  ret i32 %status\nsuccess:\n"
         set entry = join([call_main, check, fail_main, "  %value = extractvalue ", ty, " %pair, 1\n"])

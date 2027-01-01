@@ -10,6 +10,7 @@ fn standard(name: &str) -> Result<Program> {
     let source = match name {
         "standard.numbers" => include_str!("../../standard/numbers/numbers.byg"),
         "standard.text" => include_str!("../../standard/text/text.byg"),
+        "standard.utf8" => include_str!("../../runtime/utf8.byg"),
         _ => {
             return Err(vec![Diagnostic::new(
                 "BYG2017",
@@ -19,7 +20,11 @@ fn standard(name: &str) -> Result<Program> {
     };
     let mut p = parser::parse(source)?;
     let leaf = name.strip_prefix("standard.").expect("standard module");
-    let file = format!("standard/{leaf}/{leaf}.byg");
+    let file = if leaf == "utf8" {
+        "runtime/utf8.byg".to_owned()
+    } else {
+        format!("standard/{leaf}/{leaf}.byg")
+    };
     for key in p.records.keys().chain(p.functions.keys()) {
         p.origins.insert(key.clone(), PathBuf::from(&file));
     }
