@@ -16,6 +16,18 @@ impl std::fmt::Display for Value {
         write!(f, "{} {}", self.ty.llvm(), self.operand)
     }
 }
+// Checked access rules prevent a call from mutating a value while any
+// argument reads it. Borrow aggregate storage for the duration of a call.
+fn parameter_type(ty: &Type, access: crate::model::Access) -> String {
+    if access == crate::model::Access::Change {
+        format!("{}*", ty.llvm())
+    } else if ty.scalar() {
+        ty.llvm()
+    } else {
+        format!("{}* readonly", ty.llvm())
+    }
+}
+
 fn return_type(f: &crate::model::Function) -> String {
     let ty = f.result.llvm();
     if f.fails.is_empty() {
@@ -123,15 +135,55 @@ impl Builder<'_> {
             operand: self.emit(format!("load {kind}, {kind}* {pointer}")),
         }
     }
+    // Find an existing address without evaluating any effectful expression.
+    // This lets a.b[i] read a single element even for nested array fields.
+    fn address(&mut self, e: &Expr) -> Option<Value> {
+        match &e.kind {
+            Kind::Name(name) | Kind::Access(_, name) => self.slots.get(name).cloned(),
+            Kind::Field(base, name) => {
+                let base = self.address(base)?;
+                let Type::Record(record) = &base.ty else {
+                    return None;
+                };
+                let (index, (_, ty)) = self.program.records[record]
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (field, _))| field == name)?;
+                let kind = base.ty.llvm();
+                Some(Value {
+                    ty: ty.clone(),
+                    operand: self.emit(format!(
+                        "getelementptr {kind}, {kind}* {}, i32 0, i32 {index}",
+                        base.operand
+                    )),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn borrow(&mut self, e: &Expr) -> Value {
+        self.address(e).unwrap_or_else(|| {
+            let value = self.expr(e);
+            Value {
+                operand: self.snapshot(&value),
+                ty: value.ty,
+            }
+        })
+    }
+
     fn call(&mut self, n: &str, args: &[Expr]) -> (String, String) {
         let args = args
             .iter()
-            .map(|a| {
-                if let Kind::Access(crate::model::Access::Change, name) = &a.kind {
-                    let slot = &self.slots[name];
-                    format!("{}* {}", slot.ty.llvm(), slot.operand)
+            .zip(&self.program.functions[n].params)
+            .map(|(arg, (_, ty))| {
+                if !ty.scalar() || matches!(arg.kind, Kind::Access(crate::model::Access::Change, _))
+                {
+                    let slot = self.borrow(arg);
+                    format!("{}* {}", ty.llvm(), slot.operand)
                 } else {
-                    self.expr(a).to_string()
+                    self.expr(arg).to_string()
                 }
             })
             .collect::<Vec<_>>()
@@ -153,16 +205,9 @@ impl Builder<'_> {
                 Value { ty, operand }
             }
             Kind::Index(array, index) => {
-                if let Kind::Name(name) = &array.kind
-                    && let Some(slot) = self.slots.get(name).cloned()
-                {
-                    let idx = self.checked_index(&slot.ty, index);
-                    return self.element(&slot.ty, &slot.operand, &idx);
-                }
-                let v = self.expr(array);
-                let idx = self.checked_index(&v.ty, index);
-                let slot = self.snapshot(&v);
-                self.element(&v.ty, &slot, &idx)
+                let slot = self.borrow(array);
+                let idx = self.checked_index(&slot.ty, index);
+                self.element(&slot.ty, &slot.operand, &idx)
             }
             Kind::Call(n, _) if n == "unix_seconds" => {
                 let operand = if self.test_clock {
@@ -192,11 +237,11 @@ impl Builder<'_> {
                 self.repeat(item, len as usize)
             }
             Kind::Call(n, args) if n == "join" => {
-                let array = self.expr(&args[0]);
+                let array = self.borrow(&args[0]);
                 let Type::Array(_, len) = array.ty else {
                     unreachable!("checked array")
                 };
-                let slot = self.snapshot(&array);
+                let slot = array.operand;
                 let ty = array.ty.llvm();
                 let first = self.emit(format!("getelementptr {ty}, {ty}* {slot}, i64 0, i64 0"));
                 Value {
@@ -207,7 +252,9 @@ impl Builder<'_> {
                 }
             }
             Kind::Call(n, args) if n == "count" => {
-                let array = self.expr(&args[0]);
+                let array = self
+                    .address(&args[0])
+                    .unwrap_or_else(|| self.expr(&args[0]));
                 let Type::Array(_, len) = array.ty else {
                     unreachable!("checked array")
                 };
@@ -329,6 +376,13 @@ impl Builder<'_> {
                 Value { ty, operand }
             }
             Kind::Field(base, name) => {
+                if let Some(slot) = self.address(e) {
+                    let kind = slot.ty.llvm();
+                    return Value {
+                        ty: slot.ty,
+                        operand: self.emit(format!("load {kind}, {kind}* {}", slot.operand)),
+                    };
+                }
                 let base = self.expr(base);
                 let Type::Record(n) = &base.ty else {
                     unreachable!("checked record")
@@ -518,10 +572,10 @@ impl Builder<'_> {
             }
             let v = self.expr(&s.expr);
             match &s.action {
-                Action::Let(name) => {
+                Action::Let(name) if v.ty.scalar() => {
                     self.vars.insert(name.clone(), v);
                 }
-                Action::Variable(name) => {
+                Action::Let(name) | Action::Variable(name) => {
                     let operand = format!("%{}", self.fresh());
                     writeln!(self.allocations, "  {operand} = alloca {}", v.ty.llvm())
                         .expect("write string");
@@ -682,8 +736,12 @@ impl Builder<'_> {
                 ty: ty.clone(),
                 operand: format!("%arg{i}"),
             };
-            if f.access[name] == crate::model::Access::Change {
-                args.push(format!("{}* {}", ty.llvm(), v.operand));
+            if !ty.scalar() || f.access[name] == crate::model::Access::Change {
+                args.push(format!(
+                    "{} {}",
+                    parameter_type(ty, f.access[name]),
+                    v.operand
+                ));
                 self.slots.insert(name.clone(), v);
             } else {
                 args.push(v.to_string());
@@ -943,13 +1001,7 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
             let params = callee
                 .params
                 .iter()
-                .map(|(param, ty)| {
-                    if callee.access[param] == crate::model::Access::Change {
-                        format!("{}*", ty.llvm())
-                    } else {
-                        ty.llvm()
-                    }
-                })
+                .map(|(param, ty)| parameter_type(ty, callee.access[param]))
                 .collect::<Vec<_>>()
                 .join(", ");
             writeln!(

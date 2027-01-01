@@ -489,6 +489,40 @@ fn native_test_mode_rechecks_cached_interpreter_success() {
 }
 
 #[test]
+fn nested_aggregate_reads_borrow_storage_and_keep_value_semantics() {
+    let source = r#"record Prices
+    amounts as Array<Integer, 64>
+record Catalog
+    prices as Prices
+function last(amounts as Array<Integer, 64>) returns Integer
+    return amounts[count(amounts) - 1]
+function quote(catalog as Catalog) returns Integer
+    return last(catalog.prices.amounts)
+function consume(take catalog as Catalog) returns Integer
+    return quote(catalog)
+function main() returns Integer
+    variable amounts = repeat(20, 64)
+    let old = Catalog(prices = Prices(amounts = amounts))
+    set amounts[63] = 22
+    return consume(take old) + quote(Catalog(prices = Prices(amounts = amounts)))
+"#;
+    compare(source, Ok(42));
+    let dir = case(source);
+    let output = invoke(dir.path(), &["ir"], 0);
+    let ir = output["result"]["text"].as_str().expect("LLVM IR");
+    for name in ["last", "quote", "consume"] {
+        let (_, definition) = ir
+            .split_once(&format!("define internal i64 @byg_{name}("))
+            .expect("function");
+        let (body, _) = definition.split_once("\n}").expect("end of function");
+        assert!(body.contains("* readonly %arg0"), "{body}");
+        assert!(!body.contains("load [64 x i64]"), "{body}");
+        assert!(!body.contains("load %record."), "{body}");
+        assert!(!body.contains("alloca"), "{body}");
+    }
+}
+
+#[test]
 fn arrays_are_values_and_iteration_takes_one_snapshot() {
     compare(include_str!("../../examples/arrays.byg"), Ok(42));
     compare(
