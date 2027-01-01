@@ -8,21 +8,33 @@ pub struct Diagnostic {
     pub status: Option<Box<serde_json::Value>>,
     #[serde(skip)]
     pub failure: Option<Failure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<&'static str>,
     pub id: &'static str,
     pub message: String,
     pub line: usize,
     pub column: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<std::path::PathBuf>,
 }
 impl Diagnostic {
     pub fn new(id: &'static str, message: impl Into<String>) -> Self {
         Self {
             status: None,
             failure: None,
+            hint: crate::explain::guidance(id),
             id,
             message: message.into(),
             line: 0,
             column: 0,
+            file: None,
         }
+    }
+    pub fn located(mut self, program: &Program, name: &str) -> Self {
+        if self.file.is_none() {
+            self.file = program.origins.get(name).cloned();
+        }
+        self
     }
     pub fn at(mut self, line: usize, column: usize) -> Self {
         self.line = line;
@@ -38,6 +50,8 @@ impl From<std::io::Error> for Diagnostic {
 pub type Result<T> = std::result::Result<T, Diagnostic>;
 #[derive(Debug, Default, Serialize)]
 pub struct Program {
+    #[serde(skip)]
+    pub origins: BTreeMap<String, std::path::PathBuf>,
     pub imports: std::collections::BTreeSet<String>,
     pub functions: BTreeMap<String, Function>,
     pub records: BTreeMap<String, Record>,

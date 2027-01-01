@@ -1042,3 +1042,34 @@ fn changes_track_layouts_and_removed_definitions() {
     assert_eq!(r["result"]["review"], json!(["Item", "obsolete"]));
     assert_eq!(r["result"]["affected"], json!(["get"]));
 }
+
+#[test]
+fn diagnostics_keep_the_innermost_file_and_share_explain_guidance() {
+    let dir = case("function main() returns Integer\n    return calculate()");
+    let helper = dir.path().join("helper.byg");
+    for (body, cmd, id) in [
+        ("return true", "check", "BYG2005"),
+        ("return 1 / 0", "interpret", "BYG3002"),
+        ("return !", "check", "BYG1001"),
+    ] {
+        fs::write(
+            &helper,
+            format!("function calculate() returns Integer\n    {body}"),
+        )
+        .expect("edit helper");
+        let result = invoke(dir.path(), &[cmd, "."], 1);
+        let diagnostic = &result["diagnostics"][0];
+        assert_eq!(diagnostic["id"], id);
+        assert!(
+            diagnostic["file"]
+                .as_str()
+                .expect("file")
+                .ends_with("helper.byg")
+        );
+        assert_eq!(diagnostic["line"], 2);
+        let explanation = invoke(dir.path(), &["explain", id], 0);
+        assert_eq!(diagnostic["hint"], explanation["result"]["hint"]);
+        assert!(diagnostic["hint"].is_string());
+    }
+    invoke(dir.path(), &["explain", "BYG9999"], 2);
+}

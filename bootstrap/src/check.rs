@@ -511,7 +511,8 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
                             "BYG2010",
                             format!("unknown record {n} in {name}"),
                         )
-                        .at(r.line, 8));
+                        .at(r.line, 8)
+                        .located(p, name));
                     }
                     if let Some(hash) = hashes.get(n) {
                         inputs.push(hash);
@@ -529,7 +530,8 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
                 if size > 1024 {
                     return Err(
                         Diagnostic::new("BYG2011", "record exceeds 1024 scalar fields")
-                            .at(r.line, 8),
+                            .at(r.line, 8)
+                            .located(p, name),
                     );
                 }
             }
@@ -550,7 +552,8 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
             "BYG2011",
             format!("{name} reaches a recursive layout or exceeds 32 levels"),
         )
-        .at(r.line, 8));
+        .at(r.line, 8)
+        .located(p, name));
     }
     Ok(hashes)
 }
@@ -594,7 +597,8 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
             } else {
                 errors.push(
                     Diagnostic::new("BYG2010", format!("unknown record {n} in {name}"))
-                        .at(f.line, 10),
+                        .at(f.line, 10)
+                        .located(p, name),
                 )
             }
         }
@@ -605,7 +609,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
         if passes.probe(&key) {
             graph.reused.push(name.clone())
         } else if let Err(e) = check_function(name, f, p) {
-            errors.push(e)
+            errors.push(e.located(p, name))
         } else {
             graph.checked.push(name.clone());
         }
@@ -664,7 +668,8 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
                 "BYG2006",
                 format!("{n} reaches recursion or a call chain deeper than 64"),
             )
-            .at(f.line, 10),
+            .at(f.line, 10)
+            .located(p, n),
         ]);
     }
     passes.publish();

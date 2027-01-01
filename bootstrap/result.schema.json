@@ -17,6 +17,9 @@
         "properties": {
           "id": {"type": "string", "pattern": "^BYG[0-9]{4}$"},
           "message": {"type": "string"},
+          "hint": {"type":"string"},
+          "file": {"type":"string"},
+          "status": {"type":"object","required":["code","message","details"]},
           "line": {"type": "integer", "minimum": 0},
           "column": {"type": "integer", "minimum": 0}
         }

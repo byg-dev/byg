@@ -12,6 +12,7 @@ const HELP: &str = "Byg · native bootstrap
   byg lock [--check]                  pin or verify project inputs and tool binaries
   byg init [--dry-run]                create a standalone program here
   byg check [FILE]                    verify types and contracts' shape
+  byg explain CODE                    explain a diagnostic and suggest a next step
   byg changes BEFORE AFTER            compare checked sources and list affected tests
   byg inspect [FILE]                  show calls, checks and behavior keys
   byg inspect QUERY NAME [FILE]       symbol, callers, dependencies, effects or affected
@@ -53,6 +54,14 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         return Err(vec![usage("program arguments require run or interpret")]);
     }
     let inputs = inputs.unwrap_or_default();
+    if cmd == "explain" {
+        let ["explain", id] = args.as_slice() else {
+            return Err(vec![usage("expected explain CODE")]);
+        };
+        let hint =
+            crate::explain::guidance(id).ok_or_else(|| vec![usage("unknown diagnostic code")])?;
+        return Ok(json!({"id":id,"hint":hint,"text":format!("{id}  {hint}")}));
+    }
     if cmd == "changes" {
         let ["changes", before, after] = args.as_slice() else {
             return Err(vec![usage("expected changes BEFORE AFTER")]);
@@ -140,11 +149,10 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     }
     let (target, files, context) = selection(file, cmd)?;
     let path = target.as_path();
-    let unit = Unit::load(&files, cmd, mode)?;
+    let program = Program::load(&files, cmd, mode)?;
     if cmd == "fmt" {
         return Ok(json!({"files":files}));
     }
-    let program = unit.program;
     let cache = Cache::new(context);
     let graph = check::analyze(&program, &cache)?;
     if matches!(cmd, "run" | "interpret")
@@ -162,7 +170,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
     }
     if let Some((kind, name)) = query {
         let mut result = graph.query(&program, kind, name).map_err(single)?;
-        result["file"] = json!(unit.origins[name]);
+        result["file"] = json!(program.origins[name]);
         return Ok(result);
     }
     match cmd {
@@ -219,7 +227,9 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
             continue;
         }
         if Interpreter::new(program).call(name, &[])? != 1 {
-            return Err(Diagnostic::new("BYG3003", format!("{name} returned false")).at(f.line, 10));
+            return Err(Diagnostic::new("BYG3003", format!("{name} returned false"))
+                .at(f.line, 10)
+                .located(program, name));
         }
         if engine == Engine::Differential {
             let ir = llvm::lower(program, graph, name)?;
@@ -316,18 +326,14 @@ fn sources(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-struct Unit {
-    program: Program,
-    origins: BTreeMap<String, PathBuf>,
-}
-impl Unit {
+impl Program {
     fn load(
         files: &[PathBuf],
         cmd: &str,
         mode: Mode,
     ) -> std::result::Result<Self, Vec<Diagnostic>> {
         let mut program = Program::default();
-        let mut origins = BTreeMap::new();
+
         for path in files {
             let source = fs::read_to_string(path).map_err(|e| {
                 vec![Diagnostic::new(
@@ -337,7 +343,7 @@ impl Unit {
             })?;
             let parsed = parser::parse(&source).map_err(|mut errors| {
                 for e in &mut errors {
-                    e.message = format!("{} {}", path.display(), e.message)
+                    e.file = Some(path.clone());
                 }
                 errors
             })?;
@@ -347,7 +353,7 @@ impl Unit {
             }
             let names = parsed.functions.keys().chain(parsed.records.keys());
             for n in names {
-                if let Some(first) = origins.insert(n.clone(), path.clone()) {
+                if let Some(first) = program.origins.insert(n.clone(), path.clone()) {
                     return Err(vec![Diagnostic::new(
                         "BYG1004",
                         format!(
@@ -383,7 +389,7 @@ impl Unit {
             };
             let library = parser::parse(source)?;
             for name in library.functions.keys().chain(library.records.keys()) {
-                if let Some(first) = origins.insert(name.clone(), PathBuf::from(path)) {
+                if let Some(first) = program.origins.insert(name.clone(), PathBuf::from(path)) {
                     return Err(vec![Diagnostic::new(
                         "BYG1004",
                         format!(
@@ -396,7 +402,7 @@ impl Unit {
             program.records.extend(library.records);
             program.functions.extend(library.functions);
         }
-        Ok(Self { program, origins })
+        Ok(program)
     }
 }
 fn verify_workspace(
@@ -418,17 +424,12 @@ fn verify_workspace(
     let mut checked = Vec::new();
     let mut reused = Vec::new();
     for (dir, files) in groups {
-        let Unit { program, origins } = Unit::load(&files, cmd, mode)?;
+        let program = Program::load(&files, cmd, mode)?;
         if cmd == "fmt" {
             result.insert(dir, json!({"files":files}));
             continue;
         }
-        let graph = check::analyze(&program, &cache).map_err(|mut errors| {
-            for e in &mut errors {
-                e.message = format!("{} {}", dir.display(), e.message)
-            }
-            errors
-        })?;
+        let graph = check::analyze(&program, &cache)?;
         for n in &graph.checked {
             checked.push(format!("{}::{n}", dir.display()))
         }
@@ -448,7 +449,7 @@ fn verify_workspace(
                 );
             }
         } else {
-            result.insert(dir, json!({"graph":graph,"files":origins}));
+            result.insert(dir, json!({"graph":graph,"files":program.origins}));
         }
     }
     if result.is_empty() {
@@ -498,11 +499,11 @@ fn selection(
 
 fn snapshot(path: &str) -> std::result::Result<crate::changes::Snapshot, Vec<Diagnostic>> {
     let (_, files, context) = selection(Some(path), "changes")?;
-    let unit = Unit::load(&files, "changes", Mode::Check)?;
+    let program = Program::load(&files, "changes", Mode::Check)?;
     let cache = Cache::new(context);
-    let graph = check::analyze(&unit.program, &cache)?;
+    let graph = check::analyze(&program, &cache)?;
     Ok(crate::changes::Snapshot {
-        program: unit.program,
+        program,
         graph,
         inputs: cache.digest(&"workspace"),
     })

@@ -55,6 +55,10 @@ impl<'a> Interpreter<'a> {
         self.invoke(name, &values).map(Value::scalar)
     }
     fn invoke(&mut self, name: &str, args: &[Value]) -> Result<Value> {
+        self.invoke_body(name, args)
+            .map_err(|error| error.located(self.program, name))
+    }
+    fn invoke_body(&mut self, name: &str, args: &[Value]) -> Result<Value> {
         let f = &self.program.functions[name];
         let mut vars: BTreeMap<_, _> = f
             .params

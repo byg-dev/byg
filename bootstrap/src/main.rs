@@ -2,6 +2,7 @@ mod cache;
 mod changes;
 mod check;
 mod cli;
+mod explain;
 mod failure;
 mod interpreter;
 mod llvm;
@@ -79,7 +80,15 @@ fn main() -> ExitCode {
         );
     } else if status != 0 {
         for e in errors {
-            eprintln!("{} at {}:{}  {}", e.id, e.line, e.column, e.message)
+            let file = e
+                .file
+                .as_ref()
+                .map(|p| format!("{}:", p.display()))
+                .unwrap_or_default();
+            eprintln!("{} at {file}{}:{}  {}", e.id, e.line, e.column, e.message);
+            if let Some(hint) = e.hint {
+                eprintln!("  {hint}");
+            }
         }
     } else if let Some(text) = data.get("text").and_then(|v| v.as_str()) {
         println!("{text}")
