@@ -80,6 +80,10 @@ impl<'a> Interpreter<'a> {
         };
         Ok(value.to_string())
     }
+    pub fn operator_rank(&mut self, operator: &str) -> Result<i64> {
+        self.invoke("rank", &[Value::Text(operator.into())])
+            .map(Value::scalar)
+    }
     pub fn call(&mut self, name: &str, args: &[i64]) -> Result<i64> {
         let values: Vec<_> = args.iter().copied().map(Value::Scalar).collect();
         self.invoke(name, &values).map(Value::scalar)

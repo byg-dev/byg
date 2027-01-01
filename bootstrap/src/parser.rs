@@ -411,13 +411,7 @@ impl<'src> Tokens<'src> {
         }
         loop {
             let (column, op) = self.current();
-            let precedence = match op {
-                "or" => 1,
-                "and" => 2,
-                "==" | "!=" | "<=" | ">=" => 3,
-                "+" | "-" | "*" | "/" | "<" | ">" => crate::precedence::lookup(op.as_bytes()[0]),
-                _ => break,
-            };
+            let precedence = crate::precedence::lookup(op);
             if precedence < min {
                 break;
             }
@@ -883,6 +877,18 @@ mod tests {
     #[test]
     fn generated_lexer_matches_seed_for_every_ascii_pair() {
         crate::precedence::initialize().expect("compiler tables");
+        for (rank, operators) in [
+            (0, &["", "=", "!", "(", "xor", "≤"][..]),
+            (1, &["or"]),
+            (2, &["and"]),
+            (3, &["==", "!=", "<=", ">=", "<", ">"]),
+            (4, &["+", "-"]),
+            (5, &["*", "/"]),
+        ] {
+            for op in operators {
+                assert_eq!(crate::precedence::lookup(op), rank, "{op}");
+            }
+        }
         for a in 0u8..=127 {
             for b in 0u8..=127 {
                 let input = format!("{}{}", char::from(a), char::from(b));

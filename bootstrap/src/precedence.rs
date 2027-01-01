@@ -1,34 +1,43 @@
-//! Bootstrap the single-character operator table from a Byg compiler module.
-//! The seed parser recognizes logical operations and compound comparisons.
+//! Both compiler stages use the same Byg operator ranks and lexer tables.
 use crate::cache::Cache;
 use crate::interpreter::Interpreter;
 use crate::model::Diagnostic;
 use crate::{check, parser};
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-static TABLE: OnceLock<[u8; 128]> = OnceLock::new();
+static TABLE: OnceLock<BTreeMap<&'static str, u8>> = OnceLock::new();
 
-pub fn lookup(code: u8) -> u8 {
-    TABLE.get().map_or(0, |t| t[usize::from(code)])
+pub fn lookup(operator: &str) -> u8 {
+    if let Some(table) = TABLE.get() {
+        return table.get(operator).copied().unwrap_or_default();
+    }
+    // Only equality and conjunction are needed to read the rank module.
+    match operator {
+        "==" => 2,
+        "and" => 1,
+        _ => 0,
+    }
 }
+
 pub fn initialize() -> Result<(), Vec<Diagnostic>> {
     let p = parser::parse(include_str!(
         "../../compiler/packages/frontend/precedence.byg"
     ))?;
     check::analyze(&p, &Cache::disabled())?;
     let mut interpreter = Interpreter::new(&p);
-    let mut table = [0; 128];
-    for &byte in b"+-*/<>" {
-        let rank = interpreter
-            .call("single_operator", &[i64::from(byte)])
-            .map_err(|e| vec![e])?;
+    let mut table = BTreeMap::new();
+    for op in [
+        "or", "and", "==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/",
+    ] {
+        let rank = interpreter.operator_rank(op).map_err(|e| vec![e])?;
         if !(1..=5).contains(&rank) {
             return Err(vec![Diagnostic::new(
                 "BYG9007",
-                "invalid bootstrap operator rank",
+                format!("invalid bootstrap operator rank for {op}"),
             )]);
         }
-        table[usize::from(byte)] = rank as u8;
+        table.insert(op, rank as u8);
     }
     TABLE.set(table).expect("initialize the parser once");
     initialize_lexer()

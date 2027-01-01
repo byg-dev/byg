@@ -3,20 +3,6 @@ record Fragment
     operand as Text
     kind as Text
 
-function rank(symbol as Text) returns Integer
-    if byte_count(symbol) == 1
-        return single_operator(byte_at(symbol, 0))
-    if symbol == ""
-        return 0
-    if symbol == "or"
-        return 1
-    if symbol == "and"
-        return 2
-    for comparison in ["==", "!=", "<=", ">="]
-        if comparison == symbol
-            return 3
-    return 0
-
 function operation(symbol as Text) returns Text
     fails InvalidInput
     if symbol == "+"

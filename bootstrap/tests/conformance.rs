@@ -76,7 +76,7 @@ fn first_byg_compiler_function() {
     let source = include_str!("../../compiler/packages/frontend/precedence.byg");
     compare(
         &format!(
-            "{source}\nfunction main() returns Bool\n    return test_binding() and test_delimiter()"
+            "{source}\nfunction main() returns Bool\n    return test_binding() and test_delimiter() and test_compound_operators()"
         ),
         Ok(1),
     );

@@ -13,6 +13,23 @@ function single_operator(code as Integer) returns Integer
             return 3
     return 0
 
+function rank(symbol as Text) returns Integer
+    if byte_count(symbol) == 1
+        return single_operator(byte_at(symbol, 0))
+    if symbol == ""
+        return 0
+    if symbol == "or"
+        return 1
+    if symbol == "and"
+        return 2
+    for comparison in ["==", "!=", "<=", ">="]
+        if comparison == symbol
+            return 3
+    return 0
+
+function test_compound_operators() returns Bool
+    return rank("or") == 1 and rank("and") == 2 and rank("==") == 3 and rank("!=") == 3 and rank(">=") == 3 and rank("<=") == 3 and rank("?") == 0
+
 function test_binding() returns Bool
     return single_operator(42) == 5 and single_operator(43) == 4 and single_operator(60) == 3
 
