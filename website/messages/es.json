@@ -1,0 +1,189 @@
+{
+  "meta": {
+    "title": "Byg: lenguaje de programación para personas y agentes de IA",
+    "description": "Byg es un lenguaje de programación nativo y abierto, fácil de leer, con un compilador que da las mismas respuestas precisas a personas y agentes de IA.",
+    "imageAlt": "Byg. For builders. Un lenguaje de programación nativo y de código abierto para personas y agentes de IA."
+  },
+  "privacyMeta": {
+    "title": "Privacidad | Byg",
+    "description": "Qué mide byg.dev, cuándo lo hace y cómo cambiar tu elección.",
+    "imageAlt": "Byg. For builders."
+  },
+  "nav": {
+    "home": "Inicio de Byg",
+    "skip": "Ir al contenido",
+    "language": "Idioma",
+    "theme": "Tema",
+    "menu": "Menú",
+    "explore": "Explorar",
+    "resources": "Recursos",
+    "questions": "Preguntas",
+    "light": "Claro",
+    "dark": "Oscuro",
+    "system": "Sistema",
+    "links": {
+      "agents": {
+        "title": "Hecho para agentes",
+        "body": "Respuestas exactas, en texto o JSON"
+      },
+      "reads": {
+        "title": "Se lee claro",
+        "body": "Reglas en palabras que puedes leer"
+      },
+      "edits": {
+        "title": "Cambios pequeños",
+        "body": "Mira qué tests repetir"
+      },
+      "status": {
+        "title": "En qué punto está",
+        "body": "Lo que funciona y lo que viene"
+      },
+      "guide": {
+        "title": "Guía",
+        "body": "Instala Byg y escribe un programa"
+      },
+      "cli": {
+        "title": "Línea de comandos",
+        "body": "Todos los comandos, también los previstos"
+      },
+      "roadmap": {
+        "title": "Hoja de ruta",
+        "body": "Lo que viene y en qué orden"
+      },
+      "spec": {
+        "title": "Especificación",
+        "body": "El diseño original completo"
+      }
+    },
+    "settings": "Ajustes"
+  },
+  "hero": {
+    "title": "For builders.",
+    "body": "Byg es un lenguaje de programación nativo y de código abierto para personas y agentes de IA.",
+    "try": "Prueba Byg",
+    "github": "GitHub"
+  },
+  "agents": {
+    "title": "Hecho para agentes.",
+    "body": "Escribir código ya es la parte fácil. Byg te ayuda con la difícil, que quede bien, diciendo exactamente qué falla y dónde.",
+    "tabs": "Formato de salida",
+    "terminal": "Terminal",
+    "json": "JSON",
+    "source": "La línea del error"
+  },
+  "reads": {
+    "title": "Se lee claro.",
+    "body": "Las reglas están en el código, en palabras que puedes leer.",
+    "require": "debe cumplirse antes de ejecutar la función",
+    "ensure": "debe cumplirse al terminar"
+  },
+  "edits": {
+    "title": "Los cambios pequeños siguen siendo pequeños.",
+    "body": "Cambia una función y Byg te dice qué tests volver a ejecutar.",
+    "edited": "Editada",
+    "runAgain": "Repetir",
+    "affected": "Afectada",
+    "unaffected": "No afectada"
+  },
+  "status": {
+    "title": "En qué punto está.",
+    "body": "Byg es un experimento en fase inicial. Esto es lo que ya funciona y lo que viene.",
+    "today": "Ya funciona",
+    "todayItems": {
+      "native": "Programas nativos, compilados con LLVM",
+      "types": "Registros, variantes y matching exhaustivo",
+      "contracts": "Reglas que se comprueban mientras el programa se ejecuta",
+      "tests": "Tests en un intérprete y en código nativo",
+      "json": "Salida JSON del compilador"
+    },
+    "planned": "Previsto",
+    "plannedItems": {
+      "self": "Un compilador escrito en Byg",
+      "services": "Servicios y API generadas",
+      "data": "Almacenamiento, eventos y flujos de trabajo",
+      "packages": "Un gestor de paquetes",
+      "deploy": "Despliegue y observabilidad"
+    },
+    "roadmap": "Ver la hoja de ruta completa"
+  },
+  "start": {
+    "title": "Pruébalo.",
+    "body": "Necesitas Git, Rust (con rustup) y Clang.",
+    "guide": "Leer la guía"
+  },
+  "faq": {
+    "title": "Preguntas",
+    "items": {
+      "name": {
+        "q": "¿Qué significa Byg?",
+        "a": "En danés significa «construye». Vale para una casa, una empresa o un programa."
+      },
+      "agents": {
+        "q": "¿Por qué encaja con los agentes de IA?",
+        "a": "El compilador puede responder en JSON, con un código de error fijo y una posición exacta. Un agente puede actuar directamente sobre eso, sin adivinar a partir del texto de la terminal."
+      },
+      "production": {
+        "q": "¿Puedo usarlo en producción?",
+        "a": "Todavía no. Byg es un experimento y el lenguaje aún puede cambiar. Es un buen momento para probarlo y contarnos qué no se entiende."
+      },
+      "open": {
+        "q": "¿Es de código abierto?",
+        "a": "Sí. Byg se desarrolla en abierto en GitHub con la licencia Apache 2.0."
+      }
+    }
+  },
+  "footer": {
+    "roadmap": "Hoja de ruta",
+    "license": "Licencia",
+    "privacy": "Privacidad"
+  },
+  "code": {
+    "copy": "Copiar",
+    "copied": "Copiado"
+  },
+  "consent": {
+    "label": "Elección sobre analítica",
+    "body": "¿Podemos usar Google Analytics para ver cómo se usa el sitio?",
+    "accept": "Aceptar",
+    "decline": "Rechazar",
+    "more": "Privacidad"
+  },
+  "privacy": {
+    "title": "Privacidad",
+    "intro": "Puedes leer este sitio sin que te rastreen. Google Analytics solo se carga si dices que sí.",
+    "analytics": {
+      "title": "Si aceptas",
+      "body": "Google Analytics instala cookies y mide las visitas a las páginas y los clics en Prueba Byg, GitHub y el botón de copiar. Google recibe datos técnicos como tu navegador, tu ubicación aproximada y tu dirección IP, que, según Google, no se guarda en Analytics. Usamos las cifras para mejorar el sitio."
+    },
+    "declined": {
+      "title": "Si rechazas",
+      "body": "No se carga nada de Google. Solo guardamos tu elección en tu navegador para no volver a preguntarte. Si cambias entre claro y oscuro, eso también se guarda ahí."
+    },
+    "hosting": {
+      "title": "Alojamiento",
+      "body": "El sitio funciona en Cloudflare, que procesa tu dirección IP y los datos de la solicitud para entregar las páginas y mantenerlas seguras."
+    },
+    "choice": {
+      "title": "Cambia tu elección",
+      "body": "Puedes cambiar de opinión cuando quieras. Si desactivas la analítica, las cookies también se borran.",
+      "button": "Elegir de nuevo"
+    },
+    "contact": {
+      "title": "Preguntas",
+      "body": "El proyecto Byg mantiene Byg. Si tienes una pregunta, abre una issue en GitHub, pero no incluyas datos personales, porque las issues son públicas.",
+      "link": "Abrir una issue"
+    },
+    "updated": "Actualizado el 1 de enero de 2027"
+  },
+  "notFound": {
+    "title": "Esta página no existe.",
+    "back": "Ir a la portada"
+  },
+  "markdown": {
+    "exampleTitle": "Ejemplo",
+    "errorTitle": "Un error, tal como lo muestra el compilador",
+    "links": "Enlaces",
+    "source": "Código fuente",
+    "guide": "Guía"
+  }
+}

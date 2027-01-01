@@ -1,0 +1,25 @@
+{
+  "hold": "function hold(stock as Inventory) returns Inventory\n    require stock.available > 0\n    ensure total(result) == total(stock)\n    let left = stock.available - 1\n    let held = stock.held + 1\n    return Inventory(available = left, held = held)",
+  "affected": {
+    "tests": [
+      "test_last_ticket",
+      "test_total_is_kept"
+    ],
+    "others": [
+      "main"
+    ],
+    "unaffected": [
+      "total"
+    ]
+  },
+  "error": {
+    "line": 8,
+    "context": [
+      "    ensure total(result) == total(stock)",
+      "    let left = stock.available - \"1\"",
+      "    let held = stock.held + 1"
+    ],
+    "terminal": "BYG2001 at tickets.byg:8:32  - expects two Integer operands, received Integer and Text\n  Check the binding, field or argument type. Use byg inspect symbol to read a declaration.",
+    "json": "[\n  {\n    \"column\": 32,\n    \"file\": \"tickets.byg\",\n    \"hint\": \"Check the binding, field or argument type. Use byg inspect symbol to read a declaration.\",\n    \"id\": \"BYG2001\",\n    \"line\": 8,\n    \"message\": \"- expects two Integer operands, received Integer and Text\"\n  }\n]"
+  }
+}
