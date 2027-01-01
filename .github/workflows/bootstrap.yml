@@ -1,7 +1,7 @@
 name: Bootstrap
 on:
   push:
-    branches: [main, engineering/bootstrap]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
           - {label: byg-macos-arm64, arch: arm64}
           - {label: byg-linux-x64, arch: x86_64}
           - {label: byg-linux-arm64, arch: aarch64}
-    if: github.repository == 'byg-dev/byg' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/engineering/bootstrap')
+    if: github.repository == 'byg-dev/byg' && github.ref == 'refs/heads/main'
     runs-on:
       group: byg-bootstrap
       labels: ${{ matrix.label }}
@@ -36,6 +36,8 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --release --locked
       - run: |
+          "$CARGO_TARGET_DIR/release/byg" lint examples/arrays.byg
+          test "$("$CARGO_TARGET_DIR/release/byg" run examples/arrays.byg)" = 42
           "$CARGO_TARGET_DIR/release/byg" lint examples/tickets.byg
           "$CARGO_TARGET_DIR/release/byg" test examples/tickets.byg --json
           "$CARGO_TARGET_DIR/release/byg" docs examples/tickets.byg

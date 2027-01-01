@@ -4,7 +4,7 @@ The [workflow](../.github/workflows/bootstrap.yml) requires the dedicated organi
 
 ## Trust boundary
 
-Restrict the group to the Byg repository and the exact bootstrap workflow on trusted branch refs. Verify both restrictions through GitHub before registering machines. The workflow accepts pushes to main and engineering/bootstrap, plus manual dispatch on those refs. It has read-only repository access. Do not execute pull request heads or check out unreviewed code on these persistent machines. Review contributions in isolation before promotion. Remove the engineering ref from the group before deleting or repurposing that branch.
+Restrict the group to the Byg repository and the exact bootstrap workflow on trusted branch refs. Verify both restrictions through GitHub before registering machines. Only the bootstrap workflow at `refs/heads/main` can use this group. Pushes to `main` and manual dispatch on `main` trigger verification. It has read-only repository access. Do not execute pull request heads or check out unreviewed code on these persistent machines. Review contributions in isolation before promotion. Check the selected repository and the allowed workflow after each group edit.
 
 ## Operations
 
