@@ -446,6 +446,7 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
 
 pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Diagnostic>> {
     let mut graph = Graph::default();
+    let mut passes = cache.passes("type");
     let mut errors = Vec::new();
     let layouts = layouts(p, cache).map_err(|e| vec![e])?;
     for (name, f) in &p.functions {
@@ -490,13 +491,12 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
             continue;
         }
         let key = cache.digest(&(name, f, signatures, inputs));
-        if cache.hit("type", &key) {
+        if passes.probe(&key) {
             graph.reused.push(name.clone())
         } else if let Err(e) = check_function(name, f, p) {
             errors.push(e)
         } else {
             graph.checked.push(name.clone());
-            cache.record("type", &key)
         }
         graph.calls.insert(name.clone(), deps);
         graph.definitions.insert(name.clone(), key);
@@ -556,6 +556,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
             .at(f.line, 10),
         ]);
     }
+    passes.publish();
     Ok(graph)
 }
 

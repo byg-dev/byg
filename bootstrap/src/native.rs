@@ -65,7 +65,7 @@ pub fn build(p: &Program, graph: &Graph, cache: &Cache, exe: &Path, opt: &str) -
         }
         let key = cache.digest(&(&profile, &graph.definitions[name]));
         let object = dir.path().join(format!("{index}.o"));
-        if let Some(data) = cache.read_object(&key) {
+        if let Some(data) = cache.read_blob("object", &key) {
             fs::write(&object, data)?;
             reused.push(name);
         } else {
@@ -78,7 +78,7 @@ pub fn build(p: &Program, graph: &Graph, cache: &Cache, exe: &Path, opt: &str) -
                     .arg("-o")
                     .arg(&object),
             )?;
-            cache.record_object(&key, &fs::read(&object)?);
+            cache.record_blob("object", &key, &fs::read(&object)?);
             compiled.push(name);
         }
         link.arg(object);

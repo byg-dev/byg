@@ -199,13 +199,14 @@ enum Engine {
 
 fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine) -> Result<Value> {
     let mut passed = Vec::new();
+    let mut passes = cache.passes("test");
     let mut reused = Vec::new();
     for (name, f) in &program.functions {
         if !name.starts_with("test_") {
             continue;
         }
         let key = &graph.behavior[name];
-        if engine == Engine::Reference && cache.hit("test", key) {
+        if passes.probe(key) && engine == Engine::Reference {
             reused.push(name);
             continue;
         }
@@ -228,7 +229,6 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
             }
         }
         passed.push(name);
-        cache.record("test", key);
     }
     if passed.is_empty() && reused.is_empty() {
         return Err(Diagnostic::new(
@@ -236,6 +236,7 @@ fn tests(program: &Program, graph: &check::Graph, cache: &Cache, engine: Engine)
             "define a test_ function returning Bool",
         ));
     }
+    passes.publish();
     let verified = match engine {
         Engine::Reference => "interpreter",
         Engine::Differential => "interpreter+native-debug+native-release",

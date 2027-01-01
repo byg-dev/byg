@@ -44,14 +44,12 @@ impl Cache {
             .as_ref()?;
         Some(root.join(version).join(kind).join(key))
     }
-    pub fn hit(&self, kind: &str, key: &str) -> bool {
-        self.path(kind, key)
-            .and_then(|path| fs::read_to_string(path).ok())
-            .as_deref()
-            == Some(key)
-    }
-    pub fn record(&self, kind: &str, key: &str) {
-        self.write(kind, key, key.as_bytes());
+    pub fn passes(&self, kind: &'static str) -> Passes<'_> {
+        Passes {
+            cache: self,
+            kind,
+            shards: Default::default(),
+        }
     }
     // A checksum binds bytes to the requested key and catches truncation or
     // misplaced files. The cache must still be private to the invoking user.
@@ -62,15 +60,15 @@ impl Cache {
             .finalize()
             .into()
     }
-    pub fn read_object(&self, key: &str) -> Option<Vec<u8>> {
-        let data = fs::read(self.path("object", key)?).ok()?;
+    pub fn read_blob(&self, kind: &str, key: &str) -> Option<Vec<u8>> {
+        let data = fs::read(self.path(kind, key)?).ok()?;
         let (checksum, object) = data.split_at_checked(32)?;
         (checksum == Self::checksum(key, object)).then(|| object.to_vec())
     }
-    pub fn record_object(&self, key: &str, object: &[u8]) {
+    pub fn record_blob(&self, kind: &str, key: &str, object: &[u8]) {
         let mut data = Self::checksum(key, object).to_vec();
         data.extend_from_slice(object);
-        self.write("object", key, &data);
+        self.write(kind, key, &data);
     }
     fn write(&self, kind: &str, key: &str, data: &[u8]) {
         let Some(path) = self.path(kind, key) else {
@@ -82,6 +80,52 @@ impl Cache {
             && temp.write_all(data).is_ok()
         {
             let _ = temp.persist(path);
+        }
+    }
+}
+
+// Group proof keys by a digest prefix to avoid opening a file per definition.
+// Parallel writers can evict each other's keys. A lost key causes a miss only.
+#[derive(Default)]
+struct Shard {
+    previous: std::collections::BTreeSet<String>,
+    current: std::collections::BTreeSet<String>,
+}
+
+pub struct Passes<'a> {
+    cache: &'a Cache,
+    kind: &'static str,
+    shards: std::collections::BTreeMap<String, Shard>,
+}
+impl Passes<'_> {
+    // Tentatively collect the requested keys. Publish only after all checks pass.
+    pub fn probe(&mut self, key: &str) -> bool {
+        let prefix = &key[..1];
+        let shard = self.shards.entry(prefix.into()).or_insert_with(|| {
+            let previous = self
+                .cache
+                .read_blob(self.kind, prefix)
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            Shard {
+                previous,
+                ..Default::default()
+            }
+        });
+        shard.current.insert(key.to_owned());
+        shard.previous.contains(key)
+    }
+    pub fn publish(self) {
+        for (prefix, mut shard) in self.shards {
+            if shard.current.is_subset(&shard.previous) {
+                continue;
+            }
+            if shard.current.len() + shard.previous.len() <= 4096 {
+                shard.current.append(&mut shard.previous);
+            }
+            if let Ok(data) = serde_json::to_vec(&shard.current) {
+                self.cache.record_blob(self.kind, &prefix, &data);
+            }
         }
     }
 }

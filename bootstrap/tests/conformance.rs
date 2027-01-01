@@ -628,3 +628,14 @@ fn corrupted_object_is_rebuilt_from_checked_source() {
     assert_eq!(rebuilt["value"], "hello");
     assert_eq!(rebuilt["codegen"]["compiled"], json!(["main"]));
 }
+
+#[test]
+fn failed_batch_never_publishes_tentative_test_passes() {
+    let dir = case("function test_wrong() returns Bool\n    return false");
+    for _ in 0..2 {
+        assert_eq!(
+            invoke(dir.path(), &["test"], 1)["diagnostics"][0]["id"],
+            "BYG3003"
+        );
+    }
+}
