@@ -1,0 +1,31 @@
+module compiler.characters
+
+# ASCII letters and digits are the only identifier characters in the bootstrap.
+function lowercase(code as Integer) returns Bool
+    return code >= 97 and code <= 122
+
+function uppercase(code as Integer) returns Bool
+    return code >= 65 and code <= 90
+
+function digit(code as Integer) returns Bool
+    return code >= 48 and code <= 57
+
+function name_part(code as Integer) returns Bool
+    return lowercase(code) or digit(code) or code == 95
+
+function valid_spelling(name as Text) returns Bool
+    let size = byte_count(name)
+    if size == 0 or lowercase(byte_at(name, 0)) == false
+        return false
+    variable index = 1
+    while index < size
+        if name_part(byte_at(name, index)) == false
+            return false
+        set index = index + 1
+    return true
+
+function test_spelling() returns Bool
+    return valid_spelling("seat_42") and valid_spelling("Seat") == false and valid_spelling("") == false
+
+function word_character(code as Integer) returns Bool
+    return name_part(code) or uppercase(code)

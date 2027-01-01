@@ -379,3 +379,44 @@ fn block_scope_is_enforced() {
         invoke(dir.path(), &["check"], 1);
     }
 }
+
+#[test]
+fn text_round_trip_and_byte_bounds() {
+    let src = r#"function greet(language as Text) returns Text
+    if language == "da"
+        return "Æble #1\n\"Byg\" 🚀" # trailing comment
+    return "unknown"
+
+function main() returns Text
+    return greet("da")
+"#;
+    let d = case(src);
+    invoke(d.path(), &["fmt"], 0);
+    for args in [&["interpret"][..], &["run"], &["run", "--release"]] {
+        assert_eq!(
+            invoke(d.path(), args, 0)["result"]["value"],
+            "Æble #1\n\"Byg\" 🚀"
+        );
+    }
+    compare(
+        r#"function main() returns Integer
+    return byte_count("ø") + byte_at("ø", 1)"#,
+        Ok(186),
+    );
+    for index in [-1, 2] {
+        compare(
+            &format!("function main() returns Integer\n    return byte_at(\"ø\", {index})"),
+            Err("BYG3005"),
+        );
+    }
+}
+#[test]
+fn scanner_runs_as_native_byg() {
+    let src = include_str!("../../compiler/characters.byg");
+    compare(
+        &format!(
+            "{src}\nfunction main() returns Bool\n    return test_spelling() and valid_spelling(\"a5\")"
+        ),
+        Ok(1),
+    );
+}

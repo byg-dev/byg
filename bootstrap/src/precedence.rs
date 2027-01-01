@@ -29,5 +29,30 @@ pub fn initialize() -> Result<(), Vec<Diagnostic>> {
         table[usize::from(byte)] = rank as u8;
     }
     TABLE.set(table).expect("initialize the parser once");
+    initialize_words()
+}
+
+static WORD: OnceLock<[bool; 128]> = OnceLock::new();
+pub fn word(byte: u8) -> bool {
+    if !byte.is_ascii() {
+        return false;
+    }
+    match WORD.get() {
+        Some(table) => table[usize::from(byte)],
+        None => byte.is_ascii_alphanumeric() || byte == b'_',
+    }
+}
+fn initialize_words() -> Result<(), Vec<Diagnostic>> {
+    let p = parser::parse(include_str!("../../compiler/characters.byg"))?;
+    check::analyze(&p, &Cache::disabled())?;
+    let mut interpreter = Interpreter::new(&p);
+    let mut table = [false; 128];
+    for (byte, accepted) in table.iter_mut().enumerate() {
+        *accepted = interpreter
+            .call("word_character", &[byte as i64])
+            .map_err(|e| vec![e])?
+            == 1;
+    }
+    WORD.set(table).expect("initialize the lexer once");
     Ok(())
 }

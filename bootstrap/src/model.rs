@@ -54,6 +54,7 @@ impl Record {
 pub enum Type {
     Integer,
     Bool,
+    Text,
     Record(String),
 }
 impl std::fmt::Display for Type {
@@ -69,6 +70,7 @@ impl Type {
         match self {
             Self::Integer => "i64".into(),
             Self::Bool => "i1".into(),
+            Self::Text => "i8*".into(),
             Self::Record(n) => format!("%record.{n}"),
         }
     }
@@ -106,6 +108,7 @@ pub struct Expr {
 }
 #[derive(Debug, Serialize)]
 pub enum Kind {
+    Text(String),
     Number(i64),
     Boolean(bool),
     Name(String),

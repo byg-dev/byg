@@ -17,7 +17,23 @@ pub fn identifier(name: &str) -> bool {
 fn type_name(n: &str) -> bool {
     n.starts_with(|c: char| c.is_ascii_uppercase())
         && n.bytes().all(|c| c.is_ascii_alphanumeric())
-        && !matches!(n, "Integer" | "Bool")
+        && !matches!(n, "Integer" | "Bool" | "Text")
+}
+
+// Hashes inside quoted literals are data. Only an unquoted hash starts a comment.
+fn separate_comment(line: &str) -> (&str, Option<&str>) {
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, c) in line.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '#' if !quoted => return (&line[..i], Some(&line[i + 1..])),
+            _ => {}
+        }
+    }
+    (line, None)
 }
 
 struct Tokens<'src> {
@@ -38,10 +54,30 @@ impl<'src> Tokens<'src> {
             }
             let start = i;
             i += 1;
-            if c.is_ascii_alphanumeric() || c == b'_' {
-                while i < s.len()
-                    && (s.as_bytes()[i].is_ascii_alphanumeric() || s.as_bytes()[i] == b'_')
-                {
+            if c == b'"' {
+                let mut escaped = false;
+                let mut closed = false;
+                while i < s.len() {
+                    let b = s.as_bytes()[i];
+                    i += 1;
+                    if escaped {
+                        escaped = false;
+                        continue;
+                    }
+                    if b == b'\\' {
+                        escaped = true
+                    } else if b == b'"' {
+                        closed = true;
+                        break;
+                    }
+                }
+                if !closed {
+                    return Err(
+                        Diagnostic::new("BYG1006", "unterminated text literal").at(line, start + 1)
+                    );
+                }
+            } else if crate::precedence::word(c) {
+                while i < s.len() && crate::precedence::word(s.as_bytes()[i]) {
                     i += 1
                 }
             } else if b"<>=!".contains(&c) && s.as_bytes().get(i) == Some(&b'=') {
@@ -104,14 +140,16 @@ impl<'src> Tokens<'src> {
         Ok(n.to_owned())
     }
     fn ty(&mut self) -> Result<Type> {
-        if self.eat("Integer") {
+        if self.eat("Text") {
+            Ok(Type::Text)
+        } else if self.eat("Integer") {
             Ok(Type::Integer)
         } else if self.eat("Bool") {
             Ok(Type::Bool)
         } else {
             let name = self.current().1;
             if !type_name(name) {
-                return Err(self.error("expected Integer, Bool or a record name"));
+                return Err(self.error("expected Integer, Bool, Text or a record name"));
             }
             self.index += 1;
             Ok(Type::Record(name.to_owned()))
@@ -122,7 +160,15 @@ impl<'src> Tokens<'src> {
             return Err(self.error("expression nested too deeply"));
         }
         let (column, word) = self.current();
-        let kind = if self.eat("(") {
+        let kind = if word.starts_with('"') {
+            let text: String =
+                serde_json::from_str(word).map_err(|_| self.error("invalid text escape"))?;
+            if text.contains('\0') {
+                return Err(self.error("embedded NUL is unsupported in bootstrap Text"));
+            }
+            self.index += 1;
+            Kind::Text(text)
+        } else if self.eat("(") {
             let inner = self.expr(1, depth + 1)?;
             self.expect(")")?;
             inner.kind
@@ -210,6 +256,9 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let mut t = Tokens::new(line, header)?;
     t.expect("function")?;
     let name = t.name()?;
+    if matches!(name.as_str(), "byte_count" | "byte_at") {
+        return Err(t.error("reserved text operation"));
+    }
     t.expect("(")?;
     let mut params = Vec::new();
     if !t.eat(")") {
@@ -359,11 +408,7 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut lines = Vec::new();
     for (index, line) in source.lines().enumerate() {
-        let text = line
-            .split('#')
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches(' ');
+        let text = separate_comment(line).0.trim_end_matches(' ');
         if text.is_empty() {
             continue;
         }
@@ -426,9 +471,7 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
 pub fn canonical(source: &str) -> Result<String> {
     let mut formatted = String::new();
     for (index, line) in source.lines().enumerate() {
-        let (code, comment) = line
-            .split_once('#')
-            .map_or((line, None), |(code, text)| (code, Some(text)));
+        let (code, comment) = separate_comment(line);
         let code = code.trim_end_matches(' ');
         let mut out = String::new();
         if code.starts_with("module ") {

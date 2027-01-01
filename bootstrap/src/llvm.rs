@@ -21,6 +21,7 @@ struct Builder<'a> {
     text: String,
     slots: BTreeMap<String, Value>,
     allocations: String,
+    literals: String,
     next: usize,
     block: String,
 }
@@ -48,6 +49,25 @@ impl Builder<'_> {
     }
     fn expr(&mut self, e: &Expr) -> Value {
         match &e.kind {
+            Kind::Text(text) => {
+                let symbol = self.fresh();
+                let len = text.len() + 1;
+                write!(
+                    self.literals,
+                    "@{symbol} = private unnamed_addr constant [{len} x i8] c\""
+                )
+                .expect("write string");
+                for b in text.bytes() {
+                    write!(self.literals, "\\{b:02X}").expect("write string")
+                }
+                self.literals.push_str("\\00\"\n");
+                Value {
+                    ty: Type::Text,
+                    operand: format!(
+                        "getelementptr ([{len} x i8], [{len} x i8]* @{symbol}, i64 0, i64 0)"
+                    ),
+                }
+            }
             Kind::Number(n) => Value {
                 ty: Type::Integer,
                 operand: n.to_string(),
@@ -66,6 +86,27 @@ impl Builder<'_> {
                     }
                 } else {
                     self.vars[n].clone()
+                }
+            }
+            Kind::Call(n, args) if matches!(n.as_str(), "byte_count" | "byte_at") => {
+                let text = self.expr(&args[0]);
+                let len = self.emit(format!("call i64 @strlen({text})"));
+                if n == "byte_count" {
+                    return Value {
+                        ty: Type::Integer,
+                        operand: len,
+                    };
+                }
+                let index = self.expr(&args[1]);
+                let valid = self.emit(format!("icmp ult {index}, {len}"));
+                let cont = self.fresh();
+                self.branch(&valid, &cont, "bounds");
+                self.label(&cont);
+                let pointer = self.emit(format!("getelementptr i8, {text}, {index}"));
+                let byte = self.emit(format!("load i8, i8* {pointer}"));
+                Value {
+                    ty: Type::Integer,
+                    operand: self.emit(format!("zext i8 {byte} to i64")),
                 }
             }
             Kind::Call(n, args) => {
@@ -130,6 +171,14 @@ impl Builder<'_> {
                     };
                 }
                 let r = self.expr(right);
+                if l.ty == Type::Text {
+                    let cmp = self.emit(format!("call i32 @strcmp({l}, {r})"));
+                    let pred = if op == "==" { "eq" } else { "ne" };
+                    return Value {
+                        ty: Type::Bool,
+                        operand: self.emit(format!("icmp {pred} i32 {cmp}, 0")),
+                    };
+                }
                 let operand = match op.as_str() {
                     "+" | "-" | "*" => {
                         let intrinsic = match op.as_str() {
@@ -291,7 +340,7 @@ impl Builder<'_> {
         self.statements(&f.body);
         self.text.insert_str(entry, &self.allocations);
         self.allocations.clear();
-        self.text.push_str("precondition:\n  call void @exit(i32 41)\n  unreachable\narithmetic:\n  call void @exit(i32 42)\n  unreachable\n}\n");
+        self.text.push_str("bounds:\n  call void @exit(i32 43)\n  unreachable\nprecondition:\n  call void @exit(i32 41)\n  unreachable\narithmetic:\n  call void @exit(i32 42)\n  unreachable\n}\n");
     }
 }
 
@@ -310,6 +359,9 @@ pub fn lower(p: &Program, entry: &str) -> Result<String> {
 declare {i64,i1} @llvm.ssub.with.overflow.i64(i64,i64)
 declare {i64,i1} @llvm.smul.with.overflow.i64(i64,i64)
 declare void @exit(i32) noreturn
+declare i64 @strlen(i8*)
+declare i32 @strcmp(i8*, i8*)
+declare i32 @puts(i8*)
 declare i32 @printf(i8*, ...)
 @fmt = private constant [6 x i8] c"%lld\0A\00"
 "#,
@@ -317,6 +369,7 @@ declare i32 @printf(i8*, ...)
         next: 0,
         slots: BTreeMap::new(),
         allocations: String::new(),
+        literals: String::new(),
         block: String::new(),
     };
     for (name, r) in &p.records {
@@ -331,7 +384,12 @@ declare i32 @printf(i8*, ...)
     for n in p.functions.keys() {
         b.function(n)
     }
+    b.text.push_str(&b.literals);
     let conversion = match f.result {
+        Type::Text => {
+            writeln!(b.text,"define i32 @main() {{\n  %value = call i8* @byg_{entry}()\n  call i32 @puts(i8* %value)\n  ret i32 0\n}}").expect("write string");
+            return Ok(b.text);
+        }
         Type::Record(_) => unreachable!("checked main result"),
         Type::Bool => "zext i1 %value to i64",
         Type::Integer => "add i64 %value, 0",
@@ -361,12 +419,21 @@ pub fn compile(ir: &str, path: &Path, optimization: &str) -> Result<()> {
     }
     Ok(())
 }
-pub fn execute(path: &Path) -> Result<i64> {
+pub fn execute(path: &Path, ty: &Type) -> Result<serde_json::Value> {
     let output = Command::new(path).output()?;
     match output.status.code() {
+        Some(43) => Err(Diagnostic::new("BYG3005", "text byte index outside bounds")),
+        Some(0) if *ty == Type::Text => {
+            let value = std::str::from_utf8(&output.stdout)
+                .ok()
+                .and_then(|s| s.strip_suffix('\n'))
+                .ok_or_else(|| Diagnostic::new("BYG9004", "invalid text output"))?;
+            Ok(value.into())
+        }
         Some(0) => String::from_utf8_lossy(&output.stdout)
             .trim()
-            .parse()
+            .parse::<i64>()
+            .map(Into::into)
             .map_err(|_| Diagnostic::new("BYG9004", "invalid native result")),
         Some(41) => Err(Diagnostic::new("BYG3001", "precondition failed")),
         Some(42) => Err(Diagnostic::new(

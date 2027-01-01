@@ -14,6 +14,7 @@ pub struct Graph {
 fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Result<Type> {
     let error = |msg: String| Diagnostic::new("BYG2001", msg).at(row, e.column);
     match &e.kind {
+        Kind::Text(_) => Ok(Type::Text),
         Kind::Number(_) => Ok(Type::Integer),
         Kind::Boolean(_) => Ok(Type::Bool),
         Kind::Name(n) => vars
@@ -57,6 +58,22 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
                 .find(|(n, _)| n == field)
                 .map(|(_, ty)| ty.clone())
                 .ok_or_else(|| error(format!("{name} has no field {field}")))
+        }
+        Kind::Call(n, args) if matches!(n.as_str(), "byte_count" | "byte_at") => {
+            let expected: &[Type] = if n == "byte_at" {
+                &[Type::Text, Type::Integer]
+            } else {
+                &[Type::Text]
+            };
+            if args.len() != expected.len() {
+                return Err(error(format!("{n} expects {} arguments", expected.len())));
+            }
+            for (a, ty) in args.iter().zip(expected) {
+                if &infer(a, vars, p, row)? != ty {
+                    return Err(error(format!("{n} expects {ty}")));
+                }
+            }
+            Ok(Type::Integer)
         }
         Kind::Call(n, args) => {
             let f = p
@@ -107,7 +124,9 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
 
 fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
     if name == "main" && matches!(f.result, Type::Record(_)) {
-        return Err(Diagnostic::new("BYG2002", "main must return Integer or Bool").at(f.line, 10));
+        return Err(
+            Diagnostic::new("BYG2002", "main must return Integer, Bool or Text").at(f.line, 10),
+        );
     }
     let vars: BTreeMap<_, _> = f.params.iter().cloned().collect();
     if (name == "main" && !f.params.is_empty())
@@ -191,7 +210,9 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
 fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     match &e.kind {
         Kind::Call(n, args) => {
-            names.insert(n.clone());
+            if !matches!(n.as_str(), "byte_count" | "byte_at") {
+                names.insert(n.clone());
+            }
             for a in args {
                 calls(a, names, types)
             }

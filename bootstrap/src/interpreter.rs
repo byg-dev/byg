@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 #[derive(Clone)]
 enum Value {
     Scalar(i64),
+    Text(String),
     Record(BTreeMap<String, Value>),
 }
 impl Value {
     fn scalar(self) -> i64 {
         match self {
             Self::Scalar(n) => n,
-            Self::Record(_) => unreachable!("checked scalar"),
+            Self::Record(_) | Self::Text(_) => unreachable!("checked scalar"),
         }
     }
 }
@@ -25,6 +26,13 @@ impl<'a> Interpreter<'a> {
             program,
             fuel: 1_000_000,
             depth: 0,
+        }
+    }
+    pub fn main_value(&mut self) -> Result<serde_json::Value> {
+        match self.invoke("main", &[])? {
+            Value::Text(s) => Ok(s.into()),
+            Value::Scalar(n) => Ok(n.into()),
+            Value::Record(_) => unreachable!("checked main result"),
         }
     }
     pub fn call(&mut self, name: &str, args: &[i64]) -> Result<i64> {
@@ -108,6 +116,7 @@ impl<'a> Interpreter<'a> {
         }
         self.fuel -= 1;
         match &e.kind {
+            Kind::Text(text) => Ok(Value::Text(text.clone())),
             Kind::Number(n) => Ok(Value::Scalar(*n)),
             Kind::Boolean(b) => Ok(Value::Scalar(i64::from(*b))),
             Kind::Name(n) => Ok(vars[n.as_str()].clone()),
@@ -129,10 +138,28 @@ impl<'a> Interpreter<'a> {
                 for arg in args {
                     values.push(self.eval(arg, vars, line)?)
                 }
-                self.invoke(n, &values)
+                match (n.as_str(), values.as_slice()) {
+                    ("byte_count", [Value::Text(s)]) => Ok(Value::Scalar(s.len() as i64)),
+                    ("byte_at", [Value::Text(s), Value::Scalar(i)]) => s
+                        .as_bytes()
+                        .get(*i as usize)
+                        .map(|b| Value::Scalar(i64::from(*b)))
+                        .ok_or_else(|| {
+                            Diagnostic::new("BYG3005", "text byte index outside bounds")
+                                .at(line, e.column)
+                        }),
+                    _ => self.invoke(n, &values),
+                }
             }
             Kind::Binary(op, a, b) => {
-                let l = self.eval(a, vars, line)?.scalar();
+                let left = self.eval(a, vars, line)?;
+                if let Value::Text(text) = left {
+                    let Value::Text(other) = self.eval(b, vars, line)? else {
+                        unreachable!("checked text comparison")
+                    };
+                    return Ok(Value::Scalar(i64::from((text == other) == (op == "=="))));
+                }
+                let l = left.scalar();
                 if (op == "and" && l == 0) || (op == "or" && l == 1) {
                     return Ok(Value::Scalar(l));
                 }

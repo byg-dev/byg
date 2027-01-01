@@ -160,7 +160,7 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         "interpret" => {
             if program.functions.contains_key("main") {
                 Interpreter::new(&program)
-                    .call("main", &[])
+                    .main_value()
                     .map(|v| json!({"value":v}))
             } else {
                 Err(Diagnostic::new(
@@ -218,7 +218,7 @@ fn native(program: &Program, path: &Path, cmd: &str, opt: &str) -> Result<Value>
         return Err(Diagnostic::new("BYG9006", "cancelled"));
     }
     if cmd == "run" {
-        return llvm::execute(&exe).map(|v| json!({"value":v}));
+        return llvm::execute(&exe, &program.functions["main"].result).map(|v| json!({"value":v}));
     }
     let target = workspace::output(path, "bin")?;
     fs::create_dir_all(&target)?;
