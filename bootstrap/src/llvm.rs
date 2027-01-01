@@ -61,10 +61,35 @@ impl Builder<'_> {
                     .map(|a| self.expr(a).to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
-                let ty = self.program[n].result;
+                let ty = self.program.functions[n].result.clone();
                 Value {
-                    ty,
+                    ty: ty.clone(),
                     operand: self.emit(format!("call {} @byg_{n}({args})", ty.llvm())),
+                }
+            }
+            Kind::Construct(n, fields) => {
+                let ty = Type::Record(n.clone());
+                let mut operand = "undef".to_owned();
+                for (i, (_, expr)) in fields.iter().enumerate() {
+                    let v = self.expr(expr);
+                    operand = self.emit(format!("insertvalue {} {operand}, {v}, {i}", ty.llvm()));
+                }
+                Value { ty, operand }
+            }
+            Kind::Field(base, name) => {
+                let base = self.expr(base);
+                let Type::Record(n) = &base.ty else {
+                    unreachable!("checked record")
+                };
+                let (index, (_, ty)) = self.program.records[n]
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (field, _))| field == name)
+                    .expect("checked field");
+                Value {
+                    ty: ty.clone(),
+                    operand: self.emit(format!("extractvalue {base}, {index}")),
                 }
             }
             Kind::Binary(op, left, right) => {
@@ -139,12 +164,12 @@ impl Builder<'_> {
         }
     }
     fn function(&mut self, n: &str) {
-        let f = &self.program[n];
+        let f = &self.program.functions[n];
         let mut args = Vec::new();
         self.vars.clear();
         for (i, (name, ty)) in f.params.iter().enumerate() {
             let v = Value {
-                ty: *ty,
+                ty: ty.clone(),
                 operand: format!("%arg{i}"),
             };
             args.push(v.to_string());
@@ -188,7 +213,7 @@ impl Builder<'_> {
 }
 
 pub fn lower(p: &Program, entry: &str) -> Result<String> {
-    let f = p.get(entry).ok_or_else(|| {
+    let f = p.functions.get(entry).ok_or_else(|| {
         Diagnostic::new(
             "BYG2007",
             format!("define function {entry}() to run a program"),
@@ -209,10 +234,20 @@ declare i32 @printf(i8*, ...)
         next: 0,
         block: String::new(),
     };
-    for n in p.keys() {
+    for (name, r) in &p.records {
+        let types = r
+            .fields
+            .iter()
+            .map(|(_, ty)| ty.llvm())
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(b.text, "%record.{name} = type {{ {types} }}").expect("write string");
+    }
+    for n in p.functions.keys() {
         b.function(n)
     }
     let conversion = match f.result {
+        Type::Record(_) => unreachable!("checked main result"),
         Type::Bool => "zext i1 %value to i64",
         Type::Integer => "add i64 %value, 0",
     };

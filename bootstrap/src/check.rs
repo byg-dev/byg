@@ -18,10 +18,49 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
         Kind::Boolean(_) => Ok(Type::Bool),
         Kind::Name(n) => vars
             .get(n)
-            .copied()
+            .cloned()
             .ok_or_else(|| error(format!("unknown binding {n}"))),
+        Kind::Construct(name, fields) => {
+            let record = p
+                .records
+                .get(name)
+                .ok_or_else(|| error(format!("unknown record {name}")))?;
+            if fields.len() != record.fields.len() {
+                return Err(error(format!(
+                    "{name} expects {} named fields",
+                    record.fields.len()
+                )));
+            }
+            for ((field, value), (expected, ty)) in fields.iter().zip(&record.fields) {
+                if field != expected {
+                    return Err(error(format!(
+                        "expected {expected} in declaration order, found {field}"
+                    )));
+                }
+                let found = infer(value, vars, p, row)?;
+                if &found != ty {
+                    return Err(error(format!(
+                        "{name}.{field} expects {ty}, received {found}"
+                    )));
+                }
+            }
+            Ok(Type::Record(name.clone()))
+        }
+        Kind::Field(base, field) => {
+            let ty = infer(base, vars, p, row)?;
+            let Type::Record(name) = ty else {
+                return Err(error(format!("{ty} has no fields")));
+            };
+            p.records[&name]
+                .fields
+                .iter()
+                .find(|(n, _)| n == field)
+                .map(|(_, ty)| ty.clone())
+                .ok_or_else(|| error(format!("{name} has no field {field}")))
+        }
         Kind::Call(n, args) => {
             let f = p
+                .functions
                 .get(n)
                 .ok_or_else(|| error(format!("unknown function {n}")))?;
             if f.params.len() != args.len() {
@@ -35,23 +74,26 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
                 let found = infer(a, vars, p, row)?;
                 if found != *ty {
                     return Err(error(format!(
-                        "{n} expects {param} as {ty:?}, received {found:?}"
+                        "{n} expects {param} as {ty}, received {found}"
                     )));
                 }
             }
-            Ok(f.result)
+            Ok(f.result.clone())
         }
         Kind::Binary(op, l, r) => {
             let left = infer(l, vars, p, row)?;
             let right = infer(r, vars, p, row)?;
+            if matches!(left, Type::Record(_)) || matches!(right, Type::Record(_)) {
+                return Err(error("compare or calculate with individual fields".into()));
+            }
             let expected = match op.as_str() {
                 "and" | "or" => Type::Bool,
-                "==" | "!=" => left,
+                "==" | "!=" => left.clone(),
                 _ => Type::Integer,
             };
             if left != expected || right != expected {
                 return Err(error(format!(
-                    "{op} expects two {expected:?} operands, received {left:?} and {right:?}"
+                    "{op} expects two {expected} operands, received {left:?} and {right:?}"
                 )));
             }
             Ok(if matches!(op.as_str(), "+" | "-" | "*" | "/") {
@@ -64,6 +106,9 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
 }
 
 fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
+    if name == "main" && matches!(f.result, Type::Record(_)) {
+        return Err(Diagnostic::new("BYG2002", "main must return Integer or Bool").at(f.line, 10));
+    }
     let mut vars: BTreeMap<_, _> = f.params.iter().cloned().collect();
     if (name == "main" && !f.params.is_empty())
         || (name.starts_with("test_") && (!f.params.is_empty() || f.result != Type::Bool))
@@ -91,12 +136,12 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
                 continue;
             }
             Action::Require => Type::Bool,
-            Action::Return | Action::When(..) => f.result,
+            Action::Return | Action::When(..) => f.result.clone(),
         };
         if found != expected {
             return Err(Diagnostic::new(
                 "BYG2005",
-                format!("expected {expected:?}, received {found:?}"),
+                format!("expected {expected}, received {found}"),
             )
             .at(s.line, s.expr.column));
         }
@@ -104,38 +149,134 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
     Ok(())
 }
 
-fn calls(e: &Expr, names: &mut BTreeSet<String>) {
+fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     match &e.kind {
         Kind::Call(n, args) => {
             names.insert(n.clone());
             for a in args {
-                calls(a, names)
+                calls(a, names, types)
             }
         }
+        Kind::Construct(name, fields) => {
+            types.insert(name.clone());
+            for (_, v) in fields {
+                calls(v, names, types)
+            }
+        }
+        Kind::Field(base, _) => calls(base, names, types),
         Kind::Binary(_, a, b) => {
-            calls(a, names);
-            calls(b, names)
+            calls(a, names, types);
+            calls(b, names, types)
         }
         _ => {}
     }
 }
+// Compute layout identities bottom-up. Bound both nesting and expanded size
+// before emitting LLVM by-value structures.
+fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
+    let mut hashes = BTreeMap::new();
+    let mut sizes: BTreeMap<String, usize> = BTreeMap::new();
+    for _ in 0..32 {
+        let mut ready = Vec::new();
+        for (name, r) in &p.records {
+            if hashes.contains_key(name) {
+                continue;
+            }
+            let mut size = 0usize;
+            let mut inputs = Vec::new();
+            let mut complete = true;
+            for (_, ty) in &r.fields {
+                if let Type::Record(n) = ty {
+                    if !p.records.contains_key(n) {
+                        return Err(Diagnostic::new(
+                            "BYG2010",
+                            format!("unknown record {n} in {name}"),
+                        )
+                        .at(r.line, 8));
+                    }
+                    if let Some(hash) = hashes.get(n) {
+                        inputs.push(hash);
+                        size += sizes[n]
+                    } else {
+                        complete = false
+                    }
+                } else {
+                    size += 1
+                }
+                if size > 1024 {
+                    return Err(
+                        Diagnostic::new("BYG2011", "record exceeds 1024 scalar fields")
+                            .at(r.line, 8),
+                    );
+                }
+            }
+            if complete {
+                ready.push((name.clone(), size, cache.digest(&(name, r, inputs))))
+            }
+        }
+        if ready.is_empty() {
+            break;
+        }
+        for (name, size, hash) in ready {
+            sizes.insert(name.clone(), size);
+            hashes.insert(name, hash);
+        }
+    }
+    if let Some((name, r)) = p.records.iter().find(|(n, _)| !hashes.contains_key(*n)) {
+        return Err(Diagnostic::new(
+            "BYG2011",
+            format!("{name} reaches a recursive layout or exceeds 32 levels"),
+        )
+        .at(r.line, 8));
+    }
+    Ok(hashes)
+}
+
 pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Diagnostic>> {
     let mut graph = Graph::default();
     let mut errors = Vec::new();
     let mut keys = BTreeMap::new();
-    for (name, f) in p {
+    let layouts = layouts(p, cache).map_err(|e| vec![e])?;
+    for (name, f) in &p.functions {
+        let mut types = BTreeSet::new();
+        for ty in f.params.iter().map(|(_, ty)| ty).chain([&f.result]) {
+            if let Type::Record(n) = ty {
+                types.insert(n.clone());
+            }
+        }
         let mut deps = BTreeSet::new();
         for s in &f.body {
-            calls(&s.expr, &mut deps);
+            calls(&s.expr, &mut deps, &mut types);
             if let Action::When(_, cond) = &s.action {
-                calls(cond, &mut deps)
+                calls(cond, &mut deps, &mut types)
             }
         }
         let signatures: Vec<_> = deps
             .iter()
-            .map(|n| p.get(n).map(|d| d.signature(n)))
+            .map(|n| p.functions.get(n).map(|d| d.signature(n)))
             .collect();
-        let key = cache.digest(&(name, f, signatures));
+        for dep in &deps {
+            if let Some(target) = p.functions.get(dep)
+                && let Type::Record(n) = &target.result
+            {
+                types.insert(n.clone());
+            }
+        }
+        let mut inputs = Vec::new();
+        for n in &types {
+            if let Some(hash) = layouts.get(n) {
+                inputs.push(hash)
+            } else {
+                errors.push(
+                    Diagnostic::new("BYG2010", format!("unknown record {n} in {name}"))
+                        .at(f.line, 10),
+                )
+            }
+        }
+        if inputs.len() != types.len() {
+            continue;
+        }
+        let key = cache.digest(&(name, f, signatures, inputs));
         if cache.hit("type", &key) {
             graph.reused.push(name.clone())
         } else if let Err(e) = check_function(name, f, p) {
@@ -170,7 +311,11 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
         }
         graph.behavior.extend(ready);
     }
-    if let Some((n, f)) = p.iter().find(|(n, _)| !graph.behavior.contains_key(*n)) {
+    if let Some((n, f)) = p
+        .functions
+        .iter()
+        .find(|(n, _)| !graph.behavior.contains_key(*n))
+    {
         return Err(vec![
             Diagnostic::new(
                 "BYG2006",
@@ -185,7 +330,15 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
 impl Graph {
     pub fn query(&self, p: &Program, kind: &str, name: &str) -> Result<serde_json::Value> {
         use serde_json::json;
+        if kind == "symbol"
+            && let Some(r) = p.records.get(name)
+        {
+            return Ok(
+                json!({"query":kind,"name":name,"answer":{"line":r.line,"declaration":r.declaration(name)}}),
+            );
+        }
         let f = p
+            .functions
             .get(name)
             .ok_or_else(|| Diagnostic::new("BYG2008", format!("unknown symbol {name}")))?;
         let callers = |n: &str| {

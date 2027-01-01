@@ -268,3 +268,87 @@ fn formatter_preserves_groups_and_is_idempotent() {
     );
     assert_eq!(invoke(d, &["interpret"], 0)["result"]["value"], -14);
 }
+
+#[test]
+fn cross_file_records_use_the_same_layout_everywhere() {
+    let dir = tempfile::tempdir().expect("inventory");
+    let d = dir.path();
+    for (name, src) in [
+        (
+            "main.byg",
+            include_str!("../../examples/inventory/main.byg"),
+        ),
+        (
+            "inventory.byg",
+            include_str!("../../examples/inventory/inventory.byg"),
+        ),
+        (
+            "inventory.test.byg",
+            include_str!("../../examples/inventory/inventory.test.byg"),
+        ),
+    ] {
+        fs::write(d.join(name), src).expect("fixture")
+    }
+    for args in [
+        &["run", "."][..],
+        &["interpret", "."],
+        &["run", ".", "--release"],
+    ] {
+        assert_eq!(invoke(d, args, 0)["result"]["value"], 42)
+    }
+    invoke(d, &["test", "."], 0);
+    invoke(d, &["docs", "."], 0);
+    invoke(d, &["docs", ".", "--check"], 0);
+    assert!(
+        fs::read_to_string(d.join(".byg/docs/main.md"))
+            .expect("docs")
+            .contains("record Inventory")
+    );
+    let file = d.join("inventory.byg");
+    let changed = fs::read_to_string(&file)
+        .expect("record")
+        .replace("held as Integer", "blocked as Integer");
+    fs::write(file, changed).expect("edit");
+    invoke(d, &["check", "."], 1);
+    invoke(d, &["test", "."], 1);
+}
+#[test]
+fn record_layouts_are_nominal_bounded_and_total() {
+    for src in [
+        "record Broken\n    other as Broken",
+        "record Broken\n    item as Missing",
+        "record Broken\n    x as Integer\n    x as Bool",
+        "function fail(t as Missing) returns Integer\n    return t.count",
+        "record A\n    x as Integer\nfunction main() returns A\n    return A(x = 1)",
+        "record A\n    x as Integer\nfunction main() returns Integer\n    return A(x = false).x",
+        "record A\n    x as Integer\nfunction main() returns Integer\n    return A(x = 3).y",
+        "record A\n    x as Integer\nrecord B\n    x as Integer\nfunction wrong() returns A\n    return B(x = 1)",
+        "record A\n    x as Integer\n    y as Bool\nfunction wrong() returns A\n    return A(y = false, x = 1)",
+    ] {
+        let dir = case(src);
+        invoke(dir.path(), &["check"], 1);
+    }
+    compare(
+        "record Boxed\n    value as Integer\nrecord Pair\n    valid as Bool\n    inner as Boxed\nfunction main() returns Integer\n    let pair = Pair(valid = true, inner = Boxed(value = 99))\n    if pair.valid\n        return pair.inner.value\n    return 0",
+        Ok(99),
+    );
+}
+#[test]
+fn manifest_drives_multifile_build_and_docs() {
+    let dir = tempfile::tempdir().expect("workspace");
+    let d = dir.path();
+    invoke(d, &["init"], 0);
+    fs::write(
+        d.join("main.byg"),
+        "function main() returns Integer\n    return score().points\n",
+    )
+    .expect("main");
+    fs::write(d.join("score.byg"),"record Score\n    points as Integer\nfunction score() returns Score\n    return Score(points = 8)\n").expect("score");
+    invoke(d, &["check"], 0);
+    invoke(d, &["build"], 0);
+    assert_eq!(invoke(d, &["run"], 0)["result"]["value"], 8);
+    invoke(d, &["docs"], 0);
+    invoke(d, &["docs", "--check"], 0);
+    fs::write(d.join("score.byg"),"record Score\n    points as Bool\nfunction score() returns Score\n    return Score(points = true)\n").expect("layout change");
+    assert_eq!(invoke(d, &["build"], 1)["diagnostics"][0]["id"], "BYG2005");
+}

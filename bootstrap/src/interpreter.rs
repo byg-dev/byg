@@ -1,6 +1,19 @@
 use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result};
 use std::collections::BTreeMap;
 
+#[derive(Clone)]
+enum Value {
+    Scalar(i64),
+    Record(BTreeMap<String, Value>),
+}
+impl Value {
+    fn scalar(self) -> i64 {
+        match self {
+            Self::Scalar(n) => n,
+            Self::Record(_) => unreachable!("checked scalar"),
+        }
+    }
+}
 pub struct Interpreter<'a> {
     program: &'a Program,
     fuel: u64,
@@ -15,16 +28,20 @@ impl<'a> Interpreter<'a> {
         }
     }
     pub fn call(&mut self, name: &str, args: &[i64]) -> Result<i64> {
-        let f = &self.program[name];
+        let values: Vec<_> = args.iter().copied().map(Value::Scalar).collect();
+        self.invoke(name, &values).map(Value::scalar)
+    }
+    fn invoke(&mut self, name: &str, args: &[Value]) -> Result<Value> {
+        let f = &self.program.functions[name];
         let mut vars: BTreeMap<_, _> = f
             .params
             .iter()
             .map(|(n, _)| n.as_str())
-            .zip(args.iter().copied())
+            .zip(args.iter().cloned())
             .collect();
         for s in &f.body {
             if let Action::When(row, cond) = &s.action
-                && self.eval(cond, &vars, *row)? == 0
+                && self.eval(cond, &vars, *row)?.scalar() == 0
             {
                 continue;
             }
@@ -34,7 +51,7 @@ impl<'a> Interpreter<'a> {
                     vars.insert(n, value);
                 }
                 Action::Require => {
-                    if value == 0 {
+                    if value.scalar() == 0 {
                         return Err(Diagnostic::new("BYG3001", "precondition failed")
                             .at(s.line, s.expr.column));
                     }
@@ -44,7 +61,7 @@ impl<'a> Interpreter<'a> {
         }
         unreachable!("parser requires a final return")
     }
-    fn eval(&mut self, e: &Expr, vars: &BTreeMap<&str, i64>, line: usize) -> Result<i64> {
+    fn eval(&mut self, e: &Expr, vars: &BTreeMap<&str, Value>, line: usize) -> Result<Value> {
         if self.depth >= 256 {
             return Err(
                 Diagnostic::new("BYG9002", "evaluation stack limit exceeded").at(line, e.column),
@@ -55,7 +72,7 @@ impl<'a> Interpreter<'a> {
         self.depth -= 1;
         result
     }
-    fn step(&mut self, e: &Expr, vars: &BTreeMap<&str, i64>, line: usize) -> Result<i64> {
+    fn step(&mut self, e: &Expr, vars: &BTreeMap<&str, Value>, line: usize) -> Result<Value> {
         if self.fuel == 0 || crate::cancelled() {
             return Err(Diagnostic::new(
                 "BYG9002",
@@ -65,22 +82,35 @@ impl<'a> Interpreter<'a> {
         }
         self.fuel -= 1;
         match &e.kind {
-            Kind::Number(n) => Ok(*n),
-            Kind::Boolean(b) => Ok(i64::from(*b)),
-            Kind::Name(n) => Ok(vars[n.as_str()]),
+            Kind::Number(n) => Ok(Value::Scalar(*n)),
+            Kind::Boolean(b) => Ok(Value::Scalar(i64::from(*b))),
+            Kind::Name(n) => Ok(vars[n.as_str()].clone()),
+            Kind::Construct(_, fields) => {
+                let mut values = BTreeMap::new();
+                for (n, value) in fields {
+                    values.insert(n.clone(), self.eval(value, vars, line)?);
+                }
+                Ok(Value::Record(values))
+            }
+            Kind::Field(base, n) => {
+                let Value::Record(mut fields) = self.eval(base, vars, line)? else {
+                    unreachable!("checked record")
+                };
+                Ok(fields.remove(n).expect("checked field"))
+            }
             Kind::Call(n, args) => {
                 let mut values = Vec::new();
                 for arg in args {
                     values.push(self.eval(arg, vars, line)?)
                 }
-                self.call(n, &values)
+                self.invoke(n, &values)
             }
             Kind::Binary(op, a, b) => {
-                let l = self.eval(a, vars, line)?;
+                let l = self.eval(a, vars, line)?.scalar();
                 if (op == "and" && l == 0) || (op == "or" && l == 1) {
-                    return Ok(l);
+                    return Ok(Value::Scalar(l));
                 }
-                let r = self.eval(b, vars, line)?;
+                let r = self.eval(b, vars, line)?.scalar();
                 match op.as_str() {
                     "+" => l.checked_add(r),
                     "-" => l.checked_sub(r),
@@ -95,6 +125,7 @@ impl<'a> Interpreter<'a> {
                     "and" | "or" => Some(r),
                     _ => unreachable!(),
                 }
+                .map(Value::Scalar)
                 .ok_or_else(|| {
                     Diagnostic::new("BYG3002", "integer overflow or division by zero")
                         .at(line, e.column)

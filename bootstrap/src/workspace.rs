@@ -198,7 +198,15 @@ pub fn format(path: &Path, source: &str, check: bool) -> Result<Value> {
 pub fn docs(path: &Path, p: &Program, g: &Graph, check: bool) -> Result<Value> {
     use std::fmt::Write as _;
     let mut text = String::from("# Byg functions\n");
-    for (name, f) in p {
+    for (name, r) in &p.records {
+        writeln!(
+            text,
+            "\n## `{name}`\n\n```byg\n{}\n```",
+            r.declaration(name)
+        )
+        .expect("write string");
+    }
+    for (name, f) in &p.functions {
         writeln!(text, "\n## `{name}`\n\n```byg\n{}\n```", f.signature(name))
             .expect("write string");
         for callee in &g.calls[name] {

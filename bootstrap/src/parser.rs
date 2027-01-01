@@ -1,8 +1,10 @@
-use crate::model::{Action, Diagnostic, Expr, Function, Kind, Program, Result, Statement, Type};
+use crate::model::{
+    Action, Diagnostic, Expr, Function, Kind, Program, Record, Result, Statement, Type,
+};
 
 const RESERVED: &[&str] = &[
-    "true", "false", "function", "as", "returns", "return", "let", "require", "if", "else", "and",
-    "or", "module", "take", "change", "read",
+    "record", "true", "false", "function", "as", "returns", "return", "let", "require", "if",
+    "else", "and", "or", "module", "take", "change", "read",
 ];
 pub fn identifier(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -10,6 +12,12 @@ pub fn identifier(name: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
         && !RESERVED.contains(&name)
+}
+
+fn type_name(n: &str) -> bool {
+    n.starts_with(|c: char| c.is_ascii_uppercase())
+        && n.bytes().all(|c| c.is_ascii_alphanumeric())
+        && !matches!(n, "Integer" | "Bool")
 }
 
 struct Tokens<'src> {
@@ -38,7 +46,7 @@ impl<'src> Tokens<'src> {
                 }
             } else if b"<>=!".contains(&c) && s.as_bytes().get(i) == Some(&b'=') {
                 i += 1
-            } else if !b"(),+-*/<>=".contains(&c) {
+            } else if !b".(),+-*/<>=".contains(&c) {
                 return Err(Diagnostic::new("BYG1001", "unexpected character").at(line, start + 1));
             }
             tokens.push((start + 1, &s[start..i]));
@@ -101,7 +109,12 @@ impl<'src> Tokens<'src> {
         } else if self.eat("Bool") {
             Ok(Type::Bool)
         } else {
-            Err(self.error("expected Integer or Bool"))
+            let name = self.current().1;
+            if !type_name(name) {
+                return Err(self.error("expected Integer, Bool or a record name"));
+            }
+            self.index += 1;
+            Ok(Type::Record(name.to_owned()))
         }
     }
     fn expr(&mut self, min: u8, depth: u8) -> Result<Expr> {
@@ -130,6 +143,20 @@ impl<'src> Tokens<'src> {
                 .map_err(|_| self.error("expected a signed 64-bit integer literal"))?;
             self.index += 1;
             Kind::Number(n)
+        } else if type_name(word) {
+            self.index += 1;
+            self.expect("(")?;
+            let mut fields = Vec::new();
+            loop {
+                let name = self.name()?;
+                self.expect("=")?;
+                fields.push((name, self.expr(1, depth + 1)?));
+                if self.eat(")") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+            Kind::Construct(word.to_owned(), fields)
         } else {
             let name = self.name()?;
             if self.eat("(") {
@@ -149,6 +176,12 @@ impl<'src> Tokens<'src> {
             }
         };
         let mut left = Expr { column, kind };
+        while self.eat(".") {
+            left = Expr {
+                column: self.current().0,
+                kind: Kind::Field(Box::new(left), self.name()?),
+            };
+        }
         loop {
             let (column, op) = self.current();
             let precedence = match op {
@@ -262,6 +295,36 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     ))
 }
 
+fn record(lines: &[(usize, &str)]) -> Result<(String, Record)> {
+    let (line, header) = lines[0];
+    let mut t = Tokens::new(line, header)?;
+    t.expect("record")?;
+    let name = t.current().1;
+    if !type_name(name) {
+        return Err(t.error("expected a PascalCase record name"));
+    }
+    t.index += 1;
+    t.finish()?;
+    if lines.len() == 1 {
+        return Err(t.error("records require at least one field"));
+    }
+    let mut fields = Vec::new();
+    for &(row, text) in &lines[1..] {
+        let mut t = Tokens::new(row, text)?;
+        if t.current().0 != 5 {
+            return Err(t.error("indent fields with four spaces"));
+        }
+        let field = t.name()?;
+        if fields.iter().any(|(n, _)| n == &field) {
+            return Err(t.error(format!("duplicate field {field}")));
+        }
+        t.expect("as")?;
+        fields.push((field, t.ty()?));
+        t.finish()?;
+    }
+    Ok((name.to_owned(), Record { line, fields }))
+}
+
 pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut lines = Vec::new();
@@ -283,17 +346,32 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
     {
         rest = &rest[1..]
     }
-    let mut program = Program::new();
+    let mut program = Program::default();
     while !rest.is_empty() {
         let end = rest
             .iter()
             .skip(1)
             .position(|(_, s)| !s.starts_with([' ', '\t']))
             .map_or(rest.len(), |i| i + 1);
+        if rest[0].1.starts_with("record ") {
+            match record(&rest[..end]) {
+                Ok((name, r)) => {
+                    if program.records.insert(name.clone(), r).is_some() {
+                        errors.push(
+                            Diagnostic::new("BYG1004", format!("duplicate record {name}"))
+                                .at(rest[0].0, 8),
+                        )
+                    }
+                }
+                Err(e) => errors.push(e),
+            }
+            rest = &rest[end..];
+            continue;
+        }
         match function(&rest[..end]) {
             Ok((name, f)) => {
                 let line = f.line;
-                if program.insert(name.clone(), f).is_some() {
+                if program.functions.insert(name.clone(), f).is_some() {
                     errors.push(
                         Diagnostic::new("BYG1004", format!("duplicate function {name}"))
                             .at(line, 10),
@@ -304,8 +382,8 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
         }
         rest = &rest[end..];
     }
-    if program.is_empty() && errors.is_empty() {
-        errors.push(Diagnostic::new("BYG1005", "expected a function").at(1, 1))
+    if program.functions.is_empty() && program.records.is_empty() && errors.is_empty() {
+        errors.push(Diagnostic::new("BYG1005", "expected a function or record").at(1, 1))
     }
     if errors.is_empty() {
         Ok(program)
@@ -338,8 +416,10 @@ pub fn canonical(source: &str) -> Result<String> {
                 if !(last.is_empty()
                     || negative
                     || last == "("
+                    || last == "."
+                    || token == "."
                     || matches!(token, ")" | ",")
-                    || token == "(" && identifier(last))
+                    || token == "(" && (identifier(last) || type_name(last)))
                 {
                     out.push(' ')
                 }

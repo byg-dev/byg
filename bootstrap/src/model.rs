@@ -29,18 +29,47 @@ impl From<std::io::Error> for Diagnostic {
     }
 }
 pub type Result<T> = std::result::Result<T, Diagnostic>;
-pub type Program = BTreeMap<String, Function>;
+#[derive(Debug, Default, Serialize)]
+pub struct Program {
+    pub functions: BTreeMap<String, Function>,
+    pub records: BTreeMap<String, Record>,
+}
+#[derive(Debug, Serialize)]
+pub struct Record {
+    #[serde(skip)]
+    pub line: usize,
+    pub fields: Vec<(String, Type)>,
+}
+impl Record {
+    pub fn declaration(&self, name: &str) -> String {
+        let mut lines = vec![format!("record {name}")];
+        for (field, ty) in &self.fields {
+            lines.push(format!("    {field} as {ty}"))
+        }
+        lines.join("\n")
+    }
+}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Type {
     Integer,
     Bool,
+    Record(String),
+}
+impl std::fmt::Display for Type {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Record(name) => f.write_str(name),
+            _ => write!(f, "{self:?}"),
+        }
+    }
 }
 impl Type {
-    pub fn llvm(self) -> &'static str {
+    pub fn llvm(&self) -> String {
         match self {
-            Self::Integer => "i64",
-            Self::Bool => "i1",
+            Self::Integer => "i64".into(),
+            Self::Bool => "i1".into(),
+            Self::Record(n) => format!("%record.{n}"),
         }
     }
 }
@@ -77,6 +106,8 @@ pub enum Kind {
     Number(i64),
     Boolean(bool),
     Name(String),
+    Construct(String, Vec<(String, Expr)>),
+    Field(Box<Expr>, String),
     Call(String, Vec<Expr>),
     Binary(String, Box<Expr>, Box<Expr>),
 }
@@ -85,9 +116,9 @@ impl Function {
         let params = self
             .params
             .iter()
-            .map(|(n, t)| format!("{n} as {t:?}"))
+            .map(|(n, t)| format!("{n} as {t}"))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("function {name}({params}) returns {:?}", self.result)
+        format!("function {name}({params}) returns {}", self.result)
     }
 }

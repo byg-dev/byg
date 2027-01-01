@@ -1,0 +1,8 @@
+function test_conservation() returns Bool
+    let stock = Inventory(available = 5, held = 3)
+    let updated = hold(stock, 2)
+    return total(stock) == total(updated) and updated.available == 3 and updated.held == 5
+
+function test_last_unit() returns Bool
+    let stock = Inventory(available = 1, held = 0)
+    return hold(stock, 1).available == 0

@@ -1,0 +1,11 @@
+record Inventory
+    available as Integer
+    held as Integer
+
+function hold(stock as Inventory, quantity as Integer) returns Inventory
+    require quantity > 0
+    require stock.available >= quantity
+    return Inventory(available = stock.available - quantity, held = stock.held + quantity)
+
+function total(stock as Inventory) returns Integer
+    return stock.available + stock.held
