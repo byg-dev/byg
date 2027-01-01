@@ -98,13 +98,13 @@ function Agents() {
         </TabsList>
         {/* Both panels stay in the HTML, so search engines and agents see them. */}
         <TabsContent value="terminal" forceMount tabIndex={-1} className={panelClass}>
-          <CodeWell label={t("terminal")} className="lg:h-80">
+          <CodeWell label={t("terminal")} className="lg:min-h-96">
             <Prompt>byg check tickets.byg</Prompt>
             <span className="mt-2 block whitespace-pre-wrap">{error.terminal}</span>
           </CodeWell>
         </TabsContent>
         <TabsContent value="json" forceMount tabIndex={-1} className={panelClass}>
-          <CodeWell label={t("json")} className="lg:h-80">
+          <CodeWell label={t("json")} className="lg:min-h-96">
             <Prompt>byg check tickets.byg --json | jq .diagnostics</Prompt>
             <span className="mt-2 block break-words whitespace-pre-wrap">{error.json}</span>
           </CodeWell>
