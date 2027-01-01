@@ -1,0 +1,258 @@
+//! Direct LLVM lowering for checked, immutable SSA values.
+use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result, Type};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::process::Command;
+
+#[derive(Clone)]
+struct Value {
+    ty: Type,
+    operand: String,
+}
+impl std::fmt::Display for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}", self.ty.llvm(), self.operand)
+    }
+}
+struct Builder<'a> {
+    program: &'a Program,
+    vars: BTreeMap<String, Value>,
+    text: String,
+    next: usize,
+    block: String,
+}
+impl Builder<'_> {
+    fn fresh(&mut self) -> String {
+        self.next += 1;
+        format!("v{}", self.next)
+    }
+    fn label(&mut self, label: &str) {
+        self.block = label.to_owned();
+        writeln!(self.text, "{label}:").expect("write string");
+    }
+    fn emit(&mut self, instruction: String) -> String {
+        let name = format!("%{}", self.fresh());
+        writeln!(self.text, "  {name} = {instruction}").expect("write string");
+        name
+    }
+    fn branch(&mut self, flag: &str, yes: &str, no: &str) {
+        writeln!(self.text, "  br i1 {flag}, label %{yes}, label %{no}").expect("write string")
+    }
+    fn guard(&mut self, bad: &str) {
+        let cont = self.fresh();
+        self.branch(bad, "arithmetic", &cont);
+        self.label(&cont);
+    }
+    fn expr(&mut self, e: &Expr) -> Value {
+        match &e.kind {
+            Kind::Number(n) => Value {
+                ty: Type::Integer,
+                operand: n.to_string(),
+            },
+            Kind::Boolean(b) => Value {
+                ty: Type::Bool,
+                operand: b.to_string(),
+            },
+            Kind::Name(n) => self.vars[n].clone(),
+            Kind::Call(n, args) => {
+                let args = args
+                    .iter()
+                    .map(|a| self.expr(a).to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let ty = self.program[n].result;
+                Value {
+                    ty,
+                    operand: self.emit(format!("call {} @byg_{n}({args})", ty.llvm())),
+                }
+            }
+            Kind::Binary(op, left, right) => {
+                let l = self.expr(left);
+                if op == "and" || op == "or" {
+                    let from = self.block.clone();
+                    let rhs = self.fresh();
+                    let end = self.fresh();
+                    if op == "and" {
+                        self.branch(&l.operand, &rhs, &end)
+                    } else {
+                        self.branch(&l.operand, &end, &rhs)
+                    }
+                    self.label(&rhs);
+                    let r = self.expr(right);
+                    let last = self.block.clone();
+                    writeln!(self.text, "  br label %{end}").expect("write string");
+                    self.label(&end);
+                    return Value {
+                        ty: Type::Bool,
+                        operand: self.emit(format!(
+                            "phi i1 [ {}, %{from} ], [ {}, %{last} ]",
+                            l.operand, r.operand
+                        )),
+                    };
+                }
+                let r = self.expr(right);
+                let operand = match op.as_str() {
+                    "+" | "-" | "*" => {
+                        let intrinsic = match op.as_str() {
+                            "+" => "sadd",
+                            "-" => "ssub",
+                            _ => "smul",
+                        };
+                        let pair = self.emit(format!(
+                            "call {{i64,i1}} @llvm.{intrinsic}.with.overflow.i64({l}, {r})"
+                        ));
+                        let overflow = self.emit(format!("extractvalue {{i64,i1}} {pair}, 1"));
+                        self.guard(&overflow);
+                        self.emit(format!("extractvalue {{i64,i1}} {pair}, 0"))
+                    }
+                    "/" => {
+                        let zero = self.emit(format!("icmp eq {r}, 0"));
+                        let min = self.emit(format!("icmp eq {l}, -9223372036854775808"));
+                        let negative = self.emit(format!("icmp eq {r}, -1"));
+                        let overflow = self.emit(format!("and i1 {min}, {negative}"));
+                        let invalid = self.emit(format!("or i1 {zero}, {overflow}"));
+                        self.guard(&invalid);
+                        self.emit(format!("sdiv {l}, {}", r.operand))
+                    }
+                    _ => {
+                        let pred = match op.as_str() {
+                            "==" => "eq",
+                            "!=" => "ne",
+                            "<" => "slt",
+                            ">" => "sgt",
+                            "<=" => "sle",
+                            ">=" => "sge",
+                            _ => unreachable!(),
+                        };
+                        return Value {
+                            ty: Type::Bool,
+                            operand: self.emit(format!("icmp {pred} {l}, {}", r.operand)),
+                        };
+                    }
+                };
+                Value {
+                    ty: Type::Integer,
+                    operand,
+                }
+            }
+        }
+    }
+    fn function(&mut self, n: &str) {
+        let f = &self.program[n];
+        let mut args = Vec::new();
+        self.vars.clear();
+        for (i, (name, ty)) in f.params.iter().enumerate() {
+            let v = Value {
+                ty: *ty,
+                operand: format!("%arg{i}"),
+            };
+            args.push(v.to_string());
+            self.vars.insert(name.clone(), v);
+        }
+        writeln!(
+            self.text,
+            "define internal {} @byg_{n}({}) {{",
+            f.result.llvm(),
+            args.join(", ")
+        )
+        .expect("write string");
+        self.label("entry");
+        for s in &f.body {
+            let cont = self.fresh();
+            if let Action::When(_, cond) = &s.action {
+                let flag = self.expr(cond);
+                let yes = self.fresh();
+                self.branch(&flag.operand, &yes, &cont);
+                self.label(&yes);
+            }
+            let v = self.expr(&s.expr);
+            match &s.action {
+                Action::Let(name) => {
+                    self.vars.insert(name.clone(), v);
+                }
+                Action::Require => {
+                    self.branch(&v.operand, &cont, "precondition");
+                    self.label(&cont);
+                }
+                Action::Return | Action::When(..) => {
+                    writeln!(self.text, "  ret {v}").expect("write string");
+                    if matches!(s.action, Action::When(..)) {
+                        self.label(&cont)
+                    }
+                }
+            }
+        }
+        self.text.push_str("precondition:\n  call void @exit(i32 41)\n  unreachable\narithmetic:\n  call void @exit(i32 42)\n  unreachable\n}\n");
+    }
+}
+
+pub fn lower(p: &Program, entry: &str) -> Result<String> {
+    let f = p.get(entry).ok_or_else(|| {
+        Diagnostic::new(
+            "BYG2007",
+            format!("define function {entry}() to run a program"),
+        )
+    })?;
+    let mut b = Builder {
+        program: p,
+        vars: BTreeMap::new(),
+        text: String::from(
+            r#"declare {i64,i1} @llvm.sadd.with.overflow.i64(i64,i64)
+declare {i64,i1} @llvm.ssub.with.overflow.i64(i64,i64)
+declare {i64,i1} @llvm.smul.with.overflow.i64(i64,i64)
+declare void @exit(i32) noreturn
+declare i32 @printf(ptr, ...)
+@fmt = private constant [6 x i8] c"%lld\0A\00"
+"#,
+        ),
+        next: 0,
+        block: String::new(),
+    };
+    for n in p.keys() {
+        b.function(n)
+    }
+    let conversion = match f.result {
+        Type::Bool => "zext i1 %value to i64",
+        Type::Integer => "add i64 %value, 0",
+    };
+    writeln!(b.text,"define i32 @main() {{\n  %value = call {} @byg_{entry}()\n  %result = {conversion}\n  call i32 (ptr, ...) @printf(ptr @fmt, i64 %result)\n  ret i32 0\n}}",f.result.llvm()).expect("write string");
+    Ok(b.text)
+}
+
+pub fn compile(ir: &str, path: &Path, optimization: &str) -> Result<()> {
+    use std::io::Write;
+    let mut input = tempfile::Builder::new().suffix(".ll").tempfile()?;
+    input.write_all(ir.as_bytes())?;
+    let output = Command::new("clang")
+        .args(["-Wno-override-module", optimization, "-x", "ir"])
+        .arg(input.path())
+        .arg("-o")
+        .arg(path)
+        .output()
+        .map_err(|e| {
+            Diagnostic::new("BYG9003", format!("install Clang to compile LLVM IR ({e})"))
+        })?;
+    if !output.status.success() {
+        return Err(Diagnostic::new(
+            "BYG9003",
+            String::from_utf8_lossy(&output.stderr),
+        ));
+    }
+    Ok(())
+}
+pub fn execute(path: &Path) -> Result<i64> {
+    let output = Command::new(path).output()?;
+    match output.status.code() {
+        Some(0) => String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .map_err(|_| Diagnostic::new("BYG9004", "invalid native result")),
+        Some(41) => Err(Diagnostic::new("BYG3001", "precondition failed")),
+        Some(42) => Err(Diagnostic::new(
+            "BYG3002",
+            "integer overflow or division by zero",
+        )),
+        _ => Err(Diagnostic::new("BYG9004", "native execution failed")),
+    }
+}
