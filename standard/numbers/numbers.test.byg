@@ -1,0 +1,17 @@
+function test_limits() returns Bool
+    fails InvalidInput
+    return parse_integer("-9223372036854775808") == -9223372036854775808 and parse_integer("9223372036854775807") == 9223372036854775807
+
+function rejected_number(value as Text) returns Bool
+    match attempt parse_integer(value)
+        Success(number)
+            return false
+        InvalidInput
+            return true
+
+function test_invalid_numbers() returns Bool
+    return rejected_number("9223372036854775808") and rejected_number("-9223372036854775809") and rejected_number("") and rejected_number("-") and rejected_number("1.2")
+
+function test_clamping() returns Bool
+    fails InvalidInput
+    return clamp(-10, 0, 100) == 0 and clamp(125, 0, 100) == 100 and clamp(15, 0, 100) == 15

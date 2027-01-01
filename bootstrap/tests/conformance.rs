@@ -953,3 +953,43 @@ fn assignment_index_calls_invalidate_dependent_tests() {
         "BYG3003"
     );
 }
+
+#[test]
+fn standard_modules_are_embedded_and_only_reachable_definitions_are_lowered() {
+    let source = include_str!("../../examples/quantity.byg");
+    let dir = case(source);
+    let d = dir.path();
+    invoke(d, &["fmt", "--check"], 0);
+    for mode in ["interpret", "run"] {
+        let r = invoke(d, &[mode, "--", "  3\t"], 0);
+        assert_eq!(r["result"]["value"], 42);
+        if mode == "run" {
+            assert_eq!(
+                r["result"]["codegen"]["compiled"],
+                json!(["ascii_space", "main", "parse_integer", "trim_ascii"])
+            );
+        }
+    }
+    let failure = invoke(d, &["run", "--release", "--", "9223372036854775808"], 1);
+    assert_eq!(failure["diagnostics"][0]["status"]["code"], 3);
+    let info = invoke(d, &["inspect", "symbol", "parse_integer"], 0);
+    assert_eq!(info["result"]["file"], "standard/numbers/numbers.byg");
+    for (edit, expected) in [
+        (
+            source.replace("standard.text", "standard.unknown"),
+            "BYG2017",
+        ),
+        (
+            source.replace("standard.text", "standard.numbers"),
+            "BYG1008",
+        ),
+        (source.replace("use standard.text\n", ""), "BYG2001"),
+        (
+            format!("{source}\nfunction clamp() returns Bool\n    return true"),
+            "BYG1004",
+        ),
+    ] {
+        fs::write(d.join("main.byg"), edit).expect("change imports");
+        assert_eq!(invoke(d, &["check"], 1)["diagnostics"][0]["id"], expected);
+    }
+}

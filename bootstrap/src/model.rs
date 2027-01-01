@@ -38,6 +38,7 @@ impl From<std::io::Error> for Diagnostic {
 pub type Result<T> = std::result::Result<T, Diagnostic>;
 #[derive(Debug, Default, Serialize)]
 pub struct Program {
+    pub imports: std::collections::BTreeSet<String>,
     pub functions: BTreeMap<String, Function>,
     pub records: BTreeMap<String, Record>,
 }

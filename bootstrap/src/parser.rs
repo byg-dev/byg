@@ -23,6 +23,7 @@ const RESERVED: &[&str] = &[
     "and",
     "or",
     "module",
+    "use",
     "fail",
     "attempt",
     "fails",
@@ -736,6 +737,19 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
         rest = &rest[1..]
     }
     let mut program = Program::default();
+    while let Some(&(row, header)) = rest.first()
+        && header.starts_with("use ")
+    {
+        let path = header[4..].trim_start_matches(' ');
+        if !path.split('.').all(identifier) || !path.contains('.') {
+            errors.push(
+                Diagnostic::new("BYG1008", "expected a dotted module name after use").at(row, 5),
+            );
+        } else if !program.imports.insert(path.to_owned()) {
+            errors.push(Diagnostic::new("BYG1008", format!("duplicate import {path}")).at(row, 5));
+        }
+        rest = &rest[1..];
+    }
     while !rest.is_empty() {
         let end = rest
             .iter()

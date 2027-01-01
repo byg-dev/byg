@@ -1,0 +1,42 @@
+module standard.numbers
+
+function minimum(left as Integer, right as Integer) returns Integer
+    if left < right
+        return left
+    return right
+
+function maximum(left as Integer, right as Integer) returns Integer
+    if left > right
+        return left
+    return right
+
+function clamp(value as Integer, lower as Integer, upper as Integer) returns Integer
+    fails InvalidInput
+    ensure result >= lower and result <= upper
+    require lower <= upper otherwise InvalidInput
+    return minimum(maximum(value, lower), upper)
+
+# Accumulate negative digits so the most negative Integer remains representable.
+function parse_integer(text as Text) returns Integer
+    fails InvalidInput
+    let size = byte_count(text)
+    require size > 0 otherwise InvalidInput
+    let negative = byte_at(text, 0) == 45
+    variable index = 0
+    variable last_digit = 7
+    if negative
+        set index = 1
+        set last_digit = 8
+    require index < size otherwise InvalidInput
+    variable value = 0
+    while index < size
+        let digit = byte_at(text, index) - 48
+        require digit >= 0 and digit <= 9 otherwise InvalidInput
+        require value >= -922337203685477580 otherwise InvalidInput
+        if value == -922337203685477580
+            require digit <= last_digit otherwise InvalidInput
+        set value = value * 10 - digit
+        set index = index + 1
+    if negative
+        return value
+    return 0 - value

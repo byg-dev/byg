@@ -372,8 +372,43 @@ impl Unit {
                     )]);
                 }
             }
+            program.imports.extend(parsed.imports);
             program.records.extend(parsed.records);
             program.functions.extend(parsed.functions);
+        }
+        // Imports are shared by the immediate directory, just like local
+        // declarations. Only embedded, versioned library sources are eligible.
+        for module in &program.imports {
+            let (source, path) = match module.as_str() {
+                "standard.numbers" => (
+                    include_str!("../../standard/numbers/numbers.byg"),
+                    "standard/numbers/numbers.byg",
+                ),
+                "standard.text" => (
+                    include_str!("../../standard/text/text.byg"),
+                    "standard/text/text.byg",
+                ),
+                _ => {
+                    return Err(vec![Diagnostic::new(
+                        "BYG2017",
+                        format!("unknown module {module}"),
+                    )]);
+                }
+            };
+            let library = parser::parse(source)?;
+            for name in library.functions.keys().chain(library.records.keys()) {
+                if let Some(first) = origins.insert(name.clone(), PathBuf::from(path)) {
+                    return Err(vec![Diagnostic::new(
+                        "BYG1004",
+                        format!(
+                            "{module} exports {name}, already defined in {}",
+                            first.display()
+                        ),
+                    )]);
+                }
+            }
+            program.records.extend(library.records);
+            program.functions.extend(library.functions);
         }
         Ok(Self { program, origins })
     }

@@ -1,0 +1,39 @@
+module standard.text
+
+function is_empty(text as Text) returns Bool
+    return byte_count(text) == 0
+
+function starts_with(text as Text, prefix as Text) returns Bool
+    let size = byte_count(prefix)
+    if size > byte_count(text)
+        return false
+    variable index = 0
+    while index < size
+        if byte_at(text, index) != byte_at(prefix, index)
+            return false
+        set index = index + 1
+    return true
+
+function ends_with(text as Text, suffix as Text) returns Bool
+    let size = byte_count(suffix)
+    let offset = byte_count(text) - size
+    if offset < 0
+        return false
+    variable index = 0
+    while index < size
+        if byte_at(text, offset + index) != byte_at(suffix, index)
+            return false
+        set index = index + 1
+    return true
+
+function ascii_space(code as Integer) returns Bool
+    return code == 32 or code >= 9 and code <= 13
+
+function trim_ascii(text as Text) returns Text
+    variable start = 0
+    variable end = byte_count(text)
+    while start < end and ascii_space(byte_at(text, start))
+        set start = start + 1
+    while start < end and ascii_space(byte_at(text, end - 1))
+        set end = end - 1
+    return slice(text, start, end)

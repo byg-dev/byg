@@ -1,0 +1,8 @@
+function test_prefixes() returns Bool
+    return starts_with("ø", "x") == false and starts_with("ø", "ø") and starts_with("Byg", "") and starts_with("", "abc") == false
+
+function test_suffixes() returns Bool
+    return ends_with("💙", "y") == false and ends_with("Byg 💙", "💙") and ends_with("Byg", "") and ends_with("", "xyz") == false
+
+function test_spaces() returns Bool
+    return is_empty(trim_ascii("  \t\n")) and trim_ascii(" ø æ å\r") == "ø æ å"

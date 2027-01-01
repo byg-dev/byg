@@ -21,6 +21,7 @@ All three executions should print 42. Run `byg ir examples/tickets.byg` to see t
 
 | Try this | What it demonstrates |
 | --- | --- |
+| `byg run examples/quantity.byg -- " 3 "` | Import two Byg modules, parse input and calculate a price |
 | `byg run examples/arguments.byg -- Rasmus Aarhus` | Pass two UTF-8 arguments to a native program |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
 | `byg run examples/sort.byg` | Sort five integers with checked, in-place writes |
@@ -38,7 +39,7 @@ The default test engine interprets pure tests and reuses matching passes. `--nat
 ## Current grammar
 
 ```text
-file        := ["module" dotted_name NEWLINE] (record | variant | function)+
+file        := ["module" dotted_name NEWLINE] ("use" dotted_name NEWLINE)* (record | variant | function)+
 record      := "record" TypeName NEWLINE INDENT (name "as" type NEWLINE)+ DEDENT
 variant     := "variant" TypeName NEWLINE INDENT (Case ["as" type] NEWLINE)+ DEDENT
 function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE INDENT [failures] statement+ DEDENT
@@ -74,6 +75,17 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. The byte validator is [written in Byg](../runtime/utf8.byg). Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
 The Rust seed parser reads [operator rules](../compiler/precedence.byg) and [character rules](../compiler/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/lexer.byg). The Rust parser consumes those tables for user code. The Byg implementation of `next_token` returns both the spelling and its byte range. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. Parsing, type checking and LLVM lowering still run in Rust. The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+
+## Standard modules
+
+The compiler ships with Byg source for two modules. A `use` line after the optional module header makes the library functions available throughout the directory. Unknown modules and conflicting definitions fail verification. These imports need no downloads. Only functions reachable from the selected entry point enter its native executable.
+
+| Import | Operations |
+| --- | --- |
+| [`use standard.numbers`](../standard/numbers/numbers.byg) | `minimum`, `maximum`, `clamp`, `parse_integer` |
+| [`use standard.text`](../standard/text/text.byg) | `is_empty`, `starts_with`, `ends_with`, `ascii_space`, `trim_ascii` |
+
+`parse_integer` accepts ASCII decimal digits with an optional leading minus. It reports `InvalidInput` on overflow, non-digits or a missing number. `clamp` reports `InvalidInput` when the lower bound exceeds the upper bound. Text comparisons are byte-exact. `trim_ascii` removes spaces and ASCII bytes 9 through 13 at both ends.
 
 ## Passing values
 
