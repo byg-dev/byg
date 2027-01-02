@@ -530,6 +530,7 @@ fn workspace_impact(symbol: &str) -> std::result::Result<Value, Vec<Diagnostic>>
     let mut paths = BTreeMap::new();
     let mut file = None;
     let mut modules = Modules::new(&context);
+    let mut checks = check::WorkspaceChecks::new(&cache);
     for (dir, files) in &context.groups {
         let program = Program::load(files, "inspect", Mode::Check, &mut modules)?;
         if dir == owner {
@@ -540,7 +541,7 @@ fn workspace_impact(symbol: &str) -> std::result::Result<Value, Vec<Diagnostic>>
         } else if program.owners.get(name).map(String::as_str) != Some(module) {
             continue;
         }
-        let graph = check::analyze(&program, &cache)?;
+        let graph = checks.analyze(&program)?;
         let relative = dir.strip_prefix(".").unwrap_or(dir);
         let label = if relative.as_os_str().is_empty() {
             "."
@@ -589,13 +590,14 @@ fn verify_workspace(
     let mut checked = Vec::new();
     let mut reused = Vec::new();
     let mut modules = Modules::new(&context);
+    let mut checks = check::WorkspaceChecks::new(&cache);
     for (dir, files) in &context.groups {
         let program = Program::load(files, cmd, mode, &mut modules)?;
         if cmd == "fmt" {
             result.insert(dir, json!({"files":files}));
             continue;
         }
-        let graph = check::analyze(&program, &cache)?;
+        let graph = checks.analyze(&program)?;
         for n in &graph.checked {
             checked.push(format!("{}::{n}", dir.display()))
         }

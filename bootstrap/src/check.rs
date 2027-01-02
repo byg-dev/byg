@@ -3,7 +3,8 @@ use crate::model::{
     Action, Diagnostic, Expr, Function, Kind, Program, Projection, Result, Statement, Type,
 };
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 #[derive(Default, Serialize)]
 pub struct Graph {
@@ -681,7 +682,107 @@ fn layouts(p: &Program, cache: &Cache) -> Result<Layouts> {
     Ok(resolved)
 }
 
+// A workspace command shares immutable package syntax between services. Only
+// memoize the two hashes. Namespace, layout, depth and pass checks still run
+// for each consumer, including dry runs and checks with no disk cache.
+struct Fingerprint {
+    function: Rc<Function>,
+    signatures: Vec<Option<String>>,
+    layouts: Vec<String>,
+    definition: String,
+    behavior: Option<(Vec<String>, String)>,
+}
+
+pub struct WorkspaceChecks<'a> {
+    cache: &'a Cache,
+    imports: Option<HashMap<String, Fingerprint>>,
+}
+
+impl<'a> WorkspaceChecks<'a> {
+    pub fn new(cache: &'a Cache) -> Self {
+        Self {
+            cache,
+            imports: Some(HashMap::new()),
+        }
+    }
+
+    pub fn analyze(&mut self, p: &Program) -> std::result::Result<Graph, Vec<Diagnostic>> {
+        analyze_group(p, self)
+    }
+
+    fn definition(
+        &mut self,
+        p: &Program,
+        name: &str,
+        function: &Rc<Function>,
+        signatures: Vec<Option<String>>,
+        layouts: Vec<&String>,
+    ) -> String {
+        let digest = || self.cache.digest(&(name, function, &signatures, &layouts));
+        let Some(imports) = self
+            .imports
+            .as_mut()
+            .filter(|_| p.owners.contains_key(name))
+        else {
+            return digest();
+        };
+        // Different services can import unrelated packages with the same
+        // symbol name. A name locates a candidate, never proves a match.
+        if let Some(prior) = imports.get(name)
+            && Rc::ptr_eq(function, &prior.function)
+            && signatures == prior.signatures
+            && prior.layouts.iter().eq(layouts.iter().copied())
+        {
+            return prior.definition.clone();
+        }
+        let definition = digest();
+        imports.insert(
+            name.to_owned(),
+            Fingerprint {
+                function: Rc::clone(function),
+                signatures,
+                layouts: layouts.into_iter().cloned().collect(),
+                definition: definition.clone(),
+                behavior: None,
+            },
+        );
+        definition
+    }
+
+    fn behavior(&mut self, name: &str, definition: &str, children: &[&String]) -> String {
+        let digest = || self.cache.digest(&(definition, children));
+        let Some(prior) = self
+            .imports
+            .as_mut()
+            .and_then(|imports| imports.get_mut(name))
+            .filter(|prior| prior.definition == definition)
+        else {
+            return digest();
+        };
+        if let Some((previous, key)) = &prior.behavior
+            && previous.iter().eq(children.iter().copied())
+        {
+            return key.clone();
+        }
+        let key = digest();
+        prior.behavior = Some((children.iter().copied().cloned().collect(), key.clone()));
+        key
+    }
+}
+
 pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Diagnostic>> {
+    WorkspaceChecks {
+        cache,
+        imports: None,
+    }
+    .analyze(p)
+}
+
+fn analyze_group(
+    p: &Program,
+    checks: &mut WorkspaceChecks<'_>,
+) -> std::result::Result<Graph, Vec<Diagnostic>> {
+    let cache = checks.cache;
     let mut graph = Graph::default();
     let mut passes = cache.passes("type");
     let mut errors = Vec::new();
@@ -734,7 +835,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
         if inputs.len() != types.len() {
             continue;
         }
-        let key = cache.digest(&(name, f, signatures, inputs));
+        let key = checks.definition(p, name, f, signatures, inputs);
         if passes.probe(&key) {
             graph.reused.push(name.clone())
         } else if let Err(e) = check_function(name, f, p, &layouts) {
@@ -774,10 +875,8 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
             .iter()
             .map(|d| &graph.behavior[d])
             .collect::<Vec<_>>();
-        graph.behavior.insert(
-            name.clone(),
-            cache.digest(&(&graph.definitions[name], inputs)),
-        );
+        let behavior = checks.behavior(name, &graph.definitions[name], &inputs);
+        graph.behavior.insert(name.clone(), behavior);
         for caller in graph.callers.get(name).into_iter().flatten() {
             let (remaining, max_depth) = pending.get_mut(caller).expect("known caller");
             *max_depth = (*max_depth).max(depth + 1);
@@ -876,5 +975,81 @@ impl Graph {
             _ => unreachable!("query parsed by CLI"),
         };
         Ok(json!({"query":kind,"name":name,"answer":answer}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser;
+
+    #[test]
+    fn shared_queries_match_fresh_graphs_across_changes_in_package_inputs() {
+        crate::precedence::initialize_for_tests();
+        let cache = Cache::disabled();
+        let mut checks = WorkspaceChecks::new(&cache);
+        let mut p = parser::parse(
+            "record Seat\n    number as Integer\n\
+             function fee(n as Integer) returns Integer\n    return n + 3\n\
+             function total(seat as Seat) returns Integer\n    return fee(seat.number)\n\
+             function invoice(seat as Seat) returns Integer\n    return total(seat)",
+        )
+        .expect("shared package");
+        for name in ["fee", "total", "invoice"] {
+            p.owners.insert(name.into(), "packages.pricing".into());
+        }
+        let mut compare = |p: &Program| {
+            let shared = checks.analyze(p).expect("workspace");
+            let fresh = analyze(p, &cache).expect("standalone");
+            assert_eq!(shared.definitions, fresh.definitions);
+            assert_eq!(shared.behavior, fresh.behavior);
+            assert_eq!(shared.checked, fresh.checked);
+            shared
+        };
+        let initial = compare(&p);
+        compare(&p);
+        // Keep the exact same caller syntax throughout. Changing a leaf body
+        // changes transitive behavior, even across an unchanged signature.
+        p.functions.extend(
+            parser::parse("function fee(n as Integer) returns Integer\n    return n + 4")
+                .expect("fee")
+                .functions,
+        );
+        let edit = compare(&p);
+        assert_eq!(edit.definitions["total"], initial.definitions["total"]);
+        assert_ne!(edit.behavior["invoice"], initial.behavior["invoice"]);
+
+        p.functions.extend(
+            parser::parse("function fee(price as Integer) returns Integer\n    return price + 4")
+                .expect("signature")
+                .functions,
+        );
+        let renamed = compare(&p);
+        assert_ne!(renamed.definitions["total"], edit.definitions["total"]);
+        assert_eq!(renamed.definitions["invoice"], edit.definitions["invoice"]);
+
+        p.records.extend(
+            parser::parse("record Seat\n    number as Integer\n    row as Text")
+                .expect("new layout")
+                .records,
+        );
+        let resized = compare(&p);
+        assert_ne!(resized.definitions["total"], renamed.definitions["total"]);
+        assert_ne!(
+            resized.definitions["invoice"],
+            renamed.definitions["invoice"]
+        );
+
+        p.functions.extend(
+            parser::parse(
+                "function fee(price as Integer) returns Integer\n    needs clock\n    return unix_seconds()",
+            )
+            .expect("clock")
+            .functions,
+        );
+        let fresh = analyze(&p, &cache).err().expect("undeclared clock");
+        let shared = checks.analyze(&p).err().expect("undeclared clock");
+        assert_eq!(fresh[0].id, "BYG2023");
+        assert_eq!(shared[0].id, fresh[0].id);
     }
 }

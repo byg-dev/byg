@@ -182,7 +182,9 @@ byg cache status
 byg test --json
 ```
 
-The example calculates the price of three tickets. The qualified query shows a path to the pricing test and another through checkout. Changing the rate invalidates those two tests. The inventory test stays reusable. A plain `byg test` at the workspace root runs all groups with cache reuse. Selecting one directory runs only that directory's tests. A workspace check, test, documentation run or impact query parses a shared package once per invocation. Each consumer gets its own view of the same immutable definitions. Private package tests stay with their owner. Formatting and linting still read each selected root directly.
+The example calculates the price of three tickets. The qualified query shows a path to the pricing test and another through checkout. Changing the rate invalidates those two tests. The inventory test stays reusable. A plain `byg test` at the workspace root runs all groups with cache reuse. Selecting one directory runs only that directory's tests.
+
+A workspace check, test, documentation run or impact query parses a shared package once per invocation. Services can share a definition hash when they import the same function and its called signatures and record layouts match. Reusing the behavior hash also requires matching behavior for every callee. Each service still gets its own import checks and dependency graph. Private package tests stay with their owner. Formatting and linting still read each selected root directly.
 
 ## Passing values
 
