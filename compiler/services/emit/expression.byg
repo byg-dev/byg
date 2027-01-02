@@ -197,7 +197,9 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
     variable depth = 0
     variable index = start
     variable expecting_value = true
-    variable code = ""
+    # Emit each fragment once. Concatenating the full prefix at every operator
+    # fills the text region even when the final module is small.
+    variable chunks = empty list of Text
     while true
         variable token = next_token(line.text, index)
         if expecting_value == false and (token.spelling == "is" or token.spelling == "equals" or token.spelling == "does")
@@ -262,7 +264,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     if context.layouts.types[field] == ""
                         require size < count(values) otherwise InvalidInput
                         let item = variant_value(context.layouts, field, decimal(line.start + token.start), "", "")
-                        set code = join([code, item.code])
+                        add item.code to chunks
                         set values[size] = item.operand
                         set types[size] = item.kind
                         set size = size + 1
@@ -290,7 +292,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     require expecting_value == false and size > 0 otherwise InvalidInput
                     let field = next_token(line.text, index)
                     let selected = select_field(context.layouts, types[size - 1], values[size - 1], field.spelling, decimal(line.start + token.start), false)
-                    set code = join([code, selected.code])
+                    add selected.code to chunks
                     set values[size - 1] = selected.operand
                     set types[size - 1] = selected.kind
                     set index = field.end
@@ -337,7 +339,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                                 set types[size] = join(["!", ty])
                             if bindings.mutable[binding]
                                 let loaded = join(["%load", decimal(line.start + token.start)])
-                                set code = join([code, "  ", loaded, " = load ", ty, ", ", ty, "* ", value, "\n"])
+                                add join(["  ", loaded, " = load ", ty, ", ", ty, "* ", value, "\n"]) to chunks
                                 set values[size] = loaded
                             else
                                 set values[size] = value
@@ -369,13 +371,13 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 require size >= 2 and types[size - 1] == types[size - 2] otherwise InvalidInput
                 set top = top - 1
                 let combined = combine(operators[top], offsets[top], values[size - 2], values[size - 1], types[size - 1])
-                set code = join([code, combined.code])
+                add combined.code to chunks
                 set size = size - 1
                 set values[size - 1] = combined.operand
                 set types[size - 1] = combined.kind
             if symbol == ""
                 require top == 0 and size == 1 otherwise InvalidInput
-                return Fragment(code = code, operand = values[0], kind = types[0])
+                return Fragment(code = join(chunks), operand = values[0], kind = types[0])
             if symbol == ","
                 require top > 0 and (targets[top - 1] >= 0 or targets[top - 1] == -2) otherwise InvalidInput
                 require size == bases[top - 1] + commas[top - 1] + 1 otherwise InvalidInput
@@ -407,7 +409,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                         let call = call_instruction(functions, context, caller, target, offsets[top], values, types, first, size, attempted, change slots)
                         if target >= 0 and target < functions.size
                             set calls[target] = true
-                        set code = join([code, call.code])
+                        add call.code to chunks
                         set values[first] = call.operand
                         set types[first] = call.kind
                         set size = first + 1
@@ -416,7 +418,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     require top < count(operators) otherwise InvalidInput
                     if symbol == "and" or symbol == "or"
                         require size > 0 and types[size - 1] == "i1" otherwise InvalidInput
-                        set code = join([code, open_logical(symbol, values[size - 1], decimal(line.start + token.start))])
+                        add open_logical(symbol, values[size - 1], decimal(line.start + token.start)) to chunks
                     set operators[top] = symbol
                     set offsets[top] = line.start + token.start
                     set top = top + 1
