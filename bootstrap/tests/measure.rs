@@ -163,7 +163,12 @@ fn shared_pricing_package() {
         assert_eq!(count("passed"), expected);
         assert_eq!(count("reused"), SERVICES - expected);
         if expected == 1 {
-            assert_eq!(groups["services/shop_1"]["passed"], json!(["test_shop_1"]));
+            let (service, group) = groups
+                .iter()
+                .find(|(_, group)| group["passed"] != json!([]))
+                .expect("one affected service");
+            assert_eq!(service.trim_start_matches("./"), "services/shop_1");
+            assert_eq!(group["passed"], json!(["test_shop_1"]));
         }
         elapsed
     };
