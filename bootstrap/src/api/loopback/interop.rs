@@ -1,7 +1,7 @@
 //! Independent HTTP client and fixed protoc vectors for the native adapters.
 //! The private Unix socket keeps this test separate from the CLI's TCP client.
 #[path = "../../../tests/fixtures/ticket.rs"]
-mod ticket;
+pub(super) mod ticket;
 
 use super::{Case, TIME_LIMIT};
 use crate::api::{handler, inspect, request};

@@ -1,4 +1,5 @@
 //! Descriptor inspection and isolated handler verification. Only a complete evidence set can admit a build.
+mod admit;
 mod changes;
 mod display;
 mod handler;
@@ -66,6 +67,8 @@ struct Field {
     kind: String,
     repeated: bool,
     behaviors: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    format: Option<String>,
     resource_reference: Option<String>,
     child_reference: Option<String>,
 }
@@ -138,6 +141,13 @@ fn bindings(rule: &DynamicMessage, result: &mut Vec<Binding>) {
 }
 
 impl Method {
+    fn is_admit(&self) -> bool {
+        self.name
+            .rsplit('.')
+            .next()
+            .is_some_and(|s| s.starts_with("Admit"))
+    }
+
     fn is_get(&self) -> bool {
         self.name
             .rsplit('.')
@@ -207,6 +217,19 @@ impl Field {
                 behaviors.push(name);
             }
         }
+        let format = extension(&options, "google.api.field_info")
+            .and_then(|v| {
+                v.as_message()?
+                    .get_field_by_name("format")?
+                    .as_enum_number()
+            })
+            .and_then(|number| {
+                field
+                    .parent_pool()
+                    .get_enum_by_name("google.api.FieldInfo.Format")?
+                    .get_value(number)
+            })
+            .map(|v| v.name().to_owned());
         let reference = extension(&options, "google.api.resource_reference");
         let resource_reference = reference
             .as_ref()
@@ -232,6 +255,7 @@ impl Field {
             kind,
             repeated: field.is_list(),
             behaviors,
+            format,
             resource_reference,
             child_reference,
         }
@@ -330,6 +354,10 @@ impl Report {
                 page.push_str("\nResolve the contract findings before testing handlers.\n");
                 continue;
             }
+            if method.is_admit() {
+                page.push_str("\nAdmission preview accepts an optional UUIDv4 request ID and a validation-only flag. The path supplies the resource name. Live verification requires a separate database test.\n");
+                continue;
+            }
             if (method.is_get() || method.is_list())
                 && let Some(binding) = handler::preview(&generator, self, method)?
             {
@@ -361,11 +389,14 @@ impl Report {
             }
             for field in &message.fields {
                 let repeated = if field.repeated { "repeated " } else { "" };
-                let behavior = if field.behaviors.is_empty() {
+                let mut behavior = if field.behaviors.is_empty() {
                     String::new()
                 } else {
                     format!(" · {}", field.behaviors.join(", "))
                 };
+                if let Some(format) = &field.format {
+                    write!(behavior, " · {format}").expect("write string");
+                }
                 writeln!(
                     page,
                     "- `{} {}{} {}`{behavior}",
@@ -413,6 +444,37 @@ pub fn compare(
         "changes":changes,
         "findings":new.findings
     }))
+}
+
+pub fn admission_request(
+    root: &Path,
+    path: &str,
+    body: &str,
+    policy: Option<&str>,
+) -> std::result::Result<serde_json::Value, Vec<Diagnostic>> {
+    let report = inspect(root).map_err(|error| vec![error])?;
+    if !report.findings.is_empty() {
+        return Err(report.findings);
+    }
+    let (rpc, request) =
+        admit::bind(&report, path, body.as_bytes()).map_err(|error| vec![error])?;
+    let mut result = admit::preview(&report, rpc, &request, path, body.as_bytes())
+        .map_err(|error| vec![error])?;
+    if let Some(file) = policy {
+        let (program, graph) = crate::cli::admission_program(file)?;
+        let plan = graph
+            .admission
+            .as_ref()
+            .ok_or_else(|| vec![Diagnostic::new("BYG6001", "missing admission declaration")])?;
+        let function = admit::provider(plan, rpc).map_err(|error| vec![error])?;
+        let builds =
+            handler::verify_admission(&program, &graph, plan).map_err(|error| vec![error])?;
+        result["admission"] = json!(plan);
+        result["postgresFunction"] = json!(function);
+        result["builds"] = json!(builds);
+        result["databaseExecuted"] = json!(false);
+    }
+    Ok(result)
 }
 
 pub fn request(

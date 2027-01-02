@@ -46,7 +46,7 @@ The [ticket service, ledger and data pipeline](docs/APPLICATIONS.md) exercise di
 
 ### Check in a ticket once
 
-`byg postgres` generates an offline installation script from a checked `admit` declaration. The [PostgreSQL reference tests](examples/admission) install the script in disposable clusters and cover competing sessions, request replay after a crash, required audit and outbox writes, and duplicate delivery. The next boundary is independent service processes with authenticated requests going through the generated transport.
+`byg postgres` generates an offline installation script from a checked `admit` declaration. The [PostgreSQL reference tests](examples/admission) cover competing sessions, request replay after a crash, required audit and outbox writes, and duplicate delivery. Separate HTTP test processes exercise REST and Connect against the same database with synthetic scanner grants. A generated service runtime with production authentication and a native database driver remains open.
 
 Two scanners present different requests for one unused ticket. Run them first in a single process, then across replicas against the same transactional database. Kill the winner after commit and before response. Retry its request on another replica.
 

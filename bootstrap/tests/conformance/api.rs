@@ -936,3 +936,139 @@ fn api_reference_matches_the_checked_binding_preview_and_omits_untrusted_comment
     assert!(blocked.contains("Resolve the contract findings"));
     assert!(!blocked.contains("ticket_count("));
 }
+
+#[path = "../fixtures/admission.rs"]
+mod admission_contract;
+
+#[test]
+fn admit_request_binds_only_the_resource_path_and_declared_body() {
+    let dir = fixture();
+    let d = dir.path();
+    let source = admission_contract::contract(TICKETS);
+    fs::write(d.join(FILE), &source).expect("contract");
+    let inspect = invoke(d, &["api", "inspect", "contracts"], 0);
+    assert_eq!(inspect["result"]["findings"], json!([]));
+    let path = "/v1/tickets/a:admit";
+    let test = [
+        "api",
+        "test",
+        "contracts",
+        "policy.byg",
+        path,
+        "--body",
+        "{}",
+    ];
+    let policy = super::admission::POLICY;
+    fs::write(d.join("policy.byg"), policy).expect("policy");
+    let verified = invoke(d, &test, 0);
+    assert_eq!(verified["result"]["postgresFunction"], "gate.admit_ticket");
+    assert_eq!(verified["result"]["databaseExecuted"], false);
+    assert_eq!(
+        verified["result"]["builds"]
+            .as_array()
+            .expect("profiles")
+            .len(),
+        2
+    );
+    assert_eq!(
+        verified["result"]["admission"]["decisions"][4]["action"],
+        "Replay"
+    );
+    fs::write(
+        d.join("policy.byg"),
+        policy.replace("Ticket from tickets", "Pass from passes"),
+    )
+    .expect("mismatch");
+    assert_eq!(invoke(d, &test, 1)["diagnostics"][0]["id"], "BYG6004");
+    fs::write(
+        d.join("policy.byg"),
+        policy.replace("require used == false", "require true"),
+    )
+    .expect("unsafe");
+    assert_eq!(invoke(d, &test, 1)["diagnostics"][0]["id"], "BYG6003");
+    let args = |body: &str, code| {
+        invoke(
+            d,
+            &["api", "request", "contracts", path, "--body", body],
+            code,
+        )
+    };
+    let response = args(r#"{"validateOnly":true}"#, 0);
+    let plan = &response["result"];
+    assert_eq!(
+        plan["http"],
+        json!({"method":"POST","path":path,"body":{"validateOnly":true}})
+    );
+    assert_eq!(
+        plan["connect"]["path"],
+        "/byg.tickets.v1.TicketService/AdmitTicket"
+    );
+    assert_eq!(plan["connect"]["bodyHex"], "0a097469636b6574732f611801");
+    assert_eq!(
+        plan["message"],
+        json!({"name":"tickets/a","validateOnly":true})
+    );
+    assert_eq!(
+        args("{}", 0)["result"]["connect"]["bodyHex"],
+        "0a097469636b6574732f61"
+    );
+    let id = "a1000000-0000-4000-8000-000000000001";
+    let request = args(&json!({"requestId":id}).to_string(), 0);
+    assert_eq!(request["result"]["message"]["requestId"], id);
+    for bad in [
+        "[]",
+        "false",
+        "{",
+        r#"{"name":"tickets/b"}"#,
+        r#"{"tenant":"other"}"#,
+        r#"{"scanner":"east"}"#,
+        r#"{"validateOnly":"true"}"#,
+        r#"{"validateOnly":true,"validate_only":false}"#,
+        r#"{"requestId":"invalid"}"#,
+        r#"{"requestId":"a1000000-0000-1000-8000-000000000001"}"#,
+    ] {
+        assert_eq!(args(bad, 1)["diagnostics"][0]["id"], "BYG5006");
+    }
+    for bad in [
+        "/v1/tickets/a",
+        "/v1/tickets/A:admit",
+        "/v1/tickets/a:admit?x=1",
+        "/v1/passes/a:admit",
+    ] {
+        invoke(d, &["api", "request", "contracts", bad, "--body", "{}"], 1);
+    }
+    assert_eq!(
+        invoke(d, &["api", "check", "contracts"], 1)["diagnostics"][0]["id"],
+        "BYG5001"
+    );
+    invoke(d, &["api", "docs", "contracts"], 0);
+    let page = fs::read_to_string(d.join("contracts/.byg/docs/api.md")).expect("docs");
+    assert!(page.contains("UUID4") && page.contains("POST /v1/{name=tickets/*}:admit"));
+    for (from, to, code) in [
+        ("post:", "get:", "BYG5136"),
+        (":admit", ":scan", "BYG5136"),
+        ("body: \"*\"", "body: \"name\"", "BYG5136"),
+        ("bool validate_only", "string validate_only", "BYG5163"),
+        (
+            "google.protobuf.Timestamp admit_time",
+            "string admit_time",
+            "BYG5136",
+        ),
+        ("UUID4", "IPV4", "BYG5155"),
+    ] {
+        fs::write(d.join(FILE), source.replacen(from, to, 1)).expect("bad contract");
+        assert_eq!(args("{}", 1)["diagnostics"][0]["id"], code);
+    }
+    let baseline = d.join("baseline/byg/tickets/v1");
+    fs::create_dir_all(&baseline).expect("baseline");
+    fs::write(baseline.join("tickets.proto"), &source).expect("original");
+    fs::write(d.join(FILE), source.replace("UUID4", "IPV4")).expect("format");
+    let diff = invoke(d, &["api", "changes", "baseline", "contracts"], 0);
+    assert!(
+        diff["result"]["changes"]
+            .as_array()
+            .expect("changes")
+            .iter()
+            .any(|c| c["aspect"] == "format" && c["breaking"] == true)
+    );
+}

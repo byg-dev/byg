@@ -6,7 +6,7 @@ For a readability review, give someone the rule and the sequence of events. Ask 
 
 ## Concurrent ticket service
 
-The [admission example](../examples/admission) exercises this rule with a compiled Byg policy, a generated PostgreSQL transaction and independent database clients. The network service and replica deployment remain open.
+The [admission example](../examples/admission) exercises this rule with a compiled Byg policy, a generated PostgreSQL transaction and independent HTTP test workers. The workers use private sockets and test grants. Production authentication and service deployment remain open.
 
 **Rule.** An authorized scanner may admit a ticket once. A repeat of the same authorized request returns the original receipt. A different request for a used ticket fails with `AlreadyCompleted`.
 

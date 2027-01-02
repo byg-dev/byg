@@ -95,6 +95,10 @@ impl<'a> Interpreter<'a> {
         self.invoke("valid_resource_id", &[Value::Text(id.into())])
             .map(|value| value.scalar() == 1)
     }
+    pub fn valid_uuid4(&mut self, id: &str) -> Result<bool> {
+        self.invoke("valid_uuid4", &[Value::Text(id.into())])
+            .map(|value| value.scalar() == 1)
+    }
     pub fn admission_outcome(&mut self, used: bool, history: &str) -> Result<String> {
         let args = [
             Value::Scalar(i64::from(used)),

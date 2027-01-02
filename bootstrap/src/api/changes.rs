@@ -108,6 +108,7 @@ fn surface(report: &Report) -> Surface {
                     ("kind", json!("field")),
                     ("number", json!(item.number)),
                     ("type", json!(item.kind)),
+                    ("format", json!(item.format)),
                     ("jsonName", json!(field.json_name())),
                     ("repeated", json!(item.repeated)),
                     ("oneof", json!(oneof)),

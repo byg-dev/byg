@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 const HELP: &str = "Byg · native bootstrap
   byg api inspect DIR                 inspect Protobuf descriptors and HTTP bindings
   byg api request DIR PATH            preview a Get or List request offline
+  byg api request DIR PATH --body JSON  preview an Admit POST offline
   byg api test DIR FILE PATH [--loopback]  compare a Get or List across three engines
+  byg api test DIR FILE PATH --body JSON  verify an Admit binding and its policy offline
   byg api changes BEFORE AFTER        compare two Protobuf source directories
   byg api check DIR [--against BASE]  report API violations and missing evidence
   byg api docs DIR [--check]          generate or verify a Markdown API reference
@@ -58,6 +60,10 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
 
   byg api inspect contracts                     List methods, bindings and findings
   byg api request contracts /v1/tickets/seat-4   Preview wire bytes and handler types
+  byg api request contracts /v1/tickets/a:admit --body '{\"validateOnly\":true}'
+      Preview a POST and its Connect encoding without making a request.
+  byg api test contracts policy.byg /v1/tickets/a:admit --body '{}'
+      Verify the binding and all six decisions in three engines. No live database.
   byg api test contracts get.byg /v1/tickets/seat-4
       Run a trusted Get handler in the interpreter and two temporary native builds.
   byg api test contracts tickets.byg '/v1/tickets?pageSize=2' --loopback
@@ -114,6 +120,17 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
             }
             return crate::api::compare(Path::new(before), Path::new(after), args[1] == "check");
         }
+        if let ["api", "test", root, file, path, "--body", body] = args.as_slice() {
+            if root.starts_with('-')
+                || root.is_empty()
+                || file.starts_with('-')
+                || file.is_empty()
+                || !path.starts_with('/')
+            {
+                return Err(vec![usage("expected api test DIR POLICY PATH --body JSON")]);
+            }
+            return crate::api::admission_request(Path::new(root), path, body, Some(file));
+        }
         if let ["api", "test", rest @ ..] = args.as_slice() {
             let mode = if rest.contains(&"--loopback") {
                 crate::api::TestMode::Loopback
@@ -142,6 +159,12 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
                 )]);
             }
             return crate::api::request(Path::new(root), path, Some((Path::new(file), mode)));
+        }
+        if let ["api", "request", root, path, "--body", body] = args.as_slice() {
+            if root.starts_with('-') || root.is_empty() || !path.starts_with('/') {
+                return Err(vec![usage("expected api request DIR PATH --body JSON")]);
+            }
+            return crate::api::admission_request(Path::new(root), path, body, None);
         }
         if let ["api", "request", root, path] = args.as_slice() {
             if root.starts_with('-') || root.is_empty() || !path.starts_with('/') {
@@ -712,6 +735,15 @@ fn selection(
     };
 
     Ok((target, files, context))
+}
+
+pub(crate) fn admission_program(
+    path: &str,
+) -> std::result::Result<(Program, check::Graph), Vec<Diagnostic>> {
+    let (_, files, context) = selection(Some(path), "check")?;
+    let program = Program::load(&files, "check", Mode::Check, &mut Modules::new(&context))?;
+    let graph = check::analyze(&program, &Cache::disabled())?;
+    Ok((program, graph))
 }
 
 fn snapshot(path: &str) -> std::result::Result<crate::changes::Snapshot, Vec<Diagnostic>> {

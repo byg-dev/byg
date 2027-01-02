@@ -109,6 +109,10 @@ The [Byg binding generator](../compiler/packages/bindings/admission.byg) supplie
 
 `byg postgres FILE` writes `.byg/postgres/<stem>.sql` beside the input. Selecting a directory uses `main.sql`. The [template](src/admission/postgres.sql.in) receives checked identifiers and decision labels. Neither the CLI nor the native program opens a database connection. See `byg postgres --help` for preview and drift checks.
 
+### Verify an admission contract
+
+Use [the ticket example](../examples/admission#check-the-api-binding-offline) to produce a local contract. Run `byg api request DIR /v1/tickets/a:admit --body '{}'` to preview a REST POST and its Connect encoding. Run `byg api test DIR POLICY /v1/tickets/a:admit --body '{}'` to verify the resource, collection and policy with the reference interpreter and two native builds. A resource mismatch returns `BYG6004`. Both commands are offline. The separate HTTP conformance test exercises PostgreSQL.
+
 ## Compile a program with a compiler written in Byg
 
 The [Byg compiler](../compiler/services/emit) accepts one source string and writes LLVM IR. It collects signatures before checking bodies, checks every return path and rejects recursive calls. Run this from the repository root.
@@ -174,7 +178,7 @@ The compiler ships with Byg source for four standard modules. A `use` line after
 | Import | Operations |
 | --- | --- |
 | [`use standard.numbers`](../standard/numbers/numbers.byg) | `minimum`, `maximum`, `clamp`, `parse_integer`, `decimal` |
-| [`use standard.resources`](../standard/resources/resources.byg) | `valid_resource_id` checks lower-case labels and `matches_resource` checks segmented paths such as `tickets/*`. |
+| [`use standard.resources`](../standard/resources/resources.byg) | `valid_resource_id` checks lower-case labels, `matches_resource` checks paths such as `tickets/*` and `valid_uuid4` checks the format of a UUIDv4 request ID. |
 | [`use standard.text`](../standard/text/text.byg) | `is_empty`, `starts_with`, `ends_with`, `ascii_space`, `trim_ascii` |
 | [`use standard.utf8`](../runtime/utf8.byg) | `utf8_step(state, byte)` advances one byte (0–255). Begin at 0, reject negative results and require state 0 at the end. |
 
@@ -301,7 +305,7 @@ Use `byg inspect` with `symbol`, `callers`, `dependencies`, `effects` or `affect
 
 ### Test a Get handler offline
 
-Byg can bind an HTTP path to a unary Connect request using local Protobuf descriptors. The [ticket fixture](tests/fixtures/ticket.rs) models a `Ticket` whose only field is its resource name. Run the complete example and its rejection cases from the repository root with `cargo test --locked --test conformance api::`.
+Byg can bind an HTTP path to a unary Connect request using local Protobuf descriptors. The [ticket fixture](tests/fixtures/ticket_schema.rs) models a `Ticket` whose only field is its resource name. Run the complete example and its rejection cases from the repository root with `cargo test --locked --test conformance api::`.
 
 For the fixture's schema, this is the whole handler in `handler.byg`. Byg supplies both records. `byg api request` exposes the generated declarations in `result.handler.records` and the expected function header in `result.handler.signature` with `--json`. A null handler means the wire request is available but the adapter cannot represent its types.
 

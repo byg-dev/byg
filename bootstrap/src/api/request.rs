@@ -8,6 +8,7 @@ use protox::prost::Message;
 use protox::prost_reflect::{DynamicMessage, Value};
 use serde_json::json;
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 pub(super) fn invalid() -> Diagnostic {
     Diagnostic::new(
@@ -16,12 +17,29 @@ pub(super) fn invalid() -> Diagnostic {
     )
 }
 
-pub(super) fn resource_program() -> Result<Program> {
-    let invalid_library = || Diagnostic::new("BYG9007", "invalid embedded resource library");
-    let program = parser::parse(include_str!("../../../standard/resources/resources.byg"))
-        .map_err(|_| invalid_library())?;
-    check::analyze(&program, &Cache::disabled()).map_err(|_| invalid_library())?;
-    Ok(program)
+pub(super) fn resource_program() -> Result<Rc<Program>> {
+    // The AST uses Rc. Reuse it on this worker, with fresh interpreter
+    // state and execution limits for each request.
+    fn compile() -> Option<Rc<Program>> {
+        let program =
+            parser::parse(include_str!("../../../standard/resources/resources.byg")).ok()?;
+        check::analyze(&program, &Cache::disabled()).ok()?;
+        Some(Rc::new(program))
+    }
+    thread_local! {
+        static LIBRARY: Option<Rc<Program>> = compile();
+    }
+    LIBRARY
+        .with(Clone::clone)
+        .ok_or_else(|| Diagnostic::new("BYG9007", "invalid embedded resource library"))
+}
+
+#[test]
+fn reuse_checked_library_on_worker() {
+    crate::precedence::initialize_for_tests();
+    let first = resource_program().expect("checked library");
+    let next = resource_program().expect("cached library");
+    assert!(Rc::ptr_eq(&first, &next));
 }
 
 pub(super) fn bind<'a>(

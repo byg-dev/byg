@@ -102,6 +102,8 @@
       "type": ["object", "null"],
       "properties": {
         "admission": {"$ref": "#/$defs/admission"},
+        "postgresFunction": {"type": "string", "pattern": "^gate\\.admit_[a-z]{1,57}$"},
+        "databaseExecuted": {"type": "boolean"},
         "handler": {"$ref": "#/$defs/handler"},
         "transport": {"$ref": "#/$defs/transport"}
       }

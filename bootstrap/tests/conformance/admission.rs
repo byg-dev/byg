@@ -2,12 +2,10 @@
 use super::{case, invoke};
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
-use tempfile::TempDir;
+use std::process::Child;
+#[path = "../fixtures/postgres.rs"]
+mod postgres;
+use postgres::{Cluster, success};
 
 pub(super) const POLICY: &str = include_str!("../../../examples/admission/policy.byg");
 pub(super) const EXPECTED: &str = "false,Fresh,Admit\nfalse,Retry,Conflict\nfalse,Changed,InvalidInput\n\
@@ -242,77 +240,13 @@ fn admission_decisions_cover_the_complete_state_space() {
     invoke(dir.path(), &["test", "--native"], 0);
 }
 
-fn success(output: Output) -> String {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout)
-        .expect("UTF-8")
-        .trim_end()
-        .to_owned()
-}
-
-struct Cluster {
-    home: TempDir,
-    bin: PathBuf,
-}
-
 impl Cluster {
     fn new() -> Self {
         Self::with_policy(POLICY, EXPECTED, FIXTURE)
     }
 
     fn with_policy(policy: &str, expected: &str, fixture: &str) -> Self {
-        // Keep the private socket path below the macOS Unix socket limit.
-        let home = tempfile::Builder::new()
-            .prefix("byg-pg-")
-            .permissions(fs::Permissions::from_mode(0o700))
-            .tempdir_in("/tmp")
-            .expect("private directory");
-        let bin = std::env::var_os("BYG_PG_BIN")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(success(
-                    Command::new("pg_config")
-                        .arg("--bindir")
-                        .output()
-                        .expect("pg_config"),
-                ))
-            });
-        let db = Self { home, bin };
-        success(
-            db.tool("initdb")
-                .args([
-                    "-D",
-                    "data",
-                    "-U",
-                    "admin",
-                    "--no-locale",
-                    "-E",
-                    "UTF8",
-                    "--auth-local=trust",
-                    "--auth-host=reject",
-                ])
-                .output()
-                .expect("initdb"),
-        );
-        let mut config = fs::OpenOptions::new()
-            .append(true)
-            .open(db.home.path().join("data/postgresql.conf"))
-            .expect("configuration");
-        writeln!(
-            config,
-            "listen_addresses = ''\n\
-                          unix_socket_directories = '{}'\n\
-                          statement_timeout = '15s'\n\
-                          idle_in_transaction_session_timeout = '30s'",
-            db.home.path().display()
-        )
-        .expect("socket configuration");
-        db.control("start");
-
+        let db = Cluster::start();
         let source = case(policy);
         let native = invoke(source.path(), &["run", "--release"], 0);
         let csv = native["result"]["value"]
@@ -328,81 +262,6 @@ impl Cluster {
         assert_eq!(actual, csv);
         db.sql("admin", fixture);
         db
-    }
-
-    fn tool(&self, name: &str) -> Command {
-        let mut command = Command::new(self.bin.join(name));
-        command
-            .current_dir(self.home.path())
-            .env_clear()
-            .env("HOME", self.home.path())
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("LC_ALL", "C");
-        command
-    }
-
-    fn control(&self, action: &str) {
-        let result = self
-            .tool("pg_ctl")
-            .args([
-                "-D",
-                "data",
-                "-w",
-                "-t",
-                "30",
-                "-l",
-                "postgres.log",
-                "-m",
-                "immediate",
-                action,
-            ])
-            .output()
-            .expect("pg_ctl");
-        assert!(
-            result.status.success(),
-            "{result:?} {:?}",
-            fs::read_to_string(self.home.path().join("postgres.log"))
-        );
-    }
-
-    fn session(&self, login: &str, label: &str) -> Command {
-        let mut command = self.tool("psql");
-        command
-            .args([
-                "-XAtq",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                login,
-                "-d",
-                "postgres",
-                "-h",
-            ])
-            .arg(self.home.path())
-            .env("PGAPPNAME", label)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        command
-    }
-
-    fn execute(&self, login: &str, sql: &str) -> Output {
-        let mut child = self.session(login, "query").spawn().expect("psql");
-        writeln!(child.stdin.take().expect("input"), "{sql}").expect("write query");
-        child.wait_with_output().expect("query")
-    }
-
-    fn sql(&self, login: &str, sql: &str) -> String {
-        success(self.execute(login, sql))
-    }
-
-    fn wait_for(&self, condition: &str) {
-        let until = Instant::now() + Duration::from_secs(8);
-        let query = format!("SELECT EXISTS (SELECT FROM pg_stat_activity WHERE {condition});");
-        while self.sql("admin", &query) != "t" {
-            assert!(Instant::now() < until, "never observed {condition}");
-            thread::sleep(Duration::from_millis(20));
-        }
     }
 
     fn hold(&self, query: &str) -> Child {
@@ -434,17 +293,6 @@ impl Cluster {
         child.kill().expect("lose response");
         let output = child.wait_with_output().expect("join winner");
         assert!(output.stdout.is_empty(), "{output:?}");
-    }
-}
-
-impl Drop for Cluster {
-    fn drop(&mut self) {
-        if self.home.path().join("data/postmaster.pid").exists() {
-            let _ = self
-                .tool("pg_ctl")
-                .args(["-D", "data", "-w", "-m", "fast", "stop"])
-                .output();
-        }
     }
 }
 

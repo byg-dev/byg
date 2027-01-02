@@ -243,7 +243,7 @@ impl Declaration {
 }
 
 impl Plan {
-    fn sql(&self) -> String {
+    pub(crate) fn sql(&self) -> String {
         let values = self
             .decisions
             .iter()

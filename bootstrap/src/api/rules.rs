@@ -92,6 +92,10 @@ pub(super) fn validate(
             );
         }
     }
+    if let Some(noun) = rpc.name().strip_prefix("Admit") {
+        validate_admit(rpc, method, version, noun, reject);
+        return;
+    }
     if let Some(noun) = rpc.name().strip_prefix("List") {
         validate_list(rpc, method, version, noun, reject);
         return;
@@ -370,6 +374,105 @@ fn validate_list(
         reject(
             "BYG5132",
             "AIP-132 top-level collections have no parent or nonempty signature",
+        );
+    }
+}
+
+// The bootstrap admits just one bounded custom method profile. Report limits
+// as such instead of claiming every custom method needs a receipt.
+fn validate_admit(
+    rpc: &MethodDescriptor,
+    method: &Method,
+    version: &str,
+    noun: &str,
+    mut reject: impl FnMut(&'static str, &str),
+) {
+    let source = rpc.parent_file();
+    let package = source.package_name();
+    let input = rpc.input();
+    let output = rpc.output();
+    let resource_name = format!("{package}.{noun}");
+    let target = source.parent_pool().get_message_by_name(&resource_name);
+    let Some(resource) = target.as_ref().and_then(resource) else {
+        reject(
+            "BYG5136",
+            "Admit requires a declared resource matching its noun",
+        );
+        return;
+    };
+    if noun.is_empty()
+        || !noun.starts_with(|c: char| c.is_ascii_uppercase())
+        || noun.contains("Async")
+        || method.client_streaming
+        || method.server_streaming
+        || method.input != format!("{package}.{}Request", rpc.name())
+        || method.output != format!("{package}.{}Response", rpc.name())
+        || !rpc
+            .parent_service()
+            .methods()
+            .any(|other| other.name() == format!("Get{noun}"))
+    {
+        reject(
+            "BYG5136",
+            "expected a unary Admit method with matching Request, Response and resource Get",
+        );
+    }
+    let pattern = format!("{}/{{{}}}", resource.plural, resource.singular);
+    let path = format!("/{version}/{{name={}/*}}:admit", resource.plural);
+    if resource.patterns != [pattern]
+        || resource.plural.is_empty()
+        || !matches!(method.http.as_slice(), [binding] if binding.path == path && binding.method == "POST" && binding.body == "*")
+    {
+        reject(
+            "BYG5136",
+            "AIP-136 requires a resource POST with :admit and body *. Only one root collection is supported",
+        );
+    }
+    let matches_field = |name: &str, kind: Kind, behavior: &str| {
+        input.get_field_by_name(name).is_some_and(|field| {
+            field.kind() == kind
+                && !field.is_list()
+                && field.containing_oneof().is_none()
+                && Field::describe(&field).behaviors == [behavior]
+        })
+    };
+    if input.fields().count() != 3
+        || !matches_field("name", Kind::String, "REQUIRED")
+        || !input.get_field_by_name("name").is_some_and(|field| {
+            let item = Field::describe(&field);
+            item.resource_reference.as_deref() == Some(&resource.kind)
+                && item.child_reference.is_none()
+        })
+    {
+        reject(
+            "BYG5136",
+            "expected a required name referencing the resource, request_id and validate_only",
+        );
+    }
+    if !matches_field("request_id", Kind::String, "OPTIONAL")
+        || input
+            .get_field_by_name("request_id")
+            .is_none_or(|field| Field::describe(&field).format.as_deref() != Some("UUID4"))
+    {
+        reject(
+            "BYG5155",
+            "this admission profile requires an optional string request_id annotated UUID4 (AIP-155, AIP-202)",
+        );
+    }
+    if !matches_field("validate_only", Kind::Bool, "OPTIONAL") {
+        reject(
+            "BYG5163",
+            "this admission profile requires an optional bool validate_only (AIP-163)",
+        );
+    }
+    if output.fields().count() != 1 || !output.get_field_by_name("admit_time").is_some_and(|f| {
+        !f.is_list()
+            && f.containing_oneof().is_none()
+            && matches!(f.kind(), Kind::Message(m) if m.full_name() == "google.protobuf.Timestamp")
+    }) {
+        reject(
+            "BYG5136",
+            "the admission receipt must contain only google.protobuf.Timestamp admit_time",
         );
     }
 }

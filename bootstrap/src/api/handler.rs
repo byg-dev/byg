@@ -379,6 +379,27 @@ fn execute(p: &Program, graph: &check::Graph, cache: &Cache, args: &[String]) ->
     })
 }
 
+pub(super) fn verify_admission(
+    p: &Program,
+    graph: &check::Graph,
+    plan: &crate::admission::Plan,
+) -> Result<Vec<Json>> {
+    let run = execute(p, graph, &Cache::disabled(), &[])?;
+    let rows = plan
+        .decisions
+        .iter()
+        .map(|row| format!("{},{},{}", row.used, row.request, row.action))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if run.reference? != rows {
+        return Err(Diagnostic::new(
+            "BYG3010",
+            "admission program disagrees with checked decisions",
+        ));
+    }
+    Ok(run.builds)
+}
+
 pub(super) fn decode_row(output: &MessageDescriptor, frames: &mut &str) -> Result<DynamicMessage> {
     let malformed = || invalid("invalid response from generated resource adapter");
     let mut message = DynamicMessage::new(output.clone());

@@ -1,3 +1,15 @@
+function test_uuid4() returns Bool
+    for id in ["a1000000-0000-4000-8000-000000000001", "C001C0DE-FACE-400D-BAAA-CADE00000000", "01234567-89ab-4cde-af01-23456789abcd"]
+        if valid_uuid4(id) == false
+            return false
+    return true
+
+function test_invalid_uuid4() returns Bool
+    for id in ["", "a1000000-0000-1000-8000-000000000001", "a1000000-0000-4000-c000-000000000001", "a1000000_0000-4000-8000-000000000001", "a1000000-0000-4000-8000-00000000000g", "a1000000-0000-4000-8000-0000000000ø"]
+        if valid_uuid4(id)
+            return false
+    return true
+
 function test_resource_id() returns Bool
     return valid_resource_id("a") and valid_resource_id("door-2") and valid_resource_id("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 

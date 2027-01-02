@@ -3,6 +3,8 @@
 //! before HTTP parsing or business logic. Only the test client can submit work.
 #[cfg(all(test, unix))]
 mod interop;
+#[cfg(all(test, unix))]
+mod replica;
 mod wire;
 
 use super::{Method, Report, handler};

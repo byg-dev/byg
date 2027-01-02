@@ -1,5 +1,27 @@
 module standard.resources
 
+# AIP-202 UUID4. Validate the spelling here. Storage compares UUID values.
+function valid_uuid4(id as Text) returns Bool
+    if byte_count(id) != 36
+        return false
+    variable index = 0
+    while index < 36
+        let code = byte_at(id, index)
+        if index == 8 or index == 13 or index == 18 or index == 23
+            if code != 45
+                return false
+        else
+            let digit = code >= 48 and code <= 57
+            let upper = code >= 65 and code <= 70
+            let lower = code >= 97 and code <= 102
+            if (digit or upper or lower) == false
+                return false
+        set index = index + 1
+    if byte_at(id, 14) != 52
+        return false
+    let nibble = byte_at(id, 19)
+    return nibble == 56 or nibble == 57 or nibble == 65 or nibble == 66 or nibble == 97 or nibble == 98
+
 # AIP-122 user-specified resource IDs use a lower-case DNS label.
 function valid_resource_id(id as Text) returns Bool
     let size = byte_count(id)

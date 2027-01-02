@@ -43,6 +43,7 @@ jobs:
             "$BYG_PG_BIN/$tool" --version | grep -F ' (PostgreSQL) 17.12 '
           done
           cargo test --locked --test conformance admission:: -- --include-ignored
+          cargo test --locked --bin byg postgres_admission_replicas -- --ignored
       - run: cargo build --release --locked
       - run: |
           "$CARGO_TARGET_DIR/release/byg" lint examples/arrays.byg
@@ -53,6 +54,9 @@ jobs:
           "$CARGO_TARGET_DIR/release/byg" docs examples/tickets.byg --check
           "$CARGO_TARGET_DIR/release/byg" postgres examples/admission
           "$CARGO_TARGET_DIR/release/byg" postgres examples/admission --check
+          mkdir -p .byg/contracts/byg/tickets/v1
+          cargo run --quiet --locked --example admission_contract > .byg/contracts/byg/tickets/v1/tickets.proto
+          "$CARGO_TARGET_DIR/release/byg" api test .byg/contracts examples/admission /v1/tickets/a:admit --body '{"validateOnly":true}' --json
           test "$("$CARGO_TARGET_DIR/release/byg" run examples/tickets.byg --release)" = 42
           (
             cd compiler

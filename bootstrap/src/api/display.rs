@@ -65,14 +65,20 @@ pub(crate) fn render(data: &Value) -> Option<String> {
     } else if let Some(connect) = data.get("connect") {
         writeln!(
             text,
-            "GET   {}\nPOST  {}\n\n{} · application/proto\n{}",
+            "{:<6}{}\nPOST  {}\n\n{} · application/proto\n{}",
+            data["http"]["method"].as_str()?,
             data["http"]["path"].as_str()?,
             connect["path"].as_str()?,
             data["input"].as_str()?,
             connect["bodyHex"].as_str()?
         )
         .ok()?;
-        if let Some(signature) = data["handler"]["signature"].as_str() {
+        if let Some(body) = data["http"].get("body") {
+            writeln!(text, "\nOffline preview · JSON body {body}").ok()?;
+            if let Some(function) = data["postgresFunction"].as_str() {
+                writeln!(text,"{} · six decisions agree in the interpreter, native debug and native release. No database calls.", function).ok()?;
+            }
+        } else if let Some(signature) = data["handler"]["signature"].as_str() {
             writeln!(
                 text,
                 "\n{}\n{signature}",

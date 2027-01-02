@@ -38,12 +38,28 @@ The compiler caches the six decisions after they all pass. It keys them by compi
 
 `byg docs examples/admission` renders the same checked decisions in Markdown. `byg changes BEFORE AFTER` flags changes to the binding or decisions for compatibility review.
 
+## Check the API binding offline
+
+Print the unpublished test contract into a temporary directory. It extends the existing Get and List example with `AdmitTicket`.
+
+```sh
+contracts=$(mktemp -d)
+mkdir -p "$contracts/byg/tickets/v1"
+cargo run --quiet --locked --example admission_contract > "$contracts/byg/tickets/v1/tickets.proto"
+byg api request "$contracts" /v1/tickets/a:admit --body '{"validateOnly":true}'
+byg api test "$contracts" examples/admission /v1/tickets/a:admit --body '{}' --json
+```
+
+The first command that invokes Byg binds `tickets/a` from the URL and checks both Connect encodings. The body accepts optional `requestId` (UUIDv4) and `validateOnly` (boolean). A caller cannot supply a second name, tenant or scanner. Try `--body '{"requestId":"invalid"}'` to see the field violation.
+
+The second Byg command checks the resource and collection against the policy, then compares the six checked decisions with the interpreter and native debug and release builds. The result names `gate.admit_ticket` and reports `databaseExecuted: false`. Use the live tests below to check persistence. API conformance remains [incomplete](../../docs/API_CONFORMANCE.md).
+
 ## Run the database tests
 
 Install the [bootstrap prerequisites](../../bootstrap/README.md) and PostgreSQL server tools. Run as an ordinary user on macOS or Linux. `pg_config --bindir` must point to a directory containing `initdb`, `pg_ctl`, `postgres` and `psql`. Set `BYG_PG_BIN` to an absolute directory to select a different installation.
 
 ```sh
-cargo test --locked --test conformance admission:: -- --include-ignored
+cargo test --locked postgres_admission -- --ignored
 ```
 
 The [test harness](../../bootstrap/tests/conformance/admission.rs) starts a separate database for each live test, with a private Unix socket, TCP disabled and no connection to an existing cluster. It creates disposable login roles and fixtures. Use the harness to run these SQL files. They assume an empty test cluster.
@@ -55,10 +71,12 @@ The tests compare the installed SQL rows, native policy and independent expectat
 - **Request identity.** A concurrent duplicate gets the same receipt. Reusing an ID for another ticket or scanner in the same tenant fails. Different tenants can reuse an ID independently.
 - **Audit and delivery.** A failed audit or outbox insert rolls back the admission. The consumer projects one row per event even when all events are delivered again after recovery.
 
+The [HTTP race](../../bootstrap/src/api/loopback/replica.rs) also needs curl with Unix socket support. Each request runs in a separate worker process on a private socket. A test grant maps to one scanner login. Missing and rejected grants fail before body validation. Two clients send REST and Connect JSON requests for the same ticket. The harness observes both requests waiting in PostgreSQL before releasing the row lock. The winner exits after commit with no response. A third process accepts a Connect Protobuf retry and must return the original timestamp. A REST retry must match it.
+
 ## Transaction boundaries
 
 The database login identifies a scanner in exactly one tenant. Every call checks that the scanner is enabled before inspecting the request, including retries. The adapter accepts names such as `tickets/a` and optional UUIDv4 request IDs. Without an ID the scanner cannot recover a lost success by replay. A validation-only call attempts the same writes in a subtransaction and discards them, omitting a newly generated time.
 
 The adapter requires read committed isolation. A ticket row lock orders checks on one ticket. A unique constraint arbitrates requests racing for different tickets with the same ID. The receipt is the authoritative admission state. It commits with the audit record and the event. A successful response may be sent only after commit.
 
-This reference application uses one PostgreSQL primary. The database sessions stand in for service replicas. The private test logins model identity after authentication. Public RPCs, production identity, audit retention, broker delivery and failover remain open work.
+This reference application uses one PostgreSQL primary. The HTTP workers use a Rust test harness, synthetic grants and `psql` with bound parameters. They run only in the test suite. A deployable Byg service, production identity, audit retention, broker delivery and failover remain open work.

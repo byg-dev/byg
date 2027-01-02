@@ -4,7 +4,7 @@ use crate::api::request;
 use crate::failure::Failure;
 use crate::model::{Diagnostic, Result};
 use connectrpc::{CodecFormat, ConnectError, ErrorCode, ErrorDetail, Protocol};
-use connectrpc_types::google::rpc::ErrorInfo;
+use connectrpc_types::google::rpc::{BadRequest, ErrorInfo, bad_request::FieldViolation};
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::header::{CONTENT_TYPE, HOST};
@@ -43,6 +43,36 @@ fn connect_detail(reason: &str) -> ErrorDetail {
             ..Default::default()
         },
     )
+}
+
+fn details(status: &Json) -> Result<Vec<ErrorDetail>> {
+    let reason = status["details"][0]["reason"]
+        .as_str()
+        .ok_or_else(mismatch)?;
+    let mut entries = vec![connect_detail(reason)];
+    for extra in status["details"]
+        .as_array()
+        .ok_or_else(mismatch)?
+        .iter()
+        .skip(1)
+    {
+        if extra["@type"] != "type.googleapis.com/google.rpc.BadRequest" {
+            return Err(mismatch());
+        }
+        let mut request = BadRequest::default();
+        for violation in extra["fieldViolations"].as_array().ok_or_else(mismatch)? {
+            request.field_violations.push(FieldViolation {
+                field: violation["field"].as_str().ok_or_else(mismatch)?.to_owned(),
+                description: violation["description"]
+                    .as_str()
+                    .ok_or_else(mismatch)?
+                    .to_owned(),
+                ..Default::default()
+            });
+        }
+        entries.push(ErrorDetail::from_message("google.rpc.BadRequest", &request));
+    }
+    Ok(entries)
 }
 
 impl Wire {
@@ -152,12 +182,17 @@ impl Wire {
     }
 
     pub(super) fn failure(self, failure: Failure) -> Result<Response<Full<Bytes>>> {
+        self.diagnostic(&failure.diagnostic())
+    }
+
+    pub(super) fn diagnostic(self, diagnostic: &Diagnostic) -> Result<Response<Full<Bytes>>> {
+        let failure = diagnostic.failure.ok_or_else(mismatch)?;
+        let status = diagnostic.status.as_ref().ok_or_else(mismatch)?;
         let code = code(failure)?;
-        let (_, reason, message) = failure.details();
+        let (_, _, message) = failure.details();
         let http = code.http_status();
         let body = if self == Self::Rest {
             // AIP-193 uses the HTTP number and the symbolic RPC status here.
-            let status = failure.diagnostic().status.ok_or_else(mismatch)?;
             Bytes::from(
                 json!({"error":{
                     "code":http.as_u16(),"status":code.as_str().to_ascii_uppercase(),
@@ -166,9 +201,11 @@ impl Wire {
                 .to_string(),
             )
         } else {
-            ConnectError::new(code, message)
-                .with_detail(connect_detail(reason))
-                .to_json()
+            let mut error = ConnectError::new(code, message);
+            for detail in details(status)? {
+                error = error.with_detail(detail);
+            }
+            error.to_json()
         };
         Response::builder()
             .status(http)
@@ -228,12 +265,9 @@ impl Wire {
                 && error["message"] == status["message"]
                 && error["details"] == status["details"]
         } else {
-            let reason = status["details"][0]["reason"]
-                .as_str()
-                .ok_or_else(mismatch)?;
             body["code"] == code.as_str()
                 && body["message"] == status["message"]
-                && body["details"] == json!([connect_detail(reason)])
+                && body["details"] == json!(details(status)?)
         };
         if valid { Ok(()) } else { Err(mismatch()) }
     }

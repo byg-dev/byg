@@ -122,6 +122,18 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         "BYG5005" => {
             "Compare the HTTP status, message and ErrorInfo with the reference result. Check the request binding and field types."
         }
+        "BYG5006" => {
+            "Use POST /v1/tickets/a:admit with --body '{}'. Supply only optional requestId (UUIDv4) and validateOnly (boolean)."
+        }
+        "BYG5136" => {
+            "Use a unary Admit method with the matching resource name, POST :admit, body * and an admission timestamp response (AIP-136)."
+        }
+        "BYG5155" => {
+            "Declare an optional request_id string with (google.api.field_info).format = UUID4 (AIP-155, AIP-202)."
+        }
+        "BYG5163" => {
+            "Declare an optional boolean validate_only for admission validation (AIP-163)."
+        }
         "BYG9011" => "Check output permissions and available space, then retry the command.",
         "BYG9010" => {
             "Check that local TCP sockets are available and the native test can finish within the time limit."
@@ -155,6 +167,9 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         }
         "BYG6003" => {
             "Admit only a fresh unused resource. Replay only the original request for a used resource. Reject changed intent and inconsistent history."
+        }
+        "BYG6004" => {
+            "Match the resource and collection in the admit declaration to the custom method and its HTTP path."
         }
         "BYG9001" => "Check that the requested file or directory exists and is accessible.",
         "BYG9002" => {
