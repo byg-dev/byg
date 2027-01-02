@@ -5,8 +5,18 @@ record Fragment
 
 # Recognize phrases only in operator position. Keep the original byte offsets
 # for diagnostics, logical branches and precedence handling.
-function comparison_token(text as Text, word as Token) returns Token
+function operator_token(text as Text, word as Token) returns Token
     fails InvalidInput
+    if word.spelling == "plus"
+        return Token(spelling = "+", start = word.start, end = word.end)
+    if word.spelling == "minus"
+        return Token(spelling = "-", start = word.start, end = word.end)
+    if word.spelling == "times"
+        return Token(spelling = "*", start = word.start, end = word.end)
+    if word.spelling == "divided"
+        let by = next_token(text, word.end)
+        require by.spelling == "by" otherwise InvalidInput
+        return Token(spelling = "/", start = word.start, end = by.end)
     if word.spelling == "equals"
         return Token(spelling = "==", start = word.start, end = word.end)
     let next = next_token(text, word.end)
@@ -202,8 +212,8 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
     variable chunks = empty list of Text
     while true
         variable token = next_token(line.text, index)
-        if expecting_value == false and (token.spelling == "is" or token.spelling == "equals" or token.spelling == "does")
-            set token = comparison_token(line.text, token)
+        if expecting_value == false and (token.spelling == "is" or token.spelling == "equals" or token.spelling == "does" or token.spelling == "plus" or token.spelling == "minus" or token.spelling == "times" or token.spelling == "divided")
+            set token = operator_token(line.text, token)
         let symbol = token.spelling
         set index = token.end
         if (expecting_value and symbol != ")") or symbol == "[" or symbol == "."

@@ -1,6 +1,8 @@
 //! Direct LLVM lowering for checked, immutable SSA values.
 use crate::check::Graph;
-use crate::model::{Action, Diagnostic, Expr, Kind, Program, Projection, Result, Statement, Type};
+use crate::model::{
+    Action, Diagnostic, Expr, Kind, Program, Projection, Result, Statement, Type, Update,
+};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -532,12 +534,7 @@ impl Builder<'_> {
                             "-" => "ssub",
                             _ => "smul",
                         };
-                        let pair = self.emit(format!(
-                            "call {{i64,i1}} @llvm.{intrinsic}.with.overflow.i64({l}, {r})"
-                        ));
-                        let overflow = self.emit(format!("extractvalue {{i64,i1}} {pair}, 1"));
-                        self.guard(&overflow);
-                        self.emit(format!("extractvalue {{i64,i1}} {pair}, 0"))
+                        self.checked_arithmetic(intrinsic, &l, &r)
                     }
                     "/" => {
                         let zero = self.emit(format!("icmp eq {r}, 0"));
@@ -571,6 +568,15 @@ impl Builder<'_> {
             }
         }
     }
+    fn checked_arithmetic(&mut self, intrinsic: &str, l: &Value, r: &Value) -> String {
+        let pair = self.emit(format!(
+            "call {{i64,i1}} @llvm.{intrinsic}.with.overflow.i64({l}, {r})"
+        ));
+        let overflow = self.emit(format!("extractvalue {{i64,i1}} {pair}, 1"));
+        self.guard(&overflow);
+        self.emit(format!("extractvalue {{i64,i1}} {pair}, 0"))
+    }
+
     fn jump(&mut self, dest: &str) {
         writeln!(self.text, "  br label %{dest}").expect("write string")
     }
@@ -651,7 +657,7 @@ impl Builder<'_> {
                 terminated = true;
                 break;
             }
-            if let Action::Set(name, path) = &s.action {
+            if let Action::Set(name, path, update) = &s.action {
                 let mut slot = self.slots[name].clone();
                 for step in path {
                     slot = match step {
@@ -662,7 +668,25 @@ impl Builder<'_> {
                         }
                     };
                 }
-                let v = self.expr(&s.expr);
+                let v = match update {
+                    Update::Replace => self.expr(&s.expr),
+                    Update::Increase | Update::Decrease => {
+                        let before = Value {
+                            ty: Type::Integer,
+                            operand: self.emit(format!("load i64, i64* {}", slot.operand)),
+                        };
+                        let amount = self.expr(&s.expr);
+                        let intrinsic = if *update == Update::Increase {
+                            "sadd"
+                        } else {
+                            "ssub"
+                        };
+                        Value {
+                            ty: Type::Integer,
+                            operand: self.checked_arithmetic(intrinsic, &before, &amount),
+                        }
+                    }
+                };
                 writeln!(self.text, "  store {v}, {}* {}", v.ty.llvm(), slot.operand)
                     .expect("write string");
                 continue;

@@ -171,5 +171,5 @@ function field_start(layouts as Layouts, layout as Integer, position as Integer,
     require index < layouts.offsets[layout + 1] otherwise InvalidInput
     let name = next_token(text, start)
     let equals = next_token(text, name.end)
-    require name.spelling == layouts.fields[index] and equals.spelling == "=" otherwise InvalidInput
+    require name.spelling == layouts.fields[index] and (equals.spelling == "=" or equals.spelling == "is") otherwise InvalidInput
     return equals.end

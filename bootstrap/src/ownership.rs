@@ -1,6 +1,9 @@
 //! Ownership checks for named values. Calls have expression-scoped exclusive
 //! access. A join keeps every move that could reach the following statement.
-use crate::model::{Access, Action, Diagnostic, Expr, Function, Kind, Program, Result, Statement};
+use crate::model::{
+    Access, Action, Diagnostic, Expr, Function, Kind, Program, Projection, Result, Statement,
+    Update,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default, Clone)]
@@ -31,12 +34,15 @@ pub fn verify(name: &str, f: &Function, p: &Program) -> Result<()> {
 impl State {
     fn expression(&mut self, statement: &Statement, p: &Program) -> Result<()> {
         let mut uses = BTreeMap::new();
-        if let Action::Set(name, path) = &statement.action
-            && let Some(first) = path.first()
+        if let Action::Set(name, path, update) = &statement.action
+            && (!path.is_empty() || *update != Update::Replace)
         {
-            // Partial writes depend on the old value. No part of the target may
+            // Partial writes and adjustments read the old value. No part of the target may
             // be moved or exclusively borrowed while computing this assignment.
-            uses.insert(name.as_str(), (Access::Read, first.column()));
+            let column = path
+                .first()
+                .map_or(statement.expr.column, Projection::column);
+            uses.insert(name.as_str(), (Access::Read, column));
             for index in statement.action.indices() {
                 visit(index, statement.line, p, &mut uses)?;
             }
@@ -96,7 +102,7 @@ impl State {
                         self.mutable.insert(n.clone());
                     }
                 }
-                Action::Set(n, path) => {
+                Action::Set(n, path, _) => {
                     if path.is_empty() {
                         self.moved.remove(n);
                     }

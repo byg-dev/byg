@@ -158,6 +158,13 @@ pub struct Function {
     pub result: Type,
     pub body: Vec<Statement>,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum Update {
+    Replace,
+    Increase,
+    Decrease,
+}
+
 #[derive(Debug, Serialize)]
 pub enum Action {
     Let(String),
@@ -165,7 +172,7 @@ pub enum Action {
     Ensure,
     Return,
     Variable(String),
-    Set(String, Vec<Projection>),
+    Set(String, Vec<Projection>, Update),
     If(Vec<Statement>, Vec<Statement>),
     For(Option<String>, String, Vec<Statement>),
     While(Vec<Statement>),
@@ -176,7 +183,7 @@ pub enum Action {
 impl Action {
     pub fn indices(&self) -> impl Iterator<Item = &Expr> {
         let path: &[Projection] = match self {
-            Self::Set(_, path) => path,
+            Self::Set(_, path, _) => path,
             _ => &[],
         };
         path.iter().filter_map(|step| match step {

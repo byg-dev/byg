@@ -1,6 +1,6 @@
 use crate::cache::Cache;
 use crate::model::{
-    Action, Diagnostic, Expr, Function, Kind, Program, Projection, Result, Statement, Type,
+    Action, Diagnostic, Expr, Function, Kind, Program, Projection, Result, Statement, Type, Update,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -443,7 +443,7 @@ fn check_block(
             }
             Action::Fail(_) | Action::Require(_) | Action::Ensure => Type::Bool,
             Action::Return => f.result.clone(),
-            Action::Set(n, path) => {
+            Action::Set(n, path, update) => {
                 if !mutable.contains(n) {
                     return Err(Diagnostic::new(
                         "BYG2012",
@@ -471,6 +471,13 @@ fn check_block(
                         Projection::Field(field, _) => record_field(p, ty, field)
                             .ok_or_else(|| invalid(format!("{ty} has no field {field}")))?,
                     };
+                }
+                if *update != Update::Replace && *ty != Type::Integer {
+                    return Err(Diagnostic::new(
+                        "BYG2005",
+                        format!("increase and decrease require an Integer target, found {ty}"),
+                    )
+                    .at(s.line, s.expr.column));
                 }
                 ty.clone()
             }

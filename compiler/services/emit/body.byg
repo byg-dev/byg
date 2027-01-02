@@ -1,3 +1,16 @@
+# The address is already checked. Use it for both the load and the store,
+# including when the target contains an index with side effects.
+function adjust_integer(action as Text, offset as Integer, destination as Text, amount as Fragment) returns Text
+    fails InvalidInput
+    require amount.kind == "i64" otherwise InvalidInput
+    variable symbol = "+"
+    if action == "decrease"
+        set symbol = "-"
+    let before = join(["%before", decimal(offset)])
+    let load = join(["  ", before, " = load i64, i64* ", destination, "\n"])
+    let adjusted = combine(symbol, offset, before, amount.operand, "i64")
+    return join([load, adjusted.code, store_value(adjusted, destination)])
+
 # An if keeps the number of visible bindings and a pair of LLVM destinations.
 # A value created inside a branch can never escape to its sibling or parent.
 function lower_function(source as Text, functions as Functions, context as Context, caller as Integer, span as FunctionSpan, change calls as Array of Bool length 256) returns Text
@@ -205,13 +218,22 @@ function lower_function(source as Text, functions as Functions, context as Conte
                     variable binding = ""
                     variable destination = ""
                     variable expected = ""
-                    if action == "let" or action == "variable" or action == "set"
+                    if action != "add" and action != "increase" and action != "decrease" and binding_name(action)
+                        let separator = next_token(line.text, start)
+                        require separator.spelling == "is" otherwise InvalidInput
+                        set binding = action
+                        set action = "let"
+                        set start = separator.end
+                    if binding == "" and (action == "let" or action == "variable" or action == "set" or action == "increase" or action == "decrease")
                         let name = next_token(line.text, start)
                         require binding_name(name.spelling) otherwise InvalidInput
                         variable equals = next_token(line.text, name.end)
-                        if action == "set"
+                        if action == "set" or action == "increase" or action == "decrease"
                             let position = lookup(bindings, name.spelling)
                             require position >= 0 and mutable[position] otherwise InvalidInput
+                            if action != "set"
+                                require moved == "" or contains_tags(moved, move_id(position)) == false otherwise InvalidInput
+                                set access[position] = 1
                             set destination = values[position]
                             set expected = types[position]
                             while equals.spelling == "[" or equals.spelling == "."
@@ -234,7 +256,10 @@ function lower_function(source as Text, functions as Functions, context as Conte
                                     set destination = element.operand
                                     set expected = element.kind
                                     set equals = next_token(line.text, part.next)
-                        require equals.spelling == "=" otherwise InvalidInput
+                        if action == "increase" or action == "decrease"
+                            require equals.spelling == "by" and expected == "i64" otherwise InvalidInput
+                        else
+                            require equals.spelling == "=" or (action == "variable" and equals.spelling == "is") or (action == "set" and equals.spelling == "to") otherwise InvalidInput
                         set start = equals.end
                         set binding = name.spelling
                     if action == "while"
@@ -259,6 +284,8 @@ function lower_function(source as Text, functions as Functions, context as Conte
                     let item = expression(statement, start, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                     set code = join([code, item.code])
                     let ty = item.kind
+                    if action == "increase" or action == "decrease"
+                        set code = join([code, adjust_integer(action, line.start, destination, item)])
                     if action == "add"
                         require list_item(expected) == ty otherwise InvalidInput
                         let before = join(["%before", id])

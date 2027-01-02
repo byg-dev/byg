@@ -1,4 +1,6 @@
-use crate::model::{Action, Diagnostic, Expr, Kind, Program, Projection, Result, Statement, Type};
+use crate::model::{
+    Action, Diagnostic, Expr, Kind, Program, Projection, Result, Statement, Type, Update,
+};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -293,6 +295,7 @@ impl<'a> Interpreter<'a> {
         &mut self,
         name: &str,
         path: &[Projection],
+        update: Update,
         statement: &Statement,
         vars: &BTreeMap<String, Value>,
     ) -> Result<()> {
@@ -302,7 +305,7 @@ impl<'a> Interpreter<'a> {
         // Allocate index storage only for paths with multiple subscripts.
         let mut first_index = None;
         let mut more_indices = Vec::new();
-        if !path.is_empty() {
+        let previous = if !path.is_empty() || update != Update::Replace {
             let root = slot.borrow();
             let mut current = &*root;
             for step in path {
@@ -323,8 +326,27 @@ impl<'a> Interpreter<'a> {
                     _ => unreachable!("checked assignment path"),
                 };
             }
+            match (update, current) {
+                (Update::Replace, _) => None,
+                (_, Value::Scalar(n)) => Some(*n),
+                _ => unreachable!("checked integer target"),
+            }
+        } else {
+            None
+        };
+        let mut value = self.eval(&statement.expr, vars, statement.line)?;
+        if let Some(old) = previous {
+            let amount = value.scalar();
+            let adjusted = match update {
+                Update::Increase => old.checked_add(amount),
+                Update::Decrease => old.checked_sub(amount),
+                Update::Replace => unreachable!("checked adjustment"),
+            };
+            value = Value::Scalar(adjusted.ok_or_else(|| {
+                Diagnostic::new("BYG3002", "integer overflow")
+                    .at(statement.line, statement.expr.column)
+            })?);
         }
-        let value = self.eval(&statement.expr, vars, statement.line)?;
         let mut root = slot.borrow_mut();
         let mut target = &mut *root;
         let mut positions = first_index.into_iter().chain(more_indices);
@@ -385,8 +407,8 @@ impl<'a> Interpreter<'a> {
                 }
                 return self.block(&arm.body, vars);
             }
-            if let Action::Set(name, path) = &s.action {
-                self.assign(name, path, s, vars)?;
+            if let Action::Set(name, path, update) = &s.action {
+                self.assign(name, path, *update, s, vars)?;
                 continue;
             }
             let value = self.eval(&s.expr, vars, s.line)?;

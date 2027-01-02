@@ -1,6 +1,6 @@
 use crate::model::{
     Access, Action, Arm, Diagnostic, Expr, Function, Kind, Program, Projection, Record, Result,
-    Statement, Type,
+    Statement, Type, Update,
 };
 
 const RESERVED: &[&str] = &[
@@ -396,7 +396,9 @@ impl<'src> Tokens<'src> {
                 let mut fields = Vec::new();
                 loop {
                     let name = self.name()?;
-                    self.expect("=")?;
+                    if !self.eat("=") {
+                        self.expect("is")?;
+                    }
                     fields.push((name, self.expr(1, depth + 1)?));
                     if self.eat(")") {
                         break;
@@ -450,6 +452,10 @@ impl<'src> Tokens<'src> {
             let (column, word) = self.current();
             // Only recognize phrases between operands. Their words remain legal names.
             let (op, width) = match &self.tokens[self.index..] {
+                [(_, "plus"), ..] => ("+", 1),
+                [(_, "minus"), ..] => ("-", 1),
+                [(_, "times"), ..] => ("*", 1),
+                [(_, "divided"), (_, "by"), ..] => ("/", 2),
                 [(_, "equals"), ..] => ("==", 1),
                 [(_, "does"), (_, "not"), (_, "equal"), ..] => ("!=", 3),
                 [(_, "is"), (_, "above"), ..] => (">", 2),
@@ -620,11 +626,15 @@ fn block(
             return Err(t.error("unreachable statement after return"));
         }
         *index += 1;
-        let keyword = t.current().1;
+        let mut keyword = t.current().1;
         t.index += 1;
         let mut path = Vec::new();
         let mut loop_index = None;
-        let binding = if keyword == "for" {
+        let binding = if declaration_name(keyword) && t.eat("is") {
+            let name = keyword.to_owned();
+            keyword = "let";
+            Some(name)
+        } else if keyword == "for" {
             let mut name = t.name()?;
             if t.eat(",") {
                 loop_index = Some(name);
@@ -632,9 +642,12 @@ fn block(
             }
             t.expect("in")?;
             Some(name)
-        } else if matches!(keyword, "let" | "variable" | "set") {
+        } else if matches!(
+            keyword,
+            "let" | "variable" | "set" | "increase" | "decrease"
+        ) {
             let name = t.name()?;
-            if keyword == "set" {
+            if matches!(keyword, "set" | "increase" | "decrease") {
                 loop {
                     if t.eat("[") {
                         path.push(Projection::Index(t.expr(1, 0)?));
@@ -647,7 +660,12 @@ fn block(
                     }
                 }
             }
-            t.expect("=")?;
+            match keyword {
+                "increase" | "decrease" => t.expect("by")?,
+                "set" if t.eat("to") => {}
+                "variable" if t.eat("is") => {}
+                _ => t.expect("=")?,
+            }
             Some(name)
         } else {
             None
@@ -667,7 +685,7 @@ fn block(
             });
             continue;
         }
-        let expr = t.expr(1, 0)?;
+        let mut expr = t.expr(1, 0)?;
         if keyword == "add" {
             t.expect("to")?;
             let column = t.current().0;
@@ -679,7 +697,7 @@ fn block(
             };
             body.push(Statement {
                 line: row,
-                action: Action::Set(name, Vec::new()),
+                action: Action::Set(name, Vec::new(), Update::Replace),
                 expr: Expr {
                     column: indent + 1,
                     kind: Kind::Call("append".to_owned(), vec![list, expr]),
@@ -696,7 +714,28 @@ fn block(
         let action = match (keyword, binding) {
             ("let", Some(n)) => Action::Let(n),
             ("variable", Some(n)) => Action::Variable(n),
-            ("set", Some(n)) => Action::Set(n, path),
+            ("increase", Some(n)) => Action::Set(n, path, Update::Increase),
+            ("decrease", Some(n)) => Action::Set(n, path, Update::Decrease),
+            ("set", Some(n)) => {
+                // Normalize only simple self-updates. Repeated subscripts can have effects.
+                let mut update = Update::Replace;
+                if path.is_empty()
+                    && let Kind::Binary(op, left, _) = &expr.kind
+                    && matches!(op.as_str(), "+" | "-")
+                    && matches!(&left.kind, Kind::Name(name) if name == &n)
+                {
+                    update = if op == "+" {
+                        Update::Increase
+                    } else {
+                        Update::Decrease
+                    };
+                    let Kind::Binary(_, _, right) = expr.kind else {
+                        unreachable!()
+                    };
+                    expr = *right;
+                }
+                Action::Set(n, path, update)
+            }
             ("require", _) => Action::Require(reason),
             ("ensure", _) => {
                 if indent != 4
@@ -936,6 +975,10 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
     }
 }
 
+fn declaration_name(name: &str) -> bool {
+    identifier(name) && !matches!(name, "add" | "increase" | "decrease")
+}
+
 // Operate on complete tokens so text literals, comments and comparisons survive.
 // The workspace formatter also reparses and compares both syntax trees.
 fn readable_collections<'a>(mut tokens: &[&'a str]) -> Vec<&'a str> {
@@ -1002,6 +1045,54 @@ fn ends_value(token: &str) -> bool {
         || token.starts_with(|c: char| c == '"' || c.is_ascii_digit())
 }
 
+// Only shorten a self-assignment when the right side is a single operand
+// at additive precedence. In particular x - a - b must keep its grouping.
+fn readable_statement<'a>(mut tokens: Tokens<'a>) -> Vec<&'a str> {
+    if let [
+        (_, "set"),
+        (_, target),
+        (_, "=" | "to"),
+        (_, source),
+        (_, op @ ("+" | "-" | "plus" | "minus")),
+        ..,
+    ] = tokens.tokens.as_slice()
+        && target == source
+    {
+        let target = *target;
+        let verb = if matches!(*op, "+" | "plus") {
+            "increase"
+        } else {
+            "decrease"
+        };
+        tokens.index = 5;
+        if tokens.expr(crate::precedence::lookup("+") + 1, 0).is_ok() && tokens.finish().is_ok() {
+            let mut words = vec![verb, target, "by"];
+            words.extend(tokens.tokens[5..].iter().map(|(_, word)| *word));
+            return readable_collections(&words);
+        }
+    }
+    let raw: Vec<_> = tokens.tokens.into_iter().map(|(_, word)| word).collect();
+    let mut words = readable_collections(&raw);
+    if let ["let", name, "=", ..] = words.as_slice()
+        && declaration_name(name)
+    {
+        words.remove(0);
+    }
+    // A set target can itself contain a named constructor in a subscript.
+    // Only the top-level separator belongs to the assignment.
+    let mut depth = 0;
+    for i in 0..words.len() {
+        match words[i] {
+            "(" | "[" => depth += 1,
+            ")" | "]" => depth -= 1,
+            "=" if depth == 0 && words[0] == "set" => words[i] = "to",
+            "=" if depth != 0 || words[0] != "let" => words[i] = "is",
+            _ => {}
+        }
+    }
+    words
+}
+
 /// Format token boundaries while preserving grouping, comments and block structure.
 pub fn canonical(source: &str) -> Result<String> {
     let mut formatted = String::new();
@@ -1016,8 +1107,8 @@ pub fn canonical(source: &str) -> Result<String> {
             out.push_str(&code[..code.len() - code.trim_start_matches(' ').len()]);
             let mut last = "";
             let mut negative = false;
-            let raw: Vec<_> = tokens.tokens.into_iter().map(|(_, word)| word).collect();
-            let words = readable_collections(&raw);
+            let words = readable_statement(tokens);
+            let mut previous_value = false;
             for (i, &token) in words.iter().enumerate() {
                 let phrase = matches!(
                     &words[..i],
@@ -1025,7 +1116,13 @@ pub fn canonical(source: &str) -> Result<String> {
                         | [.., "is", "at", "least" | "most"]
                         | [.., "does", "not", "equal"]
                         | ["add"]
-                ) || last == "equals" && i >= 2 && ends_value(words[i - 2]);
+                        | [.., "divided", "by"]
+                        | ["increase" | "decrease", .., "by"]
+                        | ["set", .., "to"]
+                ) || matches!(
+                    last,
+                    "equals" | "is" | "plus" | "minus" | "times" | "divided"
+                ) && previous_value;
                 let end_value = !phrase && ends_value(last);
                 if !(last.is_empty()
                     || negative
@@ -1040,7 +1137,14 @@ pub fn canonical(source: &str) -> Result<String> {
                     out.push(' ')
                 }
                 negative = token == "-" && !end_value;
-                out.push_str(token);
+                out.push_str(match token {
+                    "+" => "plus",
+                    "-" if !negative => "minus",
+                    "*" => "times",
+                    "/" => "divided by",
+                    _ => token,
+                });
+                previous_value = end_value;
                 last = token;
             }
         }
