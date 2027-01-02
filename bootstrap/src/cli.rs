@@ -266,35 +266,22 @@ fn tests(
             "define a test_ function returning Bool",
         ));
     }
-    if engine == Engine::Differential {
-        let ir = llvm::suite(program, graph, &passed)?;
-        let dir = tempfile::tempdir()?;
-        for opt in ["-O0", "-O3"] {
-            let exe = dir.path().join(format!("case{opt}"));
-            llvm::compile(&ir, &exe, opt)?;
-            let result = llvm::execute(&exe, &crate::model::Type::Integer, &[])?;
-            if result != json!(0) {
-                let name = result
-                    .as_u64()
-                    .and_then(|n| n.checked_sub(1))
-                    .and_then(|i| passed.get(i as usize))
-                    .ok_or_else(|| Diagnostic::new("BYG9004", "invalid suite result"))?;
-                return Err(Diagnostic::new(
-                    "BYG3010",
-                    format!("{name} disagrees with the interpreter at {opt}"),
-                )
-                .at(program.functions[*name].line, 10)
-                .located(program, name));
-            }
-        }
-    }
+    let codegen = if engine == Engine::Differential {
+        Some(crate::native::verify_suite(program, graph, &passed, cache)?)
+    } else {
+        None
+    };
     passes.publish();
     crate::status::remember(cache, files, graph);
     let verified = match engine {
         Engine::Reference => "interpreter",
         Engine::Differential => "interpreter+native-debug+native-release",
     };
-    Ok(json!({"passed":passed,"reused":reused,"engine":verified}))
+    let mut result = json!({"passed":passed,"reused":reused,"engine":verified});
+    if let Some(codegen) = codegen {
+        result["codegen"] = codegen;
+    }
+    Ok(result)
 }
 fn native(
     program: &Program,

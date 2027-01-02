@@ -489,6 +489,51 @@ fn native_test_mode_rechecks_cached_interpreter_success() {
 }
 
 #[test]
+fn native_suite_relinks_cached_profiles_and_tracks_transitive_changes() {
+    let source = r#"function fee() returns Integer
+    return 40
+function total() returns Integer
+    return fee() + 2
+function test_price() returns Bool
+    return total() >= 42
+function unused() returns Integer
+    return 99"#;
+    let dir = case(source);
+    let edit = |s: &str| fs::write(dir.path().join("main.byg"), s).expect("edit");
+    let run = || {
+        let response = invoke(dir.path(), &["test", "--native"], 0);
+        let result = &response["result"];
+        assert_eq!(result["passed"], json!(["test_price"]));
+        assert_eq!(result["reused"], json!([]));
+        assert_eq!(result["codegen"]["mode"], "suite");
+        result["codegen"].clone()
+    };
+    let both = json!(["debug", "release"]);
+    assert_eq!(run()["compiled"], both);
+    assert_eq!(run()["reused"], both);
+    edit(&source.replace("99", "100"));
+    assert_eq!(run()["reused"], both);
+    edit(&source.replace("40", "41"));
+    assert_eq!(run()["compiled"], both);
+    edit(source);
+    assert_eq!(run()["reused"], both);
+
+    // Damaged objects must trigger recompilation, then be reusable again.
+    let version = fs::read_dir(dir.path().join(".cache/byg/bootstrap"))
+        .expect("cache")
+        .next()
+        .expect("compiler version")
+        .expect("version")
+        .path();
+    let objects = fs::read_dir(version.join("object")).expect("objects");
+    for object in objects {
+        fs::write(object.expect("entry").path(), b"truncated").expect("damage object");
+    }
+    assert_eq!(run()["compiled"], both);
+    assert_eq!(run()["reused"], both);
+}
+
+#[test]
 fn nested_aggregate_reads_borrow_storage_and_keep_value_semantics() {
     let source = r#"record Prices
     amounts as Array<Integer, 64>
