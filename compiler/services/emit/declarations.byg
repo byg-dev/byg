@@ -26,7 +26,7 @@ function binding_name(name as Text) returns Bool
             return false
     return true
 
-function scalar_type(name as Text) returns Text
+function element_type(name as Text) returns Text
     fails InvalidInput
     if name == "Text"
         return "%byg.text"
@@ -34,7 +34,7 @@ function scalar_type(name as Text) returns Text
         return "i64"
     if name == "Bool"
         return "i1"
-    fail InvalidInput
+    return record_type(name)
 
 record ParsedType
     kind as Text
@@ -43,10 +43,8 @@ record ParsedType
 function declared_type(text as Text, start as Integer) returns ParsedType
     fails InvalidInput
     let name = next_token(text, start)
-    if name.spelling == "Text" or name.spelling == "Integer" or name.spelling == "Bool"
-        return ParsedType(kind = scalar_type(name.spelling), end = name.end)
     if name.spelling != "Array"
-        return ParsedType(kind = record_type(name.spelling), end = name.end)
+        return ParsedType(kind = element_type(name.spelling), end = name.end)
     let opening = next_token(text, name.end)
     let item = next_token(text, opening.end)
     let comma = next_token(text, item.end)
@@ -55,7 +53,7 @@ function declared_type(text as Text, start as Integer) returns ParsedType
     require opening.spelling == "<" and comma.spelling == "," and closing.spelling == ">" otherwise InvalidInput
     let size = parse_integer(length.spelling)
     require size >= 1 and size <= 1024 otherwise InvalidInput
-    return ParsedType(kind = array_type(decimal(size), scalar_type(item.spelling)), end = closing.end)
+    return ParsedType(kind = array_type(decimal(size), element_type(item.spelling)), end = closing.end)
 
 record Bindings
     names as Array<Text, 64>
@@ -114,7 +112,7 @@ function header(line as Line, layouts as Layouts) returns Header
         require separator.spelling == "as" otherwise InvalidInput
         let kind = declared_type(line.text, separator.end)
         let ty = kind.kind
-        require starts_with(ty, "%record.") == false or layout_index(layouts, ty) >= 0 otherwise InvalidInput
+        require valid_type(layouts, ty) otherwise InvalidInput
         let value = join(["%p", decimal(size)])
         set names[size] = token.spelling
         set types[size] = ty
@@ -137,7 +135,7 @@ function header(line as Line, layouts as Layouts) returns Header
     require returns_word.spelling == "returns" otherwise InvalidInput
     let result_type = declared_type(line.text, returns_word.end)
     let output = result_type.kind
-    require starts_with(output, "%record.") == false or layout_index(layouts, output) >= 0 otherwise InvalidInput
+    require valid_type(layouts, output) otherwise InvalidInput
     require next_token(line.text, result_type.end).spelling == "" otherwise InvalidInput
     if name.spelling == "main"
         require output == "i64" or output == "i1" or output == "%byg.text" otherwise InvalidInput
@@ -181,9 +179,14 @@ function valid_module(line as Line) returns Bool
         set part = next_token(line.text, separator.end)
     return false
 
+record FunctionSpan
+    header as Integer
+    body as Integer
+    end as Integer
+
 # Collect every signature before checking any call. A named module can be
 # compiled without main and linked into a separate verification harness.
-function declarations(source as Text, change starts as Array<Integer, 128>, change bodies as Array<Integer, 128>, change ends as Array<Integer, 128>) returns Functions
+function declarations(source as Text, change spans as Array<FunctionSpan, 128>) returns Functions
     fails InvalidInput
     variable names = repeat("", 128)
     variable inputs = repeat("", 128)
@@ -208,8 +211,9 @@ function declarations(source as Text, change starts as Array<Integer, 128>, chan
             set index = line.next
             if line.first.spelling != ""
                 if line.first.start == 0
-                    if size > 0 and ends[size - 1] == byte_count(source)
-                        set ends[size - 1] = line.start
+                    if size > 0 and spans[size - 1].end == byte_count(source)
+                        let previous = spans[size - 1]
+                        set spans[size - 1] = FunctionSpan(header = previous.header, body = previous.body, end = line.start)
                     if line.first.spelling == "record" or line.first.spelling == "variant"
                         set layouts = add_layout(layouts, source, line)
                         set index = layouts.next
@@ -219,18 +223,18 @@ function declarations(source as Text, change starts as Array<Integer, 128>, chan
                             set named = true
                         else
                             require line.first.spelling == "function" and size < count(names) otherwise InvalidInput
-                            set starts[size] = line.start
                             let clause = effects(source, line.next)
                             set clocks[size] = clause.clock
                             set failures[size] = clause.tags
-                            set bodies[size] = clause.body
+                            set spans[size] = FunctionSpan(header = line.start, body = clause.body, end = byte_count(source))
                             set size = size + 1
                 else
                     require size > 0 otherwise InvalidInput
-    require size > 0 and validate_layouts(layouts) otherwise InvalidInput
+    require size > 0 otherwise InvalidInput
+    set layouts = resolve_layouts(layouts)
     set index = 0
     while index < size
-        let signature = header(source_line(source, starts[index]), layouts)
+        let signature = header(source_line(source, spans[index].header), layouts)
         variable prior = 0
         while prior < index
             require names[prior] != signature.name otherwise InvalidInput

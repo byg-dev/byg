@@ -149,16 +149,24 @@ function main(method as Text) returns Text
     let records = get_records("GetTicketRequest", "Ticket", fields)
     let frames = get_frame("name", "Text")
     if method == "List"
-        let list = list_entry("ticket", "root", "InvalidInput", frames, "1024")
+        let list = list_entry("ticket", "root", "InvalidInput", frames, "1024", "")
         return join([records, "\n", list])
+    if method == "Array"
+        let fixed = list_entry("ticket", "root", "InvalidInput", frames, "3", handler_name("list", "Tickets"))
+        return join([records, "\n", fixed])
     let entry = get_entry("GetTicketRequest", get_handler_name("Ticket"), "NotFound", frames)
     return join([records, "\n", entry])
 "#
     );
     let adapter = std::cell::OnceCell::new();
     let list_adapter = std::cell::OnceCell::new();
+    let array_adapter = std::cell::OnceCell::new();
     harness.verify_with(generator, "", |exe, opt| {
-        for (method, slot) in [("Get", &adapter), ("List", &list_adapter)] {
+        for (method, slot) in [
+            ("Get", &adapter),
+            ("List", &list_adapter),
+            ("Array", &array_adapter),
+        ] {
             let run = Command::new(exe)
                 .arg(method)
                 .output()
@@ -184,29 +192,34 @@ function main(method as Text) returns Text
             assert_eq!(run.stdout, expected.as_bytes(), "{opt} {name}");
         }
     });
-    let collection = format!(
-        "{}\n{}\n{}",
-        include_str!("../../../standard/numbers/numbers.byg"),
-        super::api::LIST,
-        list_adapter.get().expect("generated List source")
-    );
-    harness.verify_with(&collection, "", |exe, opt| {
-        for (size, exit, expected) in [
-            (
-                "2",
-                0,
-                "14:tickets/seat-414:tickets/seat-514:tickets/seat-6\n",
-            ),
-            ("-1", 65, ""),
-        ] {
-            let run = Command::new(exe)
-                .arg(size)
-                .output()
-                .expect("run List provider");
-            assert_eq!(run.status.code(), Some(exit), "{opt} {size}");
-            assert_eq!(run.stdout, expected.as_bytes(), "{opt} {size}");
-        }
-    });
+    for (provider, source) in [
+        (super::api::LIST, list_adapter),
+        (super::api::COLLECTION, array_adapter),
+    ] {
+        let collection = format!(
+            "{}\n{}\n{}",
+            include_str!("../../../standard/numbers/numbers.byg"),
+            provider,
+            source.get().expect("generated List source")
+        );
+        harness.verify_with(&collection, "", |exe, opt| {
+            for (size, exit, expected) in [
+                (
+                    "2",
+                    0,
+                    "14:tickets/seat-414:tickets/seat-514:tickets/seat-6\n",
+                ),
+                ("-1", 65, ""),
+            ] {
+                let run = Command::new(exe)
+                    .arg(size)
+                    .output()
+                    .expect("run List provider");
+                assert_eq!(run.status.code(), Some(exit), "{opt} {size}");
+                assert_eq!(run.stdout, expected.as_bytes(), "{opt} {size}");
+            }
+        });
+    }
 }
 
 fn arithmetic_cases(harness: &Harness<'_>) {
@@ -236,6 +249,9 @@ fn arithmetic_cases(harness: &Harness<'_>) {
 }
 
 fn rejected_inputs(emitter: &Path) {
+    for (source, _) in super::INVALID_ARRAYS {
+        reject_module(emitter, source);
+    }
     for declarations in [
         "let x = 1\n    set x = 2",
         "variable x = 1\n    set x = false",
@@ -687,7 +703,7 @@ record Prices
         "Ticket(price = 42, held = false, extra = 1).price",
         "Unknown(price = 42).price",
         "42.price",
-        "count([Ticket(price = 42, held = false)])",
+        "count([Ticket(price = 42, held = false), 42])",
     ] {
         let source = format!("{record}\nfunction main() returns Integer\n    return {invalid}");
         reject_module(harness.emitter, &source);
@@ -910,6 +926,13 @@ function unavailable() returns Bool
 }
 
 fn arrays(harness: &Harness<'_>) {
+    harness.verify(
+        include_str!("../../../examples/box_office.byg"),
+        "",
+        0,
+        "42\n",
+    );
+    harness.verify(super::ARRAY_SNAPSHOT, "", 0, "42\n");
     harness.verify(include_str!("../../../examples/arrays.byg"), "", 0, "42\n");
     harness.verify(
         r#"function pair(x as Text) returns Array<Text, 2>

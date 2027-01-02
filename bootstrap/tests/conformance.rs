@@ -651,6 +651,110 @@ function main() returns Integer
 }
 
 #[test]
+fn record_arrays_preserve_values_and_variant_tags() {
+    compare(include_str!("../../examples/box_office.byg"), Ok(42));
+    compare(ARRAY_SNAPSHOT, Ok(42));
+    for (source, id) in INVALID_ARRAYS {
+        let d = case(source);
+        assert_eq!(
+            invoke(d.path(), &["check"], 1)["diagnostics"][0]["id"],
+            *id,
+            "{source}"
+        );
+    }
+}
+
+const ARRAY_SNAPSHOT: &str = r#"variant Seat
+    Held as Integer
+    Free
+
+function price(seat as Seat) returns Integer
+    match seat
+        Held(amount)
+            return amount
+        Free
+            return 0
+
+function main() returns Integer
+    variable seats = repeat(Seat.Held(21), 3)
+    set seats[0] = Seat.Free
+    variable sum = 0
+    for seat in seats
+        set seats[2] = Seat.Free
+        set sum = sum + price(seat)
+    require price(seats[2]) == 0
+    return sum
+"#;
+
+const INVALID_ARRAYS: &[(&str, &str)] = &[
+    (
+        "function f(items as Array<Missing, 2>) returns Integer\n    return 0\nfunction main() returns Integer\n    return 1",
+        "BYG2010",
+    ),
+    (
+        "record Node\n    children as Array<Node, 1>\nfunction main() returns Integer\n    return 0",
+        "BYG2011",
+    ),
+    (
+        "record Box\n    items as Array<Item, 512>\n    extra as Bool\nrecord Item\n    a as Text\n    b as Bool\nfunction main() returns Integer\n    return 0",
+        "BYG2011",
+    ),
+    (
+        "record Pair\n    a as Bool\n    b as Bool\nfunction f(items as Array<Pair, 513>) returns Integer\n    return 0\nfunction main() returns Integer\n    return 1",
+        "BYG2011",
+    ),
+    (
+        "record Pair\n    a as Bool\n    b as Bool\nfunction main() returns Integer\n    return count(repeat(Pair(a = true, b = true), 513))",
+        "BYG2011",
+    ),
+    (
+        "record Block\n    values as Array<Integer, 513>\nfunction main() returns Integer\n    let block = Block(values = repeat(0, 513))\n    return count([block, block])",
+        "BYG2011",
+    ),
+    (
+        "record A\n    n as Integer\nrecord B\n    n as Integer\nfunction main() returns Integer\n    return count([A(n = 0), B(n = 0)])",
+        "BYG2001",
+    ),
+    (
+        "function main() returns Integer\n    return count([[1]])",
+        "BYG2001",
+    ),
+];
+
+#[test]
+fn record_arrays_invalidate_cached_signatures_and_nested_layouts() {
+    let src = r#"record Score
+    points as Integer
+record Board
+    scores as Array<Score, 2>
+function scores() returns Array<Score, 2>
+    return repeat(Score(points = 8), 2)
+function first(board as Board) returns Integer
+    return board.scores[0].points
+function main() returns Integer
+    return scores()[1].points
+"#;
+    let d = tempfile::tempdir().expect("board project");
+    invoke(d.path(), &["init"], 0);
+    fs::write(d.path().join("main.byg"), src).expect("score program");
+    invoke(d.path(), &["check"], 0);
+    assert_eq!(
+        invoke(d.path(), &["check"], 0)["result"]["reused"],
+        json!([".::first", ".::main", ".::scores"])
+    );
+    fs::write(
+        d.path().join("main.byg"),
+        src.replace("points as Integer", "points as Bool")
+            .replace("points = 8", "points = true"),
+    )
+    .expect("change score type");
+    let result = invoke(d.path(), &["check"], 1);
+    let errors = result["diagnostics"].as_array().expect("two stale callers");
+    assert_eq!(errors.len(), 2, "{result}");
+    assert!(errors.iter().all(|d| d["id"] == "BYG2005"));
+}
+
+#[test]
 fn arrays_reject_invalid_types_and_scopes() {
     for statement in [
         "return [1, true][0]",

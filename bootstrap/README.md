@@ -37,6 +37,7 @@ Use `byg doctor --json` for the host, compiler version, workspace status and che
 | `byg run examples/sort.byg` | Sort five integers with checked, in-place writes |
 | `byg run examples/ownership.byg` | Grant exclusive mutation and transfer a value |
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
+| `byg run examples/box_office.byg` | Total the prices of three ticket records in an order |
 | `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
 | `byg test examples/inventory --native` | Multiple files, immutable records and runtime contracts |
@@ -57,7 +58,8 @@ capability  := "needs" "clock" NEWLINE
 failures    := "fails" reason ("," reason)* NEWLINE
 parameter   := ["change" | "take"] name "as" type
 scalar      := "Integer" | "Bool" | "Text"
-type        := scalar | TypeName | "Array" "<" scalar "," length ">"
+element     := scalar | TypeName
+type        := element | "Array" "<" element "," length ">"
 block       := INDENT statement+ DEDENT
 statement   := ("let" | "variable") name "=" expression NEWLINE
              | "set" name ["[" expression "]"] "=" expression NEWLINE
@@ -76,8 +78,10 @@ Four spaces indent a block. Use ASCII lower-case identifiers with underscores an
 Binary operators associate to the left. From lowest to highest precedence they are `or`, `and`, comparisons (`== != < <= > >=`), addition and subtraction, then multiplication and division. Boolean operations short-circuit. Integer arithmetic checks signed 64-bit overflow. Division truncates toward zero.
 
 - `let` creates an immutable binding. `variable` bindings and `change` parameters accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
-- `[12, 14, 16]` has type `Array<Integer, 3>`. Each array holds one scalar type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
-- `repeat(value, length)` evaluates a scalar once, then fills a fixed array with that value. The length must be a literal from 1 through 1024.
+- `[12, 14, 16]` has type `Array<Integer, 3>`. All elements must have the same type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
+- `Array<Ticket, 3>` holds three tickets. Read a field with `tickets[0].price` or iterate with `for ticket in tickets`. Arrays can hold records and variants, including values that contain array fields. Directly nested arrays such as `Array<Array<Integer, 2>, 3>` are unsupported.
+- Each record or array can contain at most 1,024 scalar fields after expansion. A two-field ticket fits 512 times. A 513th ticket exceeds the limit and produces BYG2011. A variant includes its tag and storage for every case.
+- `repeat(value, length)` evaluates the value once, then fills a fixed array with that value. The length must be a literal from 1 through 1024.
 - `set prices[index] = value` writes one element of a variable or `change` parameter. Byg checks the index before evaluating the new value. The element type must match. Copies and active iterations retain their original values.
 - `for price in prices` evaluates the array once, then binds each element in order. The binding is immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
@@ -142,6 +146,8 @@ clang -Wno-override-module -O3 "$work/availability.ll" -o "$work/availability"
 ```
 
 Expect `Sold out`. The `first/` and `second/` directories each contain `emitter.ll`, `emitter.o` and `emitter`. The script assembles a single source argument from the compiler, its two packages and three standard modules in a fixed order. It rejects unfamiliar imports. This step is specific to the emitter and subject to the host's command argument size limit. The workspace loader, CLI, incremental checks and reference interpreter still use Rust.
+
+The emitter uses `Array<FunctionSpan, 128>` to carry each function’s header, body and end positions from [declaration parsing](../compiler/services/emit/declarations.byg) to [LLVM generation](../compiler/services/emit/body.byg). Rebuilding the emitter exercises named arrays in the compiler itself.
 
 Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted, seed-built and rebuilt emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs the text, resource and number libraries and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 
@@ -314,7 +320,26 @@ To check the handler without using Byg's client, run `cargo test --locked curl_o
 
 ### Page through a collection
 
-For the same ticket contract, save this example as `tickets.byg`. The two functions describe a finite, ordered collection. The generated adapter reads the count once, visits each zero-based index and checks that every resource name is unique and belongs to the collection.
+For a fixed collection, return the records in order. Save this example as `tickets.byg` alongside the ticket contract directory. Both operations use the same three tickets. Byg supplies the request and record types from Protobuf.
+
+```byg
+function list_tickets() returns Array<Ticket, 3>
+    let first = Ticket(name = "tickets/seat-4")
+    let second = Ticket(name = "tickets/seat-5")
+    let third = Ticket(name = "tickets/seat-6")
+    return [first, second, third]
+
+function get_ticket(request as GetTicketRequest) returns Ticket
+    fails NotFound
+    for ticket in list_tickets()
+        if ticket.name == request.name
+            return ticket
+    fail NotFound
+```
+
+The generated List adapter calls `list_tickets()` once per request. Byg checks every resource name for uniqueness and collection membership before returning a page. Try `byg api test contracts tickets.byg /v1/tickets/seat-5 --loopback` to retrieve a single ticket.
+
+For collections that can be empty or vary in size, replace `tickets.byg` with these two functions to test List. The adapter reads the count once and visits each zero-based index. It uses this indexed interface whenever either indexed function is present, so existing programs can keep their helper names.
 
 ```byg
 function ticket_count() returns Integer
@@ -325,7 +350,7 @@ function ticket_at(index as Integer) returns Ticket
     return Ticket(name = names[index])
 ```
 
-The generated API reference includes the expected Byg signatures and the test provider's page limits. `byg api request` exposes the same limits in `result.handler.pagination` with `--json`. A signature describes the contract expected by the compiler. It does not certify that a handler has been implemented or verified.
+The generated API reference includes the expected Byg signatures and the test provider's page limits. `byg api request` exposes the same limits in `result.handler.pagination` with `--json`. For List, `result.handler.arraySignatureExample` shows a one-row example. Set the length to the actual number of rows. A signature describes the contract expected by the compiler. It does not certify that a handler has been implemented or verified.
 
 Ask for one ticket, then request up to two more with the token from the first page. The shell example uses jq to extract the token.
 
@@ -340,8 +365,8 @@ The first page contains `seat-4`. The second contains `seat-5` and `seat-6` and 
 
 - Use `pageSize` and `pageToken` at most once each. The bootstrap test policy follows the ticket fixture. Missing or zero size selects 50, and values above 1,000 select 1,000. Negative sizes and stale or unknown tokens produce `INVALID_ARGUMENT` and HTTP 400. Unsupported query syntax fails during binding with BYG5003.
 - Treat the token as opaque. It identifies a position in the exact ordered result for this method, contract and collection. Changing a row, its position or the parent invalidates it. It grants no permissions.
-- A nested collection passes `parent as Text` first to both functions. For example, `ticket_at(parent as Text, index as Integer)` must return a name under that parent. Use `byg api request` to see the signatures for a particular route.
-- Both functions must be pure. They can declare failures and share logic with a Get handler in the same file. The same flat field types and implicit presence rules apply as for Get. Additional request arguments and extra response fields are unsupported.
+- A nested collection passes `parent as Text` first to `list_tickets` or to both indexed functions. For example, `ticket_at(parent as Text, index as Integer)` must return a name under that parent. Use `byg api request` to see the signatures for a particular route.
+- All provider functions must be pure. They can declare failures and share logic with a Get handler in the same file. The same flat field types and implicit presence rules apply as for Get. Additional request arguments and extra response fields are unsupported.
 
 This test provider materializes the entire snapshot on every call, up to 1,024 rows within the interpreter and text limits. The Byg generator supplies the traversal and typed adapter. The Rust host checks resource identities, handles tokens and slices the page. A database provider will need its own pagination implementation.
 

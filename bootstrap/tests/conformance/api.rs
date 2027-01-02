@@ -8,7 +8,7 @@ use tempfile::TempDir;
 #[path = "../fixtures/ticket.rs"]
 mod ticket;
 use ticket::TICKETS;
-pub(super) use ticket::{HANDLER, LIST};
+pub(super) use ticket::{COLLECTION, HANDLER, LIST};
 
 const FILE: &str = "contracts/byg/tickets/v1/tickets.proto";
 
@@ -736,10 +736,50 @@ function ticket_at(index as Integer) returns Ticket
 }
 
 #[test]
+fn list_array_shares_get_and_keeps_tokens_across_equivalent_providers() {
+    let dir = fixture();
+    let d = dir.path();
+    let file = d.join("list.byg");
+    fs::write(&file, COLLECTION).expect("fixed collection");
+    let first = live_list(d, "/v1/tickets?pageSize=1", 0);
+    let page = &first["result"]["response"]["message"];
+    assert_eq!(page["tickets"], json!([{"name":"tickets/seat-4"}]));
+    let token = page["nextPageToken"].as_str().expect("next page");
+    let route = format!("/v1/tickets?pageToken={token}");
+    let next = live_list(d, &route, 0);
+    let rest = &next["result"]["response"]["message"];
+    assert_eq!(
+        rest,
+        &json!({"tickets":[{"name":"tickets/seat-5"},{"name":"tickets/seat-6"}]})
+    );
+    let get = live_list(d, "/v1/tickets/seat-5", 0);
+    assert_eq!(get["result"]["response"]["message"], rest["tickets"][0]);
+    assert_invalid_page(&live_list(d, "/v1/tickets?pageSize=-1", 1));
+    fs::write(&file, LIST).expect("indexed collection");
+    assert_eq!(
+        live_list(d, &route, 0)["result"]["response"]["message"],
+        *rest
+    );
+    fs::write(
+        &file,
+        format!("{LIST}\n{}", COLLECTION.replace("seat-4", "seat-9")),
+    )
+    .expect("existing helper");
+    assert_eq!(
+        live_list(d, &route, 0)["result"]["response"]["message"],
+        *rest
+    );
+}
+
+#[test]
 fn list_rejects_bad_provider_signatures_duplicates_and_unrelated_resources() {
     let dir = fixture();
     let d = dir.path();
     for bad in [
+        COLLECTION.replace("Array<Ticket, 3>", "Array<Text, 3>"),
+        COLLECTION.replacen("list_tickets()", "list_tickets(parent as Text)", 1),
+        COLLECTION.replace("seat-5", "seat-4"),
+        COLLECTION.replace("tickets/seat-6", "venues/seat-6"),
         LIST.replace("index as Integer", "index as Text"),
         LIST.replace("seat-6", "seat-4"),
         LIST.replace("tickets/seat-6", "venues/seat-6"),
@@ -784,6 +824,25 @@ function ticket_at(parent as Text, index as Integer) returns Ticket
     assert_eq!(page["tickets"][0]["name"], "venues/aarhus/tickets/seat-0");
     let token = page["nextPageToken"].as_str().expect("token");
     let other = format!("/v1/venues/odense/tickets?pageToken={token}");
+    assert_invalid_page(&live_list(d, &other, 1));
+    fs::write(
+        d.join("list.byg"),
+        r#"function list_tickets(parent as Text) returns Array<Ticket, 2>
+    let first = Ticket(name = join([parent, "/tickets/seat-0"]))
+    let second = Ticket(name = join([parent, "/tickets/seat-1"]))
+    return [first, second]
+"#,
+    )
+    .expect("fixed child collection");
+    let next = live_list(
+        d,
+        &format!("/v1/venues/aarhus/tickets?pageToken={token}"),
+        0,
+    );
+    assert_eq!(
+        next["result"]["response"]["message"],
+        json!({"tickets":[{"name":"venues/aarhus/tickets/seat-1"}]})
+    );
     assert_invalid_page(&live_list(d, &other, 1));
 }
 
@@ -845,11 +904,17 @@ fn api_reference_matches_the_checked_binding_preview_and_omits_untrusted_comment
         let binding = &response["result"]["handler"];
         assert!(text.contains(binding["signature"].as_str().expect("signature")));
         if route == "/v1/tickets" {
+            let example = binding["arraySignatureExample"]
+                .as_str()
+                .expect("array signature");
+            assert_eq!(example, "function list_tickets() returns Array<Ticket, 1>");
+            assert!(text.contains(example));
             assert_eq!(
                 binding["pagination"],
                 json!({"defaultPageSize":50,"maxPageSize":1000,"maxSnapshotSize":1024})
             );
         } else {
+            assert!(binding.get("arraySignatureExample").is_none());
             assert!(binding.get("pagination").is_none());
         }
     }

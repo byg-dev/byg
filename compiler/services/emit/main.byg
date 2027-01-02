@@ -31,10 +31,8 @@ function acyclic(size as Integer, offsets as Array<Integer, 129>, edges as Array
 
 function main(source as Text) returns Text
     fails InvalidInput
-    variable starts = repeat(0, 128)
-    variable bodies = repeat(0, 128)
-    variable ends = repeat(byte_count(source), 128)
-    let functions = declarations(source, change starts, change bodies, change ends)
+    variable spans = repeat(FunctionSpan(header = 0, body = 0, end = 0), 128)
+    let functions = declarations(source, change spans)
     variable offsets = repeat(0, 129)
     variable edges = repeat(0, 1024)
     variable size = 0
@@ -47,7 +45,7 @@ function main(source as Text) returns Text
         if functions.clocks[index]
             set needs_clock = true
         variable calls = repeat(false, 128)
-        set definitions[index + 2] = lower_function(source, functions, index, starts[index], bodies[index], ends[index], change calls)
+        set definitions[index + 2] = lower_function(source, functions, index, spans[index], change calls)
         variable target = 0
         while target < functions.size
             if calls[target]

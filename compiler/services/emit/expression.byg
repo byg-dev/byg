@@ -107,7 +107,7 @@ function call_instruction(functions as Functions, caller as Integer, target as I
         return Fragment(code = call, operand = name, kind = "i64")
     if target == functions.size + 5
         require end == first + 2 and types[first + 1] == "i64" otherwise InvalidInput
-        return repeated_array(decimal(offset), types[first], values[first], values[first + 1], change slots)
+        return repeated_array(functions.layouts, decimal(offset), types[first], values[first], values[first + 1], change slots)
     if target >= functions.size + 3
         require end == first + 1 otherwise InvalidInput
         return array_call(decimal(offset), types[first], values[first], target == functions.size + 3, change slots)

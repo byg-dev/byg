@@ -2,8 +2,11 @@ module compiler.bindings
 
 # The descriptor reader supplies validated names. Request values never enter source.
 function get_handler_name(resource as Text) returns Text
+    return handler_name("get", resource)
+
+function handler_name(verb as Text, resource as Text) returns Text
     let letters = "abcdefghijklmnopqrstuvwxyz"
-    variable name = "get"
+    variable name = verb
     variable index = 0
     while index < byte_count(resource)
         let code = byte_at(resource, index)
@@ -46,7 +49,7 @@ function get_entry(request as Text, handler as Text, failures as Text, frames as
 
 # The bounded List test provider materializes one ordered snapshot per call.
 # Each slot holds one framed row. No user values enter the generated source.
-function list_entry(resource as Text, scope as Text, failures as Text, frames as Text, limit as Text) returns Text
+function list_entry(resource as Text, scope as Text, failures as Text, frames as Text, limit as Text, array_handler as Text) returns Text
     variable entry = "function main(page_size as Text) returns Text\n"
     variable parent = ""
     variable prefix = ""
@@ -61,4 +64,7 @@ function list_entry(resource as Text, scope as Text, failures as Text, frames as
     let call = join(["        let answer = ", resource, "_at(", prefix, "index)\n"])
     let encode = join(["        set rows[index] = join([", frames, "])\n"])
     let finish = "        set index = index + 1\n    return join(rows)\n"
+    if array_handler != ""
+        let loop = join(["    variable index = 0\n    for answer in ", array_handler, "(", parent, ")\n"])
+        return join([binding_helpers(), entry, "    fails ", failures, "\n", check, allocate, loop, encode, finish])
     return join([binding_helpers(), entry, "    fails ", failures, "\n", check, size, allocate, prepare, call, encode, finish])

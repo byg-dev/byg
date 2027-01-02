@@ -339,6 +339,9 @@ impl Report {
                     binding.signature
                 )
                 .expect("write string");
+                if let Some(example) = binding.array_example {
+                    writeln!(page, "\nFor a fixed collection you can replace the indexed functions with one function. Set the array length to the number of rows. This example returns one row.\n\n```byg\n{example}\n```").expect("write string");
+                }
                 if let Some(policy) = binding.pagination {
                     writeln!(page, "\nThe bootstrap test provider reads up to {} rows. Omit `pageSize` or set it to zero for {} results per page. Larger requests are capped at {}.",
                                  policy.max_snapshot_size, policy.default_page_size, policy.max_page_size).expect("write string");

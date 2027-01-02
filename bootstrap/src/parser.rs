@@ -262,8 +262,8 @@ impl<'src> Tokens<'src> {
     fn ty(&mut self) -> Result<Type> {
         if self.eat("Array") {
             self.expect("<")?;
-            if !matches!(self.current().1, "Integer" | "Bool" | "Text") {
-                return Err(self.error("array elements must be Integer, Bool or Text"));
+            if self.current().1 == "Array" {
+                return Err(self.error("directly nested arrays are unsupported"));
             }
             let element = self.ty()?;
             self.expect(",")?;

@@ -192,8 +192,14 @@ async fn curl_observes_native_get_and_not_found_without_byg_client() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn curl_observes_list_pages_across_rest_and_both_connect_encodings() {
+    for provider in [ticket::LIST, ticket::COLLECTION] {
+        verify_pages(provider).await;
+    }
+}
+
+async fn verify_pages(provider: &str) {
     let path = "/v1/tickets?pageSize=1";
-    let (dir, report, output) = compile(path, ticket::LIST);
+    let (dir, report, output) = compile(path, provider);
     let executable = dir.path().join("read");
     let socket = dir.path().join("http.sock");
     let (rpc, input) = request::bind(&report, path).expect("first page");

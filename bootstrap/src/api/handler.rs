@@ -29,6 +29,7 @@ struct Binding {
 
 struct Provider {
     stem: String,
+    collection: String,
     nested: bool,
     item: String,
 }
@@ -46,7 +47,15 @@ impl Provider {
         )
     }
 
-    fn validate(&self, parsed: &Program) -> Result<BTreeSet<Failure>> {
+    fn array_example(&self) -> String {
+        let scope = if self.nested { "parent as Text" } else { "" };
+        format!(
+            "function {}({scope}) returns Array<{}, 1>",
+            self.collection, self.item
+        )
+    }
+
+    fn validate(&self, parsed: &Program) -> Result<(BTreeSet<Failure>, Option<usize>)> {
         let mut failures = BTreeSet::from([Failure::InvalidInput]);
         let mut params = Vec::new();
         if self.nested {
@@ -54,26 +63,47 @@ impl Provider {
         }
         let error = || {
             invalid(format!(
-                "expected pure List functions\n{}",
-                self.signature()
+                "expected pure List functions\n{}\nor a fixed array, for example\n{}",
+                self.signature(),
+                self.array_example()
             ))
         };
-        for (name, result) in [
-            (format!("{}_count", self.stem), Type::Integer),
-            (format!("{}_at", self.stem), Type::Record(self.item.clone())),
-        ] {
-            let f = parsed.functions.get(&name).ok_or_else(error)?;
-            if f.needs_clock
-                || f.result != result
-                || f.access.values().any(|a| *a != Access::Read)
-                || !f.params.iter().map(|(_, ty)| ty).eq(params.iter())
-            {
+        let count = format!("{}_count", self.stem);
+        let at = format!("{}_at", self.stem);
+        let item = Type::Record(self.item.clone());
+        let provider = |name: &str, inputs: &[Type]| {
+            parsed
+                .functions
+                .get(name)
+                .filter(|f| {
+                    !f.needs_clock
+                        && f.access.values().all(|a| *a == Access::Read)
+                        && f.params.iter().map(|(_, ty)| ty).eq(inputs)
+                })
+                .ok_or_else(error)
+        };
+        // Existing indexed providers can already have a helper named list_tickets.
+        // Keep their entry points stable, including when that helper returns an array.
+        if !parsed.functions.contains_key(&count) && !parsed.functions.contains_key(&at) {
+            let f = provider(&self.collection, &params)?;
+            let Type::Array(element, length) = &f.result else {
+                return Err(error());
+            };
+            if **element != item || *length > list::PAGINATION.max_snapshot_size {
+                return Err(error());
+            }
+            failures.extend(&f.fails);
+            return Ok((failures, Some(*length)));
+        }
+        for (name, result) in [(count, Type::Integer), (at, item)] {
+            let f = provider(&name, &params)?;
+            if f.result != result {
                 return Err(error());
             }
             failures.extend(&f.fails);
             params.push(Type::Integer);
         }
-        Ok(failures)
+        Ok((failures, None))
     }
 }
 
@@ -104,6 +134,17 @@ impl Binding {
             .ok_or_else(|| invalid("invalid resource name"))?;
         binding.list = Some(Provider {
             stem: stem.into(),
+            collection: Interpreter::new(generator).generate_text(
+                "handler_name",
+                &[
+                    "list",
+                    rpc.name
+                        .rsplit('.')
+                        .next()
+                        .and_then(|n| n.strip_prefix("List"))
+                        .ok_or_else(request::invalid)?,
+                ],
+            )?,
             nested: input.get_field_by_name("parent").is_some(),
             item: item.name().into(),
         });
@@ -176,6 +217,11 @@ impl Binding {
 pub(super) struct Preview {
     records: String,
     pub signature: String,
+    #[serde(
+        rename = "arraySignatureExample",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub array_example: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pagination: Option<list::Pagination>,
 }
@@ -196,6 +242,7 @@ pub(super) fn preview(
     match Binding::resolve(generator, report, rpc, &input, &output) {
         Ok(binding) => Ok(Some(Preview {
             signature: binding.signature(&input, &output),
+            array_example: binding.list.as_ref().map(Provider::array_example),
             records: binding.records,
             pagination: rpc.is_list().then_some(list::PAGINATION),
         })),
@@ -224,7 +271,7 @@ pub(super) fn program(
     let templates = generator().map_err(|error| vec![error])?;
     let binding =
         Binding::resolve(&templates, report, rpc, input, output).map_err(|error| vec![error])?;
-    let declared = if let Some(provider) = &binding.list {
+    let (declared, array_len) = if let Some(provider) = &binding.list {
         provider.validate(&parsed).map_err(|e| vec![e])?
     } else {
         let signature = || {
@@ -240,7 +287,7 @@ pub(super) fn program(
         {
             return Err(signature());
         }
-        f.fails.clone()
+        (f.fails.clone(), None)
     };
     let failures = declared
         .iter()
@@ -259,7 +306,14 @@ pub(super) fn program(
                 scope,
                 &failures,
                 &binding.frames,
-                &list::PAGINATION.max_snapshot_size.to_string(),
+                &array_len
+                    .unwrap_or(list::PAGINATION.max_snapshot_size)
+                    .to_string(),
+                if array_len.is_some() {
+                    &provider.collection
+                } else {
+                    ""
+                },
             ],
         )
     } else {

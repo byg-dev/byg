@@ -15,16 +15,58 @@ pub struct Graph {
     pub behavior: BTreeMap<String, String>,
 }
 
-fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Result<Type> {
+struct Layout {
+    digest: String,
+    slots: usize,
+}
+
+type Layouts = BTreeMap<String, Layout>;
+
+// Arrays have one dimension. Records can contain further arrays.
+fn elements(ty: &Type) -> (&Type, usize) {
+    match ty {
+        Type::Array(item, len) => (item, *len),
+        _ => (ty, 1),
+    }
+}
+
+fn check_array(
+    item: &Type,
+    length: usize,
+    layouts: &Layouts,
+    row: usize,
+    column: usize,
+) -> Result<()> {
+    match item {
+        Type::Array(..) => Err(Diagnostic::new(
+            "BYG2001",
+            "directly nested arrays are unsupported",
+        )
+        .at(row, column)),
+        Type::Record(name) if layouts[name].slots * length > 1024 => Err(Diagnostic::new(
+            "BYG2011",
+            format!("array of {name} exceeds 1024 scalar fields"),
+        )
+        .at(row, column)),
+        _ => Ok(()),
+    }
+}
+
+fn infer(
+    e: &Expr,
+    vars: &BTreeMap<String, Type>,
+    p: &Program,
+    layouts: &Layouts,
+    row: usize,
+) -> Result<Type> {
+    let child = |expr| infer(expr, vars, p, layouts, row);
     let error = |msg: String| Diagnostic::new("BYG2001", msg).at(row, e.column);
     match &e.kind {
         Kind::Array(items) => {
-            let item = infer(&items[0], vars, p, row)?;
-            if !item.scalar() {
-                return Err(error("array elements must be Integer, Bool or Text".into()));
-            }
+            let item = child(&items[0])?;
+            check_array(&item, items.len(), layouts, row, e.column)?;
             for value in &items[1..] {
-                let found = infer(value, vars, p, row)?;
+                let found = child(value)?;
                 if item != found {
                     return Err(Diagnostic::new(
                         "BYG2001",
@@ -36,10 +78,10 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
             Ok(Type::Array(Box::new(item), items.len()))
         }
         Kind::Index(array, index) => {
-            let Type::Array(item, _) = infer(array, vars, p, row)? else {
+            let Type::Array(item, _) = child(array)? else {
                 return Err(error("indexing requires an array".into()));
             };
-            if infer(index, vars, p, row)? != Type::Integer {
+            if child(index)? != Type::Integer {
                 return Err(error("array index must be Integer".into()));
             }
             Ok(*item)
@@ -60,25 +102,23 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
             ] = args.as_slice()
             else {
                 return Err(error(
-                    "repeat expects a scalar and a literal count from 1 to 1024".into(),
+                    "repeat expects a value and a literal count from 1 to 1024".into(),
                 ));
             };
-            let item = infer(value, vars, p, row)?;
-            if !item.scalar() {
-                return Err(error("repeat expects an Integer, Bool or Text".into()));
-            }
+            let item = child(value)?;
+            check_array(&item, *len as usize, layouts, row, e.column)?;
             Ok(Type::Array(Box::new(item), *len as usize))
         }
         Kind::Call(n, args) if n == "join" => {
             if args.len() != 1
-                || !matches!(infer(&args[0], vars, p, row)?, Type::Array(item, _) if *item == Type::Text)
+                || !matches!(child(&args[0])?, Type::Array(item, _) if *item == Type::Text)
             {
                 return Err(error("join expects one array of Text".into()));
             }
             Ok(Type::Text)
         }
         Kind::Call(n, args) if n == "count" => {
-            if args.len() != 1 || !matches!(infer(&args[0], vars, p, row)?, Type::Array(..)) {
+            if args.len() != 1 || !matches!(child(&args[0])?, Type::Array(..)) {
                 return Err(error("count expects one array".into()));
             }
             Ok(Type::Integer)
@@ -105,7 +145,7 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
                 return Err(error(format!("incorrect payload for {name}.{case}")));
             }
             if let Some(value) = payload
-                && &infer(value, vars, p, row)? != ty
+                && &child(value)? != ty
             {
                 return Err(error(format!("{name}.{case} requires {ty}")));
             }
@@ -131,7 +171,7 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
                         "expected {expected} in declaration order, found {field}"
                     )));
                 }
-                let found = infer(value, vars, p, row)?;
+                let found = child(value)?;
                 if &found != ty {
                     return Err(error(format!(
                         "{name}.{field} expects {ty}, received {found}"
@@ -141,7 +181,7 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
             Ok(Type::Record(name.clone()))
         }
         Kind::Field(base, field) => {
-            let ty = infer(base, vars, p, row)?;
+            let ty = child(base)?;
             let Type::Record(name) = ty else {
                 return Err(error(format!("{ty} has no fields")));
             };
@@ -164,7 +204,7 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
                 return Err(error(format!("{n} expects {} arguments", expected.len())));
             }
             for (a, ty) in args.iter().zip(expected) {
-                if &infer(a, vars, p, row)? != ty {
+                if &child(a)? != ty {
                     return Err(error(format!("{n} expects {ty}")));
                 }
             }
@@ -187,7 +227,7 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
                 )));
             }
             for (a, (param, ty)) in args.iter().zip(&f.params) {
-                let found = infer(a, vars, p, row)?;
+                let found = child(a)?;
                 if found != *ty {
                     return Err(error(format!(
                         "{n} expects {param} as {ty}, received {found}"
@@ -197,8 +237,8 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
             Ok(f.result.clone())
         }
         Kind::Binary(op, l, r) => {
-            let left = infer(l, vars, p, row)?;
-            let right = infer(r, vars, p, row)?;
+            let left = child(l)?;
+            let right = child(r)?;
             if !left.scalar() || !right.scalar() {
                 return Err(error("compare or calculate with individual fields".into()));
             }
@@ -221,7 +261,12 @@ fn infer(e: &Expr, vars: &BTreeMap<String, Type>, p: &Program, row: usize) -> Re
     }
 }
 
-fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
+fn check_function(name: &str, f: &Function, p: &Program, layouts: &Layouts) -> Result<()> {
+    for ty in f.params.iter().map(|(_, ty)| ty).chain([&f.result]) {
+        if let Type::Array(item, length) = ty {
+            check_array(item, *length, layouts, f.line, 10)?;
+        }
+    }
     if name == "main" && !f.result.scalar() {
         return Err(
             Diagnostic::new("BYG2002", "main must return Integer, Bool or Text").at(f.line, 10),
@@ -243,7 +288,7 @@ fn check_function(name: &str, f: &Function, p: &Program) -> Result<()> {
         .filter(|(_, mode)| **mode == crate::model::Access::Change)
         .map(|(name, _)| name.clone())
         .collect();
-    check_block(&f.body, vars, mutable, p, f)?;
+    check_block(&f.body, vars, mutable, p, layouts, f)?;
     crate::ownership::verify(name, f, p)
 }
 fn clock_required(s: &Statement) -> Diagnostic {
@@ -258,6 +303,7 @@ fn check_block(
     mut vars: BTreeMap<String, Type>,
     mut mutable: BTreeSet<String>,
     p: &Program,
+    layouts: &Layouts,
     f: &Function,
 ) -> Result<()> {
     for s in body {
@@ -269,16 +315,16 @@ fn check_block(
                         .at(s.line, 5),
                 );
             }
-            infer(&s.expr, &scope, p, s.line)?
+            infer(&s.expr, &scope, p, layouts, s.line)?
         } else {
-            infer(&s.expr, &vars, p, s.line)?
+            infer(&s.expr, &vars, p, layouts, s.line)?
         };
         // An attempt handles the outer call only. Evaluate argument expressions
         // normally, including calls to the very same fallible function.
         let mut deps = BTreeSet::new();
         let mut types = BTreeSet::new();
         if let Action::SetIndex(_, idx) = &s.action {
-            if infer(idx, &vars, p, s.line)? != Type::Integer {
+            if infer(idx, &vars, p, layouts, s.line)? != Type::Integer {
                 return Err(Diagnostic::new("BYG2005", "array index must be Integer")
                     .at(s.line, idx.column));
             }
@@ -406,7 +452,7 @@ fn check_block(
                     {
                         return Err(error(format!("choose a fresh name instead of {n}")));
                     }
-                    check_block(&arm.body, scope, mutable.clone(), p, f)?;
+                    check_block(&arm.body, scope, mutable.clone(), p, layouts, f)?;
                 }
                 if !missing.is_empty() {
                     return Err(error(format!(
@@ -444,7 +490,7 @@ fn check_block(
                     {
                         return Err(error(format!("choose a fresh name instead of {n}")));
                     }
-                    check_block(&arm.body, scope, mutable.clone(), p, f)?;
+                    check_block(&arm.body, scope, mutable.clone(), p, layouts, f)?;
                 }
                 if !missing.is_empty() {
                     return Err(error(format!(
@@ -455,8 +501,8 @@ fn check_block(
                 continue;
             }
             Action::If(yes, no) => {
-                check_block(yes, vars.clone(), mutable.clone(), p, f)?;
-                check_block(no, vars.clone(), mutable.clone(), p, f)?;
+                check_block(yes, vars.clone(), mutable.clone(), p, layouts, f)?;
+                check_block(no, vars.clone(), mutable.clone(), p, layouts, f)?;
                 Type::Bool
             }
             Action::For(n, body) => {
@@ -472,11 +518,11 @@ fn check_block(
                     )
                     .at(s.line, s.expr.column));
                 }
-                check_block(body, scope, mutable.clone(), p, f)?;
+                check_block(body, scope, mutable.clone(), p, layouts, f)?;
                 continue;
             }
             Action::While(body) => {
-                check_block(body, vars.clone(), mutable.clone(), p, f)?;
+                check_block(body, vars.clone(), mutable.clone(), p, layouts, f)?;
                 Type::Bool
             }
         };
@@ -552,20 +598,20 @@ fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
 }
 // Compute layout identities bottom-up. Bound both nesting and expanded size
 // before emitting LLVM by-value structures.
-fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
-    let mut hashes = BTreeMap::new();
-    let mut sizes: BTreeMap<String, usize> = BTreeMap::new();
+fn layouts(p: &Program, cache: &Cache) -> Result<Layouts> {
+    let mut resolved = Layouts::new();
     for _ in 0..32 {
         let mut ready = Vec::new();
         for (name, r) in &p.records {
-            if hashes.contains_key(name) {
+            if resolved.contains_key(name) {
                 continue;
             }
             let mut size = 0usize;
             let mut inputs = Vec::new();
             let mut complete = true;
             for (_, ty) in &r.fields {
-                if let Type::Record(n) = ty {
+                let (item, count) = elements(ty);
+                if let Type::Record(n) = item {
                     p.check_import(name, n, r.line)?;
                     if !p.records.contains_key(n) {
                         return Err(Diagnostic::new(
@@ -575,18 +621,14 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
                         .at(r.line, 8)
                         .located(p, name));
                     }
-                    if let Some(hash) = hashes.get(n) {
-                        inputs.push(hash);
-                        size += sizes[n]
+                    if let Some(child) = resolved.get(n) {
+                        inputs.push(&child.digest);
+                        size += child.slots * count
                     } else {
                         complete = false
                     }
                 } else {
-                    size += if let Type::Array(_, len) = ty {
-                        *len
-                    } else {
-                        1
-                    }
+                    size += count;
                 }
                 if size > 1024 {
                     return Err(
@@ -604,11 +646,16 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
             break;
         }
         for (name, size, hash) in ready {
-            sizes.insert(name.clone(), size);
-            hashes.insert(name, hash);
+            resolved.insert(
+                name,
+                Layout {
+                    slots: size,
+                    digest: hash,
+                },
+            );
         }
     }
-    if let Some((name, r)) = p.records.iter().find(|(n, _)| !hashes.contains_key(*n)) {
+    if let Some((name, r)) = p.records.iter().find(|(n, _)| !resolved.contains_key(*n)) {
         return Err(Diagnostic::new(
             "BYG2011",
             format!("{name} reaches a recursive layout or exceeds 32 levels"),
@@ -616,7 +663,7 @@ fn layouts(p: &Program, cache: &Cache) -> Result<BTreeMap<String, String>> {
         .at(r.line, 8)
         .located(p, name));
     }
-    Ok(hashes)
+    Ok(resolved)
 }
 
 pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Diagnostic>> {
@@ -627,7 +674,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
     for (name, f) in &p.functions {
         let mut types = BTreeSet::new();
         for ty in f.params.iter().map(|(_, ty)| ty).chain([&f.result]) {
-            if let Type::Record(n) = ty {
+            if let Type::Record(n) = elements(ty).0 {
                 types.insert(n.clone());
             }
         }
@@ -651,7 +698,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
                     .map(|(_, ty)| ty)
                     .chain([&target.result])
                 {
-                    if let Type::Record(n) = ty {
+                    if let Type::Record(n) = elements(ty).0 {
                         types.insert(n.clone());
                     }
                 }
@@ -660,7 +707,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
         let mut inputs = Vec::new();
         for n in &types {
             if let Some(hash) = layouts.get(n) {
-                inputs.push(hash)
+                inputs.push(&hash.digest)
             } else {
                 errors.push(
                     Diagnostic::new("BYG2010", format!("unknown record {n} in {name}"))
@@ -675,7 +722,7 @@ pub fn analyze(p: &Program, cache: &Cache) -> std::result::Result<Graph, Vec<Dia
         let key = cache.digest(&(name, f, signatures, inputs));
         if passes.probe(&key) {
             graph.reused.push(name.clone())
-        } else if let Err(e) = check_function(name, f, p) {
+        } else if let Err(e) = check_function(name, f, p, &layouts) {
             errors.push(e.located(p, name))
         } else {
             graph.checked.push(name.clone());

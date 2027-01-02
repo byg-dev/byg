@@ -37,7 +37,7 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         "BYG2008" => "Use byg inspect to find a declared symbol in this unit.",
         "BYG2010" => "Declare the missing type in this directory and check the capitalization.",
         "BYG2011" => {
-            "Remove recursive fields. Keep record layouts within 32 levels and 1024 scalar fields."
+            "Remove recursive fields. Keep record layouts within 32 levels and each record or array within 1024 scalar fields."
         }
         "BYG2012" => "Use variable for a mutable local or change for a mutable parameter.",
         "BYG2013" => "Reserve result for the return value in ensure clauses.",

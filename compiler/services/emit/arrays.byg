@@ -23,7 +23,7 @@ function aggregate(layouts as Layouts, layout as Integer, id as Text, values as 
         require end - first == layouts.offsets[layout + 1] - layouts.offsets[layout] otherwise InvalidInput
         set ty = layouts.names[layout]
     else
-        require item == "i64" or item == "i1" or item == "%byg.text" otherwise InvalidInput
+        require fits_layout(layouts, item, end - first) otherwise InvalidInput
         set ty = array_type(decimal(end - first), item)
     variable lines = repeat("", 128)
     variable previous = "undef"
@@ -76,10 +76,10 @@ function array_call(id as Text, ty as Text, value as Text, joining as Bool, chan
     let call = join(["  ", name, " = call %byg.text @runtime.join(%byg.text* %ptr", id, ", i64 ", info.length, ")\n"])
     return Fragment(code = join([storage, array_pointer(id, ty, join(["%array", id]), "0"), call]), operand = name, kind = "%byg.text")
 
-function repeated_array(id as Text, ty as Text, value as Text, length as Text, change slots as Text) returns Fragment
+function repeated_array(layouts as Layouts, id as Text, ty as Text, value as Text, length as Text, change slots as Text) returns Fragment
     fails InvalidInput
     let size = parse_integer(length)
-    require size > 0 and size <= 1024 and (ty == "i64" or ty == "i1" or ty == "%byg.text") otherwise InvalidInput
+    require fits_layout(layouts, ty, size) otherwise InvalidInput
     let kind = array_type(length, ty)
     let slot = join(["%array", id])
     set slots = join([slots, "  ", slot, " = alloca ", kind, "\n"])
