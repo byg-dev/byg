@@ -61,22 +61,23 @@
     "title": "For builders.",
     "body": "Byg er et native programmeringssprog med åben kildekode, lavet til mennesker og AI-agenter.",
     "try": "Prøv Byg",
-    "github": "GitHub",
-    "demo": "En Byg-funktion og dens beståede tests"
+    "github": "GitHub"
   },
   "agents": {
     "title": "Lavet til agenter.",
     "body": "Det er blevet nemt at skrive kode. Det svære er at få den til at virke rigtigt. Byg siger præcis, hvad der er galt, og hvor.",
     "tabs": "Outputformat",
     "terminal": "Terminal",
-    "json": "JSON",
-    "source": "Linjen med fejlen"
+    "json": "JSON"
   },
   "reads": {
-    "title": "Nem at læse.",
-    "body": "Reglerne står i koden, med ord, du kan læse.",
-    "require": "skal være opfyldt, før koden kører",
-    "ensure": "skal være opfyldt, når den er færdig"
+    "title": "To købere. Én billet.",
+    "body": "Skriv, hvem der får billetten, hvor længe, og hvad den næste køber får at vide. Det er hele reglen.",
+    "label": "Eksemplet med reservationen",
+    "first": "Første køber",
+    "held": "Får billetten i 10 minutter",
+    "second": "Anden køber",
+    "proposed": "Foreslået syntaks. Den kan ikke køre endnu."
   },
   "edits": {
     "title": "Små ændringer forbliver små.",
@@ -86,24 +87,45 @@
     "affected": "Påvirket",
     "unaffected": "Ikke påvirket"
   },
+  "native": {
+    "title": "Kører direkte på maskinen.",
+    "body": "Byg kompilerer gennem LLVM til et program, som din computer kører direkte.",
+    "source": "Din kode",
+    "program": "Dit program"
+  },
+  "tests": {
+    "title": "To måder at teste på.",
+    "body": "Kør de samme tests i en fortolker eller som maskinkode.",
+    "interpreter": "Fortolker",
+    "native": "Maskinkode"
+  },
+  "open": {
+    "title": "Åben kildekode.",
+    "body": "Udvikles offentligt under Apache 2.0-licensen.",
+    "link": "Se koden"
+  },
   "status": {
     "title": "Så langt er vi.",
     "body": "Byg er et tidligt eksperiment. Her er, hvad der virker, og hvad der kommer.",
-    "today": "Virker i dag",
-    "todayItems": {
-      "native": "Native programmer, kompileret med LLVM",
-      "types": "Records, varianter og match, der dækker alle tilfælde",
-      "contracts": "Regler, der bliver tjekket, mens programmet kører",
-      "tests": "Tests i en fortolker og i native kode",
-      "json": "JSON-output fra compileren"
+    "feature": "Funktion",
+    "stages": {
+      "today": "I dag",
+      "early": "Tidligt",
+      "planned": "Planlagt"
     },
-    "planned": "Planlagt",
-    "plannedItems": {
+    "earlyNote": "Tidligt betyder, at det kører i lokale eksempler og tests.",
+    "items": {
+      "native": "Programmer i maskinkode via LLVM",
+      "types": "Records, varianter og matching",
+      "contracts": "Regler, der tjekkes, mens programmet kører",
+      "json": "Svar fra compileren i JSON",
+      "affected": "Find de tests, en ændring rammer",
       "self": "En compiler skrevet i Byg",
-      "services": "Services og genererede API’er",
-      "data": "Datalagring, events og workflows",
-      "packages": "En pakkemanager",
-      "deploy": "Deployment og overvågning"
+      "apis": "API’er med REST og Connect",
+      "postgres": "Transaktioner i PostgreSQL",
+      "reserve": "Reservationer på tværs af servere",
+      "packages": "En pakkehåndtering",
+      "deploy": "Udrulning og overvågning"
     },
     "roadmap": "Se hele køreplanen"
   },
@@ -170,11 +192,10 @@
       "button": "Vælg igen"
     },
     "contact": {
-      "title": "Spørgsmål",
-      "body": "Byg vedligeholdes af Byg-projektet. Opret et issue på GitHub, hvis du har et spørgsmål, men udelad personlige oplysninger, for issues er offentlige.",
-      "link": "Opret et issue"
+      "title": "Hvem har ansvaret",
+      "body": "Happenings Group A/S i Danmark driver byg.dev og er dataansvarlig for de personoplysninger, der er beskrevet her. Skriv til os, hvis du har et spørgsmål eller vil se, rette eller slette dine oplysninger. Du kan også klage til Datatilsynet."
     },
-    "updated": "Opdateret 1. januar 2027"
+    "updated": "Opdateret 2. januar 2027"
   },
   "notFound": {
     "title": "Siden findes ikke.",

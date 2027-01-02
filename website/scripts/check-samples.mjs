@@ -28,26 +28,20 @@ try {
   run("tickets", ["test", "tickets.byg", "--native"], 0);
 
   const source = readFileSync(path.join(work, "tickets/tickets.byg"), "utf8");
-  const hold = source.split("\n\n").find((block) => block.startsWith("function hold("));
   const names = [...source.matchAll(/^function (\w+)/gm)].map((match) => match[1]);
   const { answer } = JSON.parse(
     run("tickets", ["inspect", "affected", "hold", "tickets.byg", "--json"], 0),
   ).result;
 
   const json = JSON.parse(run("broken", ["check", "tickets.byg", "--json"], 1));
-  const brokenLines = readFileSync(path.join(work, "broken/tickets.byg"), "utf8").split("\n");
 
   const samples = {
-    hold,
     affected: {
       tests: answer.tests,
       others: Object.keys(answer.paths).filter((n) => n !== "hold" && !answer.tests.includes(n)),
       unaffected: names.filter((name) => !(name in answer.paths)),
     },
     error: {
-      line: json.diagnostics[0].line,
-      // The line above and below, so the mistake is seen in context.
-      context: brokenLines.slice(json.diagnostics[0].line - 2, json.diagnostics[0].line + 1),
       terminal: run("broken", ["check", "tickets.byg"], 1),
       json: JSON.stringify(json.diagnostics, null, 2),
     },

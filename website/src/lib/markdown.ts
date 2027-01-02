@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 
 import samples from "@/content/samples.json";
 import { localeNames, locales, type Locale } from "@/i18n/config";
-import { FAQ_ITEMS, PLANNED_ITEMS, TODAY_ITEMS } from "@/lib/content";
+import { FAQ_ITEMS, RESERVATION_SOURCE, STAGES, STATUS_ITEMS } from "@/lib/content";
 import {
   absoluteUrl,
   CLI_URL,
@@ -25,19 +25,22 @@ function fence(language: string, code: string): string {
 
 /** The home page as Markdown, built from the same text the page shows. */
 export async function homeMarkdown(locale: Locale): Promise<string> {
-  const [meta, hero, agents, reads, edits, status, start, faq, footer, markdown] = await Promise.all([
+  const [meta, hero, agents, reads, native, tests, edits, open, status, start, faq, footer, markdown] = await Promise.all([
     getTranslations({ locale, namespace: "meta" }),
     getTranslations({ locale, namespace: "hero" }),
     getTranslations({ locale, namespace: "agents" }),
     getTranslations({ locale, namespace: "reads" }),
+    getTranslations({ locale, namespace: "native" }),
+    getTranslations({ locale, namespace: "tests" }),
     getTranslations({ locale, namespace: "edits" }),
+    getTranslations({ locale, namespace: "open" }),
     getTranslations({ locale, namespace: "status" }),
     getTranslations({ locale, namespace: "start" }),
     getTranslations({ locale, namespace: "faq" }),
     getTranslations({ locale, namespace: "footer" }),
     getTranslations({ locale, namespace: "markdown" }),
   ]);
-  const { error, hold } = samples;
+  const { error } = samples;
 
   const blocks = [
     `# ${meta("title")}`,
@@ -47,14 +50,12 @@ export async function homeMarkdown(locale: Locale): Promise<string> {
     `## ${reads("title")}`,
     reads("body"),
     `### ${markdown("exampleTitle")}`,
-    fence("byg", hold),
-    `- \`require\`: ${reads("require")}\n- \`ensure\`: ${reads("ensure")}`,
+    reads("proposed"),
+    fence("text", RESERVATION_SOURCE),
 
     `## ${agents("title")}`,
     agents("body"),
     `### ${markdown("errorTitle")}`,
-    `${agents("source")}: ${error.line}`,
-    fence("byg", error.context.join("\n")),
     `#### ${agents("terminal")}`,
     fence("text", `$ byg check tickets.byg\n${error.terminal}`),
     `#### ${agents("json")}`,
@@ -64,12 +65,24 @@ export async function homeMarkdown(locale: Locale): Promise<string> {
     `## ${edits("title")}`,
     edits("body"),
 
+    `## ${native("title")}`,
+    native("body"),
+
+    `## ${tests("title")}`,
+    tests("body"),
+
+    `## ${open("title")}`,
+    open("body"),
+
     `## ${status("title")}`,
     status("body"),
-    `### ${status("today")}`,
-    TODAY_ITEMS.map((item) => `- ${status(`todayItems.${item}`)}`).join("\n"),
-    `### ${status("planned")}`,
-    PLANNED_ITEMS.map((item) => `- ${status(`plannedItems.${item}`)}`).join("\n"),
+    status("earlyNote"),
+    ...STAGES.flatMap((stage) => [
+      `### ${status(`stages.${stage}`)}`,
+      STATUS_ITEMS.filter((item) => item.stage === stage)
+        .map(({ id }) => `- ${status(`items.${id}`)}`)
+        .join("\n"),
+    ]),
 
     `## ${start("title")}`,
     start("body"),

@@ -32,7 +32,7 @@
       },
       "edits": {
         "title": "Cambios pequeños",
-        "body": "Mira qué tests repetir"
+        "body": "Mira qué pruebas repetir"
       },
       "status": {
         "title": "En qué punto está",
@@ -61,47 +61,69 @@
     "title": "For builders.",
     "body": "Byg es un lenguaje de programación nativo y de código abierto para personas y agentes de IA.",
     "try": "Prueba Byg",
-    "github": "GitHub",
-    "demo": "Una función en Byg y sus tests superados"
+    "github": "GitHub"
   },
   "agents": {
     "title": "Hecho para agentes.",
     "body": "Escribir código ya es la parte fácil. Byg te ayuda con la difícil, que quede bien, diciendo exactamente qué falla y dónde.",
     "tabs": "Formato de salida",
     "terminal": "Terminal",
-    "json": "JSON",
-    "source": "La línea del error"
+    "json": "JSON"
   },
   "reads": {
-    "title": "Se lee claro.",
-    "body": "Las reglas están en el código, en palabras que puedes leer.",
-    "require": "debe cumplirse antes de ejecutar la función",
-    "ensure": "debe cumplirse al terminar"
+    "title": "Dos compradores. Una entrada.",
+    "body": "Di quién se queda la entrada, durante cuánto tiempo y qué recibe el siguiente comprador. Esa es toda la regla.",
+    "label": "El ejemplo de la reserva",
+    "first": "Primer comprador",
+    "held": "Tiene la entrada durante 10 minutos",
+    "second": "Segundo comprador",
+    "proposed": "Sintaxis propuesta. Aún no se puede ejecutar."
   },
   "edits": {
     "title": "Los cambios pequeños siguen siendo pequeños.",
-    "body": "Cambia una función y Byg te dice qué tests volver a ejecutar.",
+    "body": "Cambia una función y Byg te dice qué pruebas volver a ejecutar.",
     "edited": "Editada",
     "runAgain": "Repetir",
     "affected": "Afectada",
     "unaffected": "No afectada"
   },
+  "native": {
+    "title": "Código nativo.",
+    "body": "Byg compila con LLVM y genera un programa que tu ordenador ejecuta directamente.",
+    "source": "Tu código",
+    "program": "Tu programa"
+  },
+  "tests": {
+    "title": "Dos formas de probar.",
+    "body": "Ejecuta las mismas pruebas en un intérprete o como código nativo.",
+    "interpreter": "Intérprete",
+    "native": "Nativo"
+  },
+  "open": {
+    "title": "Código abierto.",
+    "body": "Se desarrolla en público con la licencia Apache 2.0.",
+    "link": "Ver el código"
+  },
   "status": {
     "title": "En qué punto está.",
     "body": "Byg es un experimento en fase inicial. Esto es lo que ya funciona y lo que viene.",
-    "today": "Ya funciona",
-    "todayItems": {
-      "native": "Programas nativos, compilados con LLVM",
-      "types": "Registros, variantes y matching exhaustivo",
-      "contracts": "Reglas que se comprueban mientras el programa se ejecuta",
-      "tests": "Tests en un intérprete y en código nativo",
-      "json": "Salida JSON del compilador"
+    "feature": "Función",
+    "stages": {
+      "today": "Hoy",
+      "early": "Inicial",
+      "planned": "Previsto"
     },
-    "planned": "Previsto",
-    "plannedItems": {
+    "earlyNote": "Inicial significa que funciona en ejemplos y pruebas locales.",
+    "items": {
+      "native": "Programas nativos con LLVM",
+      "types": "Registros, variantes y coincidencia de patrones",
+      "contracts": "Reglas que se comprueban durante la ejecución",
+      "json": "Respuestas del compilador en JSON",
+      "affected": "Detección de las pruebas afectadas por un cambio",
       "self": "Un compilador escrito en Byg",
-      "services": "Servicios y API generadas",
-      "data": "Almacenamiento, eventos y flujos de trabajo",
+      "apis": "API con REST y Connect",
+      "postgres": "Transacciones en PostgreSQL",
+      "reserve": "Reservas entre varios servidores",
       "packages": "Un gestor de paquetes",
       "deploy": "Despliegue y observabilidad"
     },
@@ -170,11 +192,10 @@
       "button": "Elegir de nuevo"
     },
     "contact": {
-      "title": "Preguntas",
-      "body": "El proyecto Byg mantiene Byg. Si tienes una pregunta, abre una issue en GitHub, pero no incluyas datos personales, porque las issues son públicas.",
-      "link": "Abrir una issue"
+      "title": "Quién es responsable",
+      "body": "Happenings Group A/S, con sede en Dinamarca, gestiona byg.dev y es responsable de los datos personales que se describen aquí. Escríbenos si tienes una pregunta o quieres consultar, corregir o eliminar tus datos. También puedes reclamar ante tu autoridad de protección de datos, que en Dinamarca es Datatilsynet."
     },
-    "updated": "Actualizado el 1 de enero de 2027"
+    "updated": "Actualizado el 2 de enero de 2027"
   },
   "notFound": {
     "title": "Esta página no existe.",
