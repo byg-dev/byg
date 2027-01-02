@@ -20,6 +20,7 @@ mod workspace;
 
 use model::Diagnostic;
 use serde_json::json;
+use std::io::{self, Write};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -81,11 +82,39 @@ fn main() -> ExitCode {
             (code, errors, json!(null))
         }
     };
+    let report = |out: &mut dyn Write| render(out, machine, command, status, &errors, &data);
+    let output = if machine || status == 0 {
+        report(&mut io::stdout().lock())
+    } else {
+        report(&mut io::stderr().lock())
+    };
+    // A downstream consumer such as head may finish before the report does.
+    if let Err(error) = output
+        && error.kind() != io::ErrorKind::BrokenPipe
+    {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "BYG9011  Cannot write command output. {error}"
+        );
+        return ExitCode::from(3);
+    }
+    ExitCode::from(status)
+}
+
+fn render(
+    out: &mut dyn Write,
+    machine: bool,
+    command: &str,
+    status: u8,
+    errors: &[Diagnostic],
+    data: &serde_json::Value,
+) -> io::Result<()> {
     if machine {
-        println!(
+        writeln!(
+            out,
             "{}",
             json!({"schemaVersion":1,"command":command,"scope":"bootstrap","exitCode":status,"ok":status==0,"diagnostics":errors,"result":data})
-        );
+        )
     } else if status != 0 {
         for e in errors {
             let file = e
@@ -93,34 +122,39 @@ fn main() -> ExitCode {
                 .as_ref()
                 .map(|p| format!("{}:", p.display()))
                 .unwrap_or_default();
-            eprintln!("{} at {file}{}:{}  {}", e.id, e.line, e.column, e.message);
+            writeln!(
+                out,
+                "{} at {file}{}:{}  {}",
+                e.id, e.line, e.column, e.message
+            )?;
             if let Some(summary) = e.transport.as_deref().and_then(api::transport_summary) {
-                eprintln!("  {summary}");
+                writeln!(out, "  {summary}")?;
             }
             if let Some(hint) = e.hint {
-                eprintln!("  {hint}");
+                writeln!(out, "  {hint}")?;
             }
         }
+        Ok(())
     } else if let Some(text) = data.get("text").and_then(|v| v.as_str()) {
-        println!("{text}")
+        writeln!(out, "{text}")
     } else if command == "api"
-        && let Some(text) = api::render(&data)
+        && let Some(text) = api::render(data)
     {
-        println!("{text}")
+        writeln!(out, "{text}")
     } else if let Some(value) = data.get("value") {
         if let Some(text) = value.as_str() {
-            println!("{text}")
+            writeln!(out, "{text}")
         } else {
-            println!("{value}")
+            writeln!(out, "{value}")
         }
     } else if command == "check" {
-        println!(
+        writeln!(
+            out,
             "Checked {} functions · {} reused",
             data["checked"].as_array().map_or(0, Vec::len),
             data["reused"].as_array().map_or(0, Vec::len)
         )
     } else {
-        println!("{data:#}")
+        writeln!(out, "{data:#}")
     }
-    ExitCode::from(status)
 }

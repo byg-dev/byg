@@ -84,3 +84,11 @@ pub(crate) const HANDLER: &str = r#"function get_ticket(request as GetTicketRequ
     require request.name == "tickets/seat-4" otherwise NotFound
     return Ticket(name = request.name)
 "#;
+
+pub(crate) const LIST: &str = r#"function ticket_count() returns Integer
+    return 3
+
+function ticket_at(index as Integer) returns Ticket
+    let names = ["tickets/seat-4", "tickets/seat-5", "tickets/seat-6"]
+    return Ticket(name = names[index])
+"#;

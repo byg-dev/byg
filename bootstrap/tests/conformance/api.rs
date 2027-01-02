@@ -7,8 +7,8 @@ use tempfile::TempDir;
 
 #[path = "../fixtures/ticket.rs"]
 mod ticket;
-pub(super) use ticket::HANDLER;
 use ticket::TICKETS;
+pub(super) use ticket::{HANDLER, LIST};
 
 const FILE: &str = "contracts/byg/tickets/v1/tickets.proto";
 
@@ -597,4 +597,229 @@ fn loopback_rejects_bad_options_and_unsupported_handler_shapes_before_execution(
     let rejection = invoke(d, &args, 1);
     assert_eq!(rejection["diagnostics"][0]["id"], "BYG5004");
     assert!(rejection["diagnostics"][0].get("transport").is_none());
+}
+
+fn live_list(d: &Path, path: &str, exit: i32) -> serde_json::Value {
+    invoke(
+        d,
+        &["api", "test", "contracts", "list.byg", path, "--loopback"],
+        exit,
+    )
+}
+
+fn assert_invalid_page(report: &serde_json::Value) {
+    let error = &report["diagnostics"][0];
+    assert_eq!(error["id"], "BYG3011");
+    assert_eq!(error["status"]["code"], 3);
+    let exchanges = error["transport"]["exchanges"].as_array().expect("HTTP");
+    assert_eq!(exchanges.len(), 3);
+    for exchange in exchanges {
+        assert_eq!(exchange["httpStatus"], 400);
+    }
+    assert_eq!(exchanges[0]["body"]["error"]["status"], "INVALID_ARGUMENT");
+    assert_eq!(exchanges[1]["body"]["code"], "invalid_argument");
+    assert_eq!(exchanges[2]["body"]["code"], "invalid_argument");
+}
+
+#[test]
+fn list_checks_query_names_types_and_the_wire_request() {
+    let dir = fixture();
+    let preview =
+        |path: &str, exit| invoke(dir.path(), &["api", "request", "contracts", path], exit);
+    let p = preview("/v1/tickets?pageToken=abc&pageSize=2", 0);
+    let result = &p["result"];
+    assert_eq!(result["message"], json!({"pageSize":2,"pageToken":"abc"}));
+    assert_eq!(
+        result["connect"]["path"],
+        "/byg.tickets.v1.TicketService/ListTickets"
+    );
+    // protoc --encode=byg.tickets.v1.ListTicketsRequest
+    assert_eq!(result["connect"]["bodyHex"], "08021203616263");
+    assert_eq!(
+        result["handler"]["signature"],
+        "function ticket_count() returns Integer\nfunction ticket_at(index as Integer) returns Ticket"
+    );
+    for path in ["/v1/tickets", "/v1/tickets?pageSize=0&pageToken="] {
+        assert_eq!(preview(path, 0)["result"]["connect"]["bodyHex"], "");
+    }
+    for query in [
+        "pageSize=1&pageSize=2",
+        "pageToken=a&pageToken=b",
+        "page_size=2",
+        "pageSize=2147483648",
+        "pageSize=3.0",
+        "pageToken=a/b",
+        "other=x",
+        "pageSize=1&",
+    ] {
+        let r = preview(&format!("/v1/tickets?{query}"), 1);
+        assert_eq!(r["diagnostics"][0]["id"], "BYG5003");
+    }
+}
+
+#[test]
+fn list_follows_tokens_across_processes_with_new_page_sizes_and_invalidates_edits() {
+    let dir = fixture();
+    let d = dir.path();
+    let source = d.join("list.byg");
+    fs::write(&source, LIST).expect("provider");
+    let first = live_list(d, "/v1/tickets?pageSize=1", 0);
+    let result = &first["result"];
+    assert_eq!(result["conformance"], "incomplete");
+    assert_eq!(result["requestBodyHex"], "0801");
+    let page = &result["response"]["message"];
+    assert_eq!(page["tickets"], json!([{"name":"tickets/seat-4"}]));
+    let token = page["nextPageToken"].as_str().expect("next page");
+    assert!(
+        !token.is_empty()
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    );
+    let next = format!("/v1/tickets?pageToken={token}&pageSize=2");
+    let last = live_list(d, &next, 0);
+    assert_eq!(
+        last["result"]["response"]["message"],
+        json!({"tickets":[{"name":"tickets/seat-5"},{"name":"tickets/seat-6"}]})
+    );
+    for profile in last["result"]["native"].as_array().expect("builds") {
+        assert_eq!(profile["codegen"]["compiled"], json!([]));
+    }
+    assert_invalid_page(&live_list(d, "/v1/tickets?pageSize=-1", 1));
+    assert_invalid_page(&live_list(d, "/v1/tickets?pageToken=unknown", 1));
+    fs::write(&source, LIST.replace("seat-6", "seat-9")).expect("change");
+    assert_invalid_page(&live_list(d, &next, 1));
+    let updated = live_list(d, "/v1/tickets", 0);
+    assert_eq!(
+        updated["result"]["response"]["message"]["tickets"][2]["name"],
+        "tickets/seat-9"
+    );
+    assert_eq!(
+        invoke(d, &["api", "check", "contracts"], 1)["diagnostics"][0]["id"],
+        "BYG5001"
+    );
+}
+
+#[test]
+fn list_enforces_default_limit_and_end_of_collection() {
+    let dir = fixture();
+    let d = dir.path();
+    let source = d.join("list.byg");
+    let items = r#"function ticket_count() returns Integer
+    return 1024
+
+function ticket_at(index as Integer) returns Ticket
+    return Ticket(name = join(["tickets/seat-", decimal(index)]))
+"#;
+    fs::write(&source, items).expect("large collection");
+    let run = |path: &str| {
+        invoke(d,&["api","test","contracts","list.byg",path],0)["result"]["response"]["message"].clone()
+    };
+    let first = run("/v1/tickets");
+    assert_eq!(first["tickets"].as_array().expect("page").len(), 50);
+    assert_eq!(run("/v1/tickets?pageSize=0"), first);
+    let large = run("/v1/tickets?pageSize=2147483647");
+    assert_eq!(large["tickets"].as_array().expect("page").len(), 1000);
+    let tail = run(&format!(
+        "/v1/tickets?pageToken={}",
+        large["nextPageToken"].as_str().expect("token")
+    ));
+    assert_eq!(tail["tickets"].as_array().expect("tail").len(), 24);
+    assert_eq!(tail["tickets"][0]["name"], "tickets/seat-1000");
+    assert!(tail.get("nextPageToken").is_none());
+    fs::write(&source, items.replace("return 1024", "return 0")).expect("empty");
+    let empty = live_list(d, "/v1/tickets", 0);
+    assert_eq!(empty["result"]["response"]["message"], json!({}));
+    assert_eq!(empty["result"]["response"]["bodyHex"], "");
+}
+
+#[test]
+fn list_rejects_bad_provider_signatures_duplicates_and_unrelated_resources() {
+    let dir = fixture();
+    let d = dir.path();
+    for bad in [
+        LIST.replace("index as Integer", "index as Text"),
+        LIST.replace("seat-6", "seat-4"),
+        LIST.replace("tickets/seat-6", "venues/seat-6"),
+        LIST.replace("seat-6", "bad-id-"),
+    ] {
+        fs::write(d.join("list.byg"), bad).expect("invalid provider");
+        let failure = live_list(d, "/v1/tickets?pageSize=1", 1);
+        assert_eq!(failure["diagnostics"][0]["id"], "BYG5004");
+        assert!(failure["diagnostics"][0].get("transport").is_none());
+    }
+}
+
+#[test]
+fn list_binds_a_parent_and_rejects_tokens_from_other_collections() {
+    let dir = fixture();
+    let d = dir.path();
+    let nested = TICKETS
+        .replace("tickets/{ticket}", "venues/{venue}/tickets/{ticket}")
+        .replace("{name=tickets/*}", "{name=venues/*/tickets/*}")
+        .replace("get: \"/v1/tickets\"\n    };","get: \"/v1/{parent=venues/*}/tickets\"\n    };\n    option (google.api.method_signature) = \"parent\";")
+        .replace("message ListTicketsRequest {",r#"message ListTicketsRequest {
+  // Required. The venue that owns the tickets.
+  // Format: venues/{venue}
+  string parent = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = { child_type: "tickets.byg.dev/Ticket" }
+  ];
+"#);
+    fs::write(d.join(FILE), nested).expect("parent schema");
+    fs::write(
+        d.join("list.byg"),
+        r#"function ticket_count(parent as Text) returns Integer
+    return 2
+
+function ticket_at(parent as Text, index as Integer) returns Ticket
+    return Ticket(name = join([parent, "/tickets/seat-", decimal(index)]))
+"#,
+    )
+    .expect("nested provider");
+    let first = live_list(d, "/v1/venues/aarhus/tickets?pageSize=1", 0);
+    let page = &first["result"]["response"]["message"];
+    assert_eq!(page["tickets"][0]["name"], "venues/aarhus/tickets/seat-0");
+    let token = page["nextPageToken"].as_str().expect("token");
+    let other = format!("/v1/venues/odense/tickets?pageToken={token}");
+    assert_invalid_page(&live_list(d, &other, 1));
+}
+
+#[test]
+fn list_and_get_can_share_resource_logic_and_propagate_declared_failures() {
+    let dir = fixture();
+    let d = dir.path();
+    let file = d.join("list.byg");
+    let source = format!(
+        r#"{LIST}
+function get_ticket(request as GetTicketRequest) returns Ticket
+    fails NotFound
+    variable index = 0
+    while index < ticket_count()
+        let ticket = ticket_at(index)
+        if ticket.name == request.name
+            return ticket
+        set index = index + 1
+    fail NotFound
+"#
+    );
+    fs::write(&file, &source).expect("combined provider");
+    let page = live_list(d, "/v1/tickets", 0);
+    let get = live_list(d, "/v1/tickets/seat-5", 0);
+    assert_eq!(
+        get["result"]["response"]["message"],
+        page["result"]["response"]["message"]["tickets"][1]
+    );
+
+    let rejected = LIST.replace(
+        "    return 3",
+        "    fails NotAuthorized\n    require false otherwise NotAuthorized\n    return 3",
+    );
+    fs::write(&file, rejected).expect("provider with declared failure");
+    let result = live_list(d, "/v1/tickets", 1);
+    assert_eq!(result["diagnostics"][0]["status"]["code"], 7);
+    assert_eq!(
+        result["diagnostics"][0]["transport"]["exchanges"][0]["httpStatus"],
+        403
+    );
 }

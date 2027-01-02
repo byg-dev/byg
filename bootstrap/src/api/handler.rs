@@ -1,17 +1,20 @@
-//! Exercise one unary Get in isolation. Only descriptor identifiers enter source.
+//! Exercise a unary resource read in isolation. Only descriptor identifiers enter source.
 //! The request itself always travels as data, including on a cache hit.
-use super::{Report, TestMode, loopback, request};
+use super::{Report, TestMode, list, loopback, request};
 use crate::cache::Cache;
+use crate::failure::Failure;
 use crate::interpreter::Interpreter;
+use crate::model::Access;
 use crate::model::{Diagnostic, Program, Result, Type};
 use crate::{check, llvm, native, parser, workspace};
 use protox::prost::Message;
 use protox::prost_reflect::{DynamicMessage, Kind, MessageDescriptor, ReflectMessage, Value};
 use serde_json::{Value as Json, json};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-fn invalid(message: impl Into<String>) -> Diagnostic {
+pub(super) fn invalid(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new("BYG5004", message)
 }
 
@@ -22,9 +25,83 @@ struct Binding {
     records: String,
     frames: String,
     generator: Program,
+    list: Option<Provider>,
+}
+
+struct Provider {
+    stem: String,
+    nested: bool,
+    item: String,
+}
+
+impl Provider {
+    fn signature(&self) -> String {
+        let (scope, prefix) = if self.nested {
+            ("parent as Text", "parent as Text, ")
+        } else {
+            ("", "")
+        };
+        format!(
+            "function {}_count({scope}) returns Integer\nfunction {}_at({prefix}index as Integer) returns {}",
+            self.stem, self.stem, self.item
+        )
+    }
+
+    fn validate(&self, parsed: &Program) -> Result<BTreeSet<Failure>> {
+        let mut failures = BTreeSet::from([Failure::InvalidInput]);
+        let mut params = Vec::new();
+        if self.nested {
+            params.push(Type::Text);
+        }
+        let error = || {
+            invalid(format!(
+                "expected pure List functions\n{}",
+                self.signature()
+            ))
+        };
+        for (name, result) in [
+            (format!("{}_count", self.stem), Type::Integer),
+            (format!("{}_at", self.stem), Type::Record(self.item.clone())),
+        ] {
+            let f = parsed.functions.get(&name).ok_or_else(error)?;
+            if f.needs_clock
+                || f.result != result
+                || f.access.values().any(|a| *a != Access::Read)
+                || !f.params.iter().map(|(_, ty)| ty).eq(params.iter())
+            {
+                return Err(error());
+            }
+            failures.extend(&f.fails);
+            params.push(Type::Integer);
+        }
+        Ok(failures)
+    }
 }
 
 impl Binding {
+    fn resolve(
+        report: &Report,
+        rpc: &super::Method,
+        input: &MessageDescriptor,
+        output: &MessageDescriptor,
+    ) -> Result<Self> {
+        if !rpc.is_list() {
+            return Self::new(input, output);
+        }
+        let (get, item) = list::descriptors(report, rpc, input, output)?;
+        let mut binding = Self::new(&get, &item)?;
+        let stem = binding
+            .name
+            .strip_prefix("get_")
+            .ok_or_else(|| invalid("invalid resource name"))?;
+        binding.list = Some(Provider {
+            stem: stem.into(),
+            nested: input.get_field_by_name("parent").is_some(),
+            item: item.name().into(),
+        });
+        Ok(binding)
+    }
+
     fn new(input: &MessageDescriptor, output: &MessageDescriptor) -> Result<Self> {
         if input.fields().len() != 1 || input.fields().any(|f| f.supports_presence()) {
             return Err(invalid(
@@ -37,7 +114,7 @@ impl Binding {
         {
             return Err(invalid("expected PascalCase message names"));
         }
-        let broken = || Diagnostic::new("BYG9007", "invalid embedded Get generator");
+        let broken = || Diagnostic::new("BYG9007", "invalid embedded binding generator");
         let generator = parser::parse(include_str!("../../../compiler/packages/bindings/get.byg"))
             .map_err(|_| broken())?;
         check::analyze(&generator, &Cache::disabled()).map_err(|_| broken())?;
@@ -71,10 +148,14 @@ impl Binding {
             records,
             frames: frames.join(", "),
             generator,
+            list: None,
         })
     }
 
     fn signature(&self, input: &MessageDescriptor, output: &MessageDescriptor) -> String {
+        if let Some(provider) = &self.list {
+            return provider.signature();
+        }
         format!(
             "function {}(request as {}) returns {}",
             self.name,
@@ -84,8 +165,13 @@ impl Binding {
     }
 }
 
-pub(super) fn preview(input: &MessageDescriptor, output: &MessageDescriptor) -> Result<Json> {
-    match Binding::new(input, output) {
+pub(super) fn preview(
+    report: &Report,
+    rpc: &super::Method,
+    input: &MessageDescriptor,
+    output: &MessageDescriptor,
+) -> Result<Json> {
+    match Binding::resolve(report, rpc, input, output) {
         Ok(binding) => {
             Ok(json!({"records":binding.records,"signature":binding.signature(input,output)}))
         }
@@ -95,6 +181,8 @@ pub(super) fn preview(input: &MessageDescriptor, output: &MessageDescriptor) -> 
 }
 
 pub(super) fn program(
+    report: &Report,
+    rpc: &super::Method,
     file: &Path,
     input: &MessageDescriptor,
     output: &MessageDescriptor,
@@ -109,34 +197,46 @@ pub(super) fn program(
         }
         errors
     })?;
-    let binding = Binding::new(input, output).map_err(|error| vec![error])?;
-    let signature = || {
-        vec![invalid(format!(
-            "expected a pure {}",
-            binding.signature(input, output)
-        ))]
+    let binding = Binding::resolve(report, rpc, input, output).map_err(|error| vec![error])?;
+    let declared = if let Some(provider) = &binding.list {
+        provider.validate(&parsed).map_err(|e| vec![e])?
+    } else {
+        let signature = || {
+            vec![invalid(format!(
+                "expected a pure {}",
+                binding.signature(input, output)
+            ))]
+        };
+        let f = parsed.functions.get(&binding.name).ok_or_else(signature)?;
+        if !matches!(f.params.as_slice(), [(_,Type::Record(n))] if n==input.name())
+            || f.result != Type::Record(output.name().into())
+            || f.needs_clock
+        {
+            return Err(signature());
+        }
+        f.fails.clone()
     };
-    let f = parsed.functions.get(&binding.name).ok_or_else(signature)?;
-    if !matches!(f.params.as_slice(), [(_,Type::Record(n))] if n==input.name())
-        || f.result != Type::Record(output.name().into())
-        || f.needs_clock
-    {
-        return Err(signature());
-    }
-    let failures = f
-        .fails
+    let failures = declared
         .iter()
         .map(|f| format!("{f:?}"))
         .collect::<Vec<_>>()
         .join(", ");
     source.push('\n');
     source.push_str(&binding.records);
-    let entry = Interpreter::new(&binding.generator)
-        .generate_text(
+    let mut generator = Interpreter::new(&binding.generator);
+    let entry = if let Some(provider) = &binding.list {
+        let scope = if provider.nested { "parent" } else { "root" };
+        generator.generate_text(
+            "list_entry",
+            &[&provider.stem, scope, &failures, &binding.frames],
+        )
+    } else {
+        generator.generate_text(
             "get_entry",
             &[input.name(), &binding.name, &failures, &binding.frames],
         )
-        .map_err(|e| vec![e])?;
+    }
+    .map_err(|e| vec![e])?;
     source.push_str(&entry);
     let mut p = parser::parse(&source)?;
     for key in p.records.keys().chain(p.functions.keys()) {
@@ -157,9 +257,8 @@ struct Run {
     directory: tempfile::TempDir,
 }
 
-fn execute(p: &Program, graph: &check::Graph, cache: &Cache, name: &str) -> Result<Run> {
-    let args = [name.to_owned()];
-    let reference = match Interpreter::new(p).main_value(&args) {
+fn execute(p: &Program, graph: &check::Graph, cache: &Cache, args: &[String]) -> Result<Run> {
+    let reference = match Interpreter::new(p).main_value(args) {
         Err(error) if error.failure.is_none() => return Err(error),
         outcome => outcome,
     };
@@ -169,14 +268,14 @@ fn execute(p: &Program, graph: &check::Graph, cache: &Cache, name: &str) -> Resu
         let exe = tmp.path().join(format!("handler{opt}"));
         let codegen = native::build(p, graph, cache, &exe, opt)?;
         builds.push(json!({"profile":opt,"codegen":codegen}));
-        match (&reference, llvm::execute(&exe, &Type::Text, &args)) {
+        match (&reference, llvm::execute(&exe, &Type::Text, args)) {
             (Ok(expected), Ok(actual)) if *expected == actual => (),
             (Err(expected), Err(actual)) if expected.failure == actual.failure => (),
             (_, Err(error)) if error.id.starts_with("BYG9") => return Err(error),
             _ => {
                 return Err(Diagnostic::new(
                     "BYG3010",
-                    format!("Get handler disagrees with interpreter at {opt}"),
+                    format!("handler disagrees with interpreter at {opt}"),
                 ));
             }
         }
@@ -188,19 +287,15 @@ fn execute(p: &Program, graph: &check::Graph, cache: &Cache, name: &str) -> Resu
     })
 }
 
-pub(super) fn decode(
-    output: &MessageDescriptor,
-    mut frames: &str,
-    name: &str,
-) -> Result<DynamicMessage> {
-    let malformed = || invalid("invalid response from generated Get adapter");
+pub(super) fn decode_row(output: &MessageDescriptor, frames: &mut &str) -> Result<DynamicMessage> {
+    let malformed = || invalid("invalid response from generated resource adapter");
     let mut message = DynamicMessage::new(output.clone());
     for field in output.fields() {
         let (size, rest) = frames.split_once(':').ok_or_else(malformed)?;
         let (text, tail) = rest
             .split_at_checked(size.parse().map_err(|_| malformed())?)
             .ok_or_else(malformed)?;
-        frames = tail;
+        *frames = tail;
         let value = match field.kind() {
             Kind::String => Value::String(text.into()),
             Kind::Bool => Value::Bool(text.parse().map_err(|_| malformed())?),
@@ -220,13 +315,49 @@ pub(super) fn decode(
             .try_set_field(&field, value)
             .map_err(|_| malformed())?;
     }
-    if !frames.is_empty() {
-        return Err(malformed());
-    }
-    if super::string(&message, "name") != name {
-        return Err(invalid("Get returned a different resource name"));
-    }
     Ok(message)
+}
+
+pub(super) enum Call {
+    Get(String),
+    List(list::Page),
+}
+
+impl Call {
+    pub fn new(
+        report: &Report,
+        rpc: &super::Method,
+        path: &str,
+        input: &DynamicMessage,
+    ) -> Result<Self> {
+        if rpc.is_list() {
+            Ok(Self::List(list::Page::new(report, rpc, path, input)?))
+        } else {
+            Ok(Self::Get(super::string(input, "name")))
+        }
+    }
+
+    pub fn args(&self) -> Vec<String> {
+        match self {
+            Self::Get(name) => vec![name.clone()],
+            Self::List(page) => page.args(),
+        }
+    }
+
+    pub fn decode(&self, output: &MessageDescriptor, mut frames: &str) -> Result<DynamicMessage> {
+        match self {
+            Self::Get(name) => {
+                let message = decode_row(output, &mut frames)?;
+                if !frames.is_empty() || super::string(&message, "name") != *name {
+                    return Err(invalid(
+                        "Get returned a different resource name or trailing data",
+                    ));
+                }
+                Ok(message)
+            }
+            Self::List(page) => page.decode(output, frames),
+        }
+    }
 }
 
 pub(super) fn test(
@@ -239,22 +370,32 @@ pub(super) fn test(
     let input = request.descriptor();
     let bytes = request.encode_to_vec();
     let decoded = DynamicMessage::decode(input.clone(), bytes.as_slice())
-        .map_err(|_| vec![invalid("invalid Get request")])?;
-    let name = super::string(&decoded, "name");
+        .map_err(|_| vec![invalid("invalid resource request")])?;
+    let call = Call::new(report, rpc, path, &decoded).map_err(|e| vec![e])?;
     let output = report
         .pool
         .get_message_by_name(&rpc.output)
         .ok_or_else(|| vec![invalid("missing response descriptor")])?;
-    let p = program(file, &input, &output)?;
+    let p = program(report, rpc, file, &input, &output)?;
     // The graph fingerprints the generated records and adapter. The dynamic
     // wire codec and route selection run fresh against the complete schema.
     // Unrelated descriptor edits must not invalidate compiled functions.
-    let cache = Cache::new("offline-get-v1".to_owned());
+    let cache = Cache::new(
+        if rpc.is_list() {
+            "offline-list-v1"
+        } else {
+            "offline-get-v1"
+        }
+        .to_owned(),
+    );
     let graph = check::analyze(&p, &cache)?;
-    let run = execute(&p, &graph, &cache, &name).map_err(|e| vec![e])?;
-    let outcome = run
-        .reference
-        .and_then(|value| decode(&output, value.as_str().unwrap_or_default(), &name));
+    let run = execute(&p, &graph, &cache, &call.args()).map_err(|e| vec![e])?;
+    let outcome = run.reference.and_then(|value| {
+        let frames = value
+            .as_str()
+            .ok_or_else(|| invalid("expected a framed response"))?;
+        call.decode(&output, frames)
+    });
     let outcome = match outcome {
         Err(error) if error.failure.is_none() => return Err(vec![error]),
         other => other,

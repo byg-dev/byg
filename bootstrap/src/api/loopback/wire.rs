@@ -1,4 +1,4 @@
-//! Unary Connect and HTTP/JSON encodings for a single authorized Get case.
+//! Unary Connect and HTTP/JSON encodings for a single isolated read.
 use super::{Case, mismatch};
 use crate::api::request;
 use crate::failure::Failure;
@@ -86,22 +86,31 @@ impl Wire {
 
     // Only the paired client is admitted by the listener. Validate the actual
     // request against the selected contract before running the native process.
-    pub(super) fn read(case: &Case<'_>, request: &Request<Bytes>) -> Result<(Self, String)> {
+    pub(super) fn read(
+        case: &Case<'_>,
+        request: &Request<Bytes>,
+    ) -> Result<(Self, DynamicMessage)> {
         let path = request.uri().path();
-        if request.uri().query().is_some() || request.headers().contains_key("content-encoding") {
+        if request.headers().contains_key("content-encoding") {
             return Err(mismatch());
         }
         let (wire, input) = if request.method() == Method::GET {
             if !request.body().is_empty() {
                 return Err(mismatch());
             }
-            let (rpc, input) = request::bind(case.report, path)?;
+            let target = request
+                .uri()
+                .path_and_query()
+                .ok_or_else(mismatch)?
+                .as_str();
+            let (rpc, input) = request::bind(case.report, target)?;
             if rpc.name != case.rpc.name {
                 return Err(mismatch());
             }
             (Self::Rest, input)
         } else {
             if request.method() != Method::POST
+                || request.uri().query().is_some()
                 || path != case.rpc.connect_path
                 || request
                     .headers()
@@ -127,7 +136,7 @@ impl Wire {
         if &input != case.input {
             return Err(mismatch());
         }
-        Ok((wire, crate::api::string(&input, "name")))
+        Ok((wire, input))
     }
 
     pub(super) fn success(self, message: &DynamicMessage) -> Result<Response<Full<Bytes>>> {

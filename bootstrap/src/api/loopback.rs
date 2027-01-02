@@ -28,7 +28,7 @@ const MAX_RESPONSE: usize = 8 * crate::TEXT_REGION_BYTES;
 fn mismatch() -> Diagnostic {
     Diagnostic::new(
         "BYG5005",
-        "loopback HTTP exchange disagrees with the Get contract or reference result",
+        "loopback HTTP exchange disagrees with the API contract or reference result",
     )
 }
 
@@ -121,17 +121,14 @@ impl Case<'_> {
     ) -> Result<Response<Full<Bytes>>> {
         let (parts, body) = request.into_parts();
         let bytes = read(body, MAX_REQUEST).await?;
-        let (wire, name) = Wire::read(self, &Request::from_parts(parts, bytes))?;
+        let (wire, input) = Wire::read(self, &Request::from_parts(parts, bytes))?;
+        let call = handler::Call::new(self.report, self.rpc, self.path, &input)?;
         let executable = self.executable.to_owned();
         let output = self.output.clone();
         let result = tokio::task::spawn_blocking(move || {
-            let value = crate::llvm::execute_until(
-                &executable,
-                &Type::Text,
-                std::slice::from_ref(&name),
-                Some(deadline),
-            )?;
-            handler::decode(&output, value.as_str().ok_or_else(mismatch)?, &name)
+            let value =
+                crate::llvm::execute_until(&executable, &Type::Text, &call.args(), Some(deadline))?;
+            call.decode(&output, value.as_str().ok_or_else(mismatch)?)
         })
         .await
         .map_err(|_| unavailable())?;

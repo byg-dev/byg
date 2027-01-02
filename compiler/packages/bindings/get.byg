@@ -32,11 +32,32 @@ function get_frame(name as Text, kind as Text) returns Text
     require kind == "Text"
     return join(["byg_frame(answer.", name, ")"])
 
-function get_entry(request as Text, handler as Text, failures as Text, frames as Text) returns Text
+function binding_helpers() returns Text
     let helpers = "function byg_boolean(flag as Bool) returns Text\n    if flag\n        return \"true\"\n    return \"false\"\n\n"
     let frame = "function byg_frame(text as Text) returns Text\n    return join([decimal(byte_count(text)), \":\", text])\n\n"
+    return join([helpers, frame])
+
+function get_entry(request as Text, handler as Text, failures as Text, frames as Text) returns Text
     variable entry = "function main(name as Text) returns Text\n"
     if failures != ""
         set entry = join([entry, "    fails ", failures, "\n"])
     let call = join(["    let answer = ", handler, "(", request, "(name = name))\n"])
-    return join([helpers, frame, entry, call, "    return join([", frames, "])\n"])
+    return join([binding_helpers(), entry, call, "    return join([", frames, "])\n"])
+
+# The bounded List test provider materializes one ordered snapshot per call.
+# Each slot holds one framed row. No user values enter the generated source.
+function list_entry(resource as Text, scope as Text, failures as Text, frames as Text) returns Text
+    variable entry = "function main(page_size as Text) returns Text\n"
+    variable parent = ""
+    variable prefix = ""
+    if scope == "parent"
+        set entry = "function main(page_size as Text, parent as Text) returns Text\n"
+        set parent = "parent"
+        set prefix = "parent, "
+    let check = "    require parse_integer(page_size) >= 0 otherwise InvalidInput\n"
+    let size = join(["    let size = ", resource, "_count(", parent, ")\n"])
+    let prepare = "    variable rows = repeat(\"\", 1024)\n    require size >= 0 and size <= count(rows)\n    variable index = 0\n    while index < size\n"
+    let call = join(["        let answer = ", resource, "_at(", prefix, "index)\n"])
+    let encode = join(["        set rows[index] = join([", frames, "])\n"])
+    let finish = "        set index = index + 1\n    return join(rows)\n"
+    return join([binding_helpers(), entry, "    fails ", failures, "\n", check, size, prepare, call, encode, finish])

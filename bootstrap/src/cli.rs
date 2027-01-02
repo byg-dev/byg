@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 const HELP: &str = "Byg · native bootstrap
   byg api inspect DIR                 inspect Protobuf descriptors and HTTP bindings
-  byg api request DIR PATH            preview a Get as a Connect request offline
-  byg api test DIR FILE PATH [--loopback]  compare a Get handler across three engines
+  byg api request DIR PATH            preview a Get or List request offline
+  byg api test DIR FILE PATH [--loopback]  compare a Get or List across three engines
   byg api changes BEFORE AFTER        compare two Protobuf source directories
   byg api check DIR [--against BASE]  report API violations and missing evidence
   byg api docs DIR [--check]          generate or verify a Markdown API reference
@@ -59,6 +59,8 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
   byg api request contracts /v1/tickets/seat-4   Preview wire bytes and handler types
   byg api test contracts get.byg /v1/tickets/seat-4
       Run a trusted Get handler in the interpreter and two temporary native builds.
+  byg api test contracts tickets.byg '/v1/tickets?pageSize=2' --loopback
+      List the first page. Pass nextPageToken as pageToken on the next request.
   byg api test contracts get.byg /v1/tickets/seat-4 --loopback
       Also verify REST and unary Connect JSON and Protobuf over local HTTP.
   byg api docs contracts                        Write contracts/.byg/docs/api.md
@@ -118,7 +120,7 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
                 .collect::<Vec<_>>();
             let [root, file, path] = positional.as_slice() else {
                 return Err(vec![usage(
-                    "expected api test DIR HANDLER.byg /VERSION/COLLECTION/ID [--loopback]",
+                    "expected api test DIR HANDLER.byg PATH [--loopback]",
                 )]);
             };
             if rest.len() > 4
@@ -129,16 +131,14 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
                 || !path.starts_with('/')
             {
                 return Err(vec![usage(
-                    "expected api test DIR HANDLER.byg /VERSION/COLLECTION/ID",
+                    "expected api test DIR HANDLER.byg PATH [--loopback]",
                 )]);
             }
             return crate::api::request(Path::new(root), path, Some((Path::new(file), mode)));
         }
         if let ["api", "request", root, path] = args.as_slice() {
             if root.starts_with('-') || root.is_empty() || !path.starts_with('/') {
-                return Err(vec![usage(
-                    "expected api request DIR /VERSION/COLLECTION/ID",
-                )]);
+                return Err(vec![usage("expected api request DIR PATH")]);
             }
             return crate::api::request(Path::new(root), path, None);
         }

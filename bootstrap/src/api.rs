@@ -2,6 +2,7 @@
 mod changes;
 mod display;
 mod handler;
+mod list;
 mod loopback;
 mod request;
 mod rules;
@@ -137,6 +138,13 @@ fn bindings(rule: &DynamicMessage, result: &mut Vec<Binding>) {
 }
 
 impl Method {
+    fn is_list(&self) -> bool {
+        self.name
+            .rsplit('.')
+            .next()
+            .is_some_and(|s| s.starts_with("List"))
+    }
+
     fn describe(method: &MethodDescriptor) -> Self {
         let options = method.options();
         let mut http = Vec::new();

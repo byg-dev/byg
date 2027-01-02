@@ -91,6 +91,10 @@ impl<'a> Interpreter<'a> {
         };
         Ok(value.to_string())
     }
+    pub fn valid_resource_id(&mut self, id: &str) -> Result<bool> {
+        self.invoke("valid_resource_id", &[Value::Text(id.into())])
+            .map(|value| value.scalar() == 1)
+    }
     pub fn matches_resource(&mut self, name: &str, shape: &str) -> Result<bool> {
         self.invoke(
             "matches_resource",

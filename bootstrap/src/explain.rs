@@ -114,14 +114,15 @@ pub fn guidance(id: &str) -> Option<&'static str> {
             "Select a directory of regular Protobuf files and resolve every import relative to that directory."
         }
         "BYG5003" => {
-            "Select an unambiguous Get path with lower-case resource IDs. Query parameters and encoded paths are unsupported."
+            "Use a unique Get or List path with lower-case resource IDs. List accepts pageSize and pageToken once each."
         }
         "BYG5004" => {
-            "Provide a standalone, pure Get handler. Return the requested resource with the exact descriptor fields."
+            "Check the pure Get or List functions against the signatures shown by byg api request. Return unique resource names in the requested collection."
         }
         "BYG5005" => {
             "Compare the HTTP status, message and ErrorInfo with the reference result. Check the request binding and field types."
         }
+        "BYG9011" => "Check output permissions and available space, then retry the command.",
         "BYG9010" => {
             "Check that local TCP sockets are available and the native test can finish within the time limit."
         }

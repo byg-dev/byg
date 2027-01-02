@@ -1667,3 +1667,22 @@ function test_checkout() returns Bool
     assert!(!updated.contains("Calls [`hold`]"));
     invoke(d, &["docs", "--check"], 0);
 }
+
+#[test]
+fn closing_the_output_pipe_preserves_the_command_exit_status() {
+    for (args, expected) in [
+        (vec!["--help"], 0),
+        (vec!["api", "--help", "--json"], 0),
+        (vec!["api", "test", "--json"], 2),
+    ] {
+        let (reader, writer) = std::io::pipe().expect("pipe");
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_byg"))
+            .args(args)
+            .stdout(writer)
+            .output()
+            .expect("run byg");
+        assert_eq!(output.status.code(), Some(expected));
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+}

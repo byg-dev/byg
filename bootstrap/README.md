@@ -285,7 +285,7 @@ The first test returns `tickets/seat-4`. The second exits 1 with BYG3011, status
 
 The [binding generator](../compiler/packages/bindings/get.byg) is written in Byg. The bootstrap interprets its templates against descriptor names and validated field kinds. The compiler rebuild test also compiles the generator, runs it and compiles the generated source together with the ticket handler. Rust still resolves descriptors, runs the checks and handles wire encoding.
 
-The handler file stands alone and can use embedded standard modules. Name the function with `get` followed by each capital in the resource name lowercased and prefixed by an underscore. The adapter reserves `main`, `byg_frame`, `byg_boolean` and the standard number functions. It accepts a proto3 request with just a string `name` and a flat resource with implicit-presence `string`, `bool`, `int32` or `int64` fields in field-number order. The business function must be pure and return the requested resource name. BYG5004 reports unsupported shapes or mismatches. JSON uses strings for 64-bit integers. Paths currently require lower-case label IDs and exclude query parameters and percent encoding.
+The handler file stands alone and can use embedded standard modules. Name the function with `get` followed by each capital in the resource name lowercased and prefixed by an underscore. The adapter reserves `main`, `byg_frame`, `byg_boolean` and the standard number functions. It accepts a proto3 request with just a string `name` and a flat resource with implicit-presence `string`, `bool`, `int32` or `int64` fields in field-number order. The business function must be pure and return the requested resource name. BYG5004 reports unsupported shapes or mismatches. JSON uses strings for 64-bit integers. Get paths currently require lower-case label IDs and exclude query parameters and percent encoding.
 
 `byg api docs` writes `contracts/.byg/docs/api.md` for this example. `--check` reports drift without writing. To compare versions, run `byg api changes previous/contracts contracts --json`. A change without a known break still needs review. `byg api check contracts --against previous/contracts` reports known incompatible changes as BYG5180. [Full API verification](../docs/API_CONFORMANCE.md) remains incomplete. These commands stay offline and cannot admit a service build.
 
@@ -310,7 +310,38 @@ With `--json`, read `result.transport.exchanges` on success or `diagnostics[0].t
 
 The test opens a temporary listener on `127.0.0.1`, checks that both socket endpoints match its own client and closes the listener before handling requests. It uses Hyper on Tokio for HTTP/1.1, the pinned ConnectRPC crates for protocol detection and errors, and prost-reflect for Protobuf JSON. It cannot serve external clients or authorize a service build.
 
-To check the handler without using Byg's client, run `cargo test --locked curl_observes` on macOS or Linux. The test uses curl over a private Unix socket, sends six requests and checks the status, media type, payload and error details against fixed expectations.
+To check the handler without using Byg's client, run `cargo test --locked curl_observes` on macOS or Linux. The tests use curl over a private Unix socket and check status, media type, payload and error details against fixed expectations. They also take a first page from REST and use its token with both Connect encodings.
+
+### Page through a collection
+
+For the same ticket contract, save this example as `tickets.byg`. The two functions describe a finite, ordered collection. The generated adapter reads the count once, visits each zero-based index and checks that every resource name is unique and belongs to the collection.
+
+```byg
+function ticket_count() returns Integer
+    return 3
+
+function ticket_at(index as Integer) returns Ticket
+    let names = ["tickets/seat-4", "tickets/seat-5", "tickets/seat-6"]
+    return Ticket(name = names[index])
+```
+
+Ask for one ticket, then request up to two more with the token from the first page. The shell example uses jq to extract the token.
+
+```sh
+byg api request contracts '/v1/tickets?pageSize=1'
+first=$(byg api test contracts tickets.byg '/v1/tickets?pageSize=1' --loopback --json)
+token=$(printf '%s' "$first" | jq -er '.result.response.message.nextPageToken')
+byg api test contracts tickets.byg "/v1/tickets?pageSize=2&pageToken=$token" --loopback
+```
+
+The first page contains `seat-4`. The second contains `seat-5` and `seat-6` and omits `nextPageToken`. An empty collection encodes as `{}`. Omit `--loopback` to stay offline. Changing the page size or token reuses eligible native objects.
+
+- Use `pageSize` and `pageToken` at most once each. The bootstrap test policy follows the ticket fixture. Missing or zero size selects 50, and values above 1,000 select 1,000. Negative sizes and stale or unknown tokens produce `INVALID_ARGUMENT` and HTTP 400. Unsupported query syntax fails during binding with BYG5003.
+- Treat the token as opaque. It identifies a position in the exact ordered result for this method, contract and collection. Changing a row, its position or the parent invalidates it. It grants no permissions.
+- A nested collection passes `parent as Text` first to both functions. For example, `ticket_at(parent as Text, index as Integer)` must return a name under that parent. Use `byg api request` to see the signatures for a particular route.
+- Both functions must be pure. They can declare failures and share logic with a Get handler in the same file. The same flat field types and implicit presence rules apply as for Get. Additional request arguments and extra response fields are unsupported.
+
+This test provider materializes the entire snapshot on every call, up to 1,024 rows within the interpreter and text limits. The Byg generator supplies the traversal and typed adapter. The Rust host checks resource identities, handles tokens and slices the page. A database provider will need its own pagination implementation.
 
 ### Compare checked source
 
