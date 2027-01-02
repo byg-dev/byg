@@ -105,7 +105,7 @@ admit Ticket from tickets once using decide
 
 Declare one admission per executable source group. Use a single capitalized ASCII noun and a regular plural collection. The bootstrap limits the noun to 57 letters and reserves names used by the adapter. The named function must be local and pure, take `Bool` and `Request` by read, return `Admission` and declare only supported failures. The [example](../examples/admission) lists every allowed outcome and shows how to verify the generated SQL in a disposable cluster.
 
-The [Byg binding generator](../compiler/packages/bindings/admission.byg) supplies `Request` (Fresh, Retry, Changed), `Admission` (Admit, Replay), `outcome`, `admission_rows` and `main`. These names cannot be redeclared. The Rust driver expands the declaration before type checking and evaluates the six inputs before accepting a program. The standalone Byg emitter accepts the expanded program. It cannot yet parse the declaration directly.
+The [Byg binding generator](../compiler/packages/bindings/admission.byg) supplies `Request` (Fresh, Retry, Changed), `Admission` (Admit, Replay), `outcome`, `admission_rows` and `main`. These names cannot be redeclared. The Rust driver expands the declaration before type checking and evaluates the six inputs before accepting a program. The [Byg rules](../compiler/packages/bindings/admission.byg) check every decision, including cache hits. The handoff test runs the checker and binding generator compiled by the rebuilt emitter at both optimization levels. The standalone Byg emitter accepts the expanded program. It cannot yet parse the declaration directly.
 
 `byg postgres FILE` writes `.byg/postgres/<stem>.sql` beside the input. Selecting a directory uses `main.sql`. The [template](src/admission/postgres.sql.in) receives checked identifiers and decision labels. This command works offline. See `byg postgres --help` for preview and drift checks.
 
@@ -149,7 +149,7 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 | Records | Named constructors in declaration order, nested field reads and writes, forward references and checked layout sizes |
 | Variants | Tagged cases with optional payloads, exhaustive `match`, and arm-local bindings |
 | Arrays | Nonempty homogeneous literals, `repeat`, `count`, indexed iteration, checked reads and writes, parameters and returns |
-| Bounds | 128 functions, 1,024 distinct caller–callee pairs, 64 functions per call chain, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
+| Bounds | 256 functions, 1,024 distinct caller–callee pairs, 64 functions per call chain, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
 
 Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. Imports must be resolved before handing the emitter a single source string.
 
@@ -169,7 +169,7 @@ clang -Wno-override-module -O3 "$work/availability.ll" -o "$work/availability"
 
 Expect `Sold out`. The `first/` and `second/` directories each contain `emitter.ll`, `emitter.o` and `emitter`. The script assembles a single source argument from the compiler, its two packages and three standard modules in a fixed order. It rejects unfamiliar imports. This step is specific to the emitter and subject to the host's command argument size limit. The workspace loader, CLI, incremental checks and reference interpreter still use Rust.
 
-The emitter uses `Array<FunctionSpan, 128>` to carry each function’s header, body and end positions from [declaration parsing](../compiler/services/emit/declarations.byg) to [LLVM generation](../compiler/services/emit/body.byg). Rebuilding the emitter exercises named arrays in the compiler itself.
+The emitter uses `Array<FunctionSpan, 256>` to carry each function’s header, body and end positions from [declaration parsing](../compiler/services/emit/declarations.byg) to [LLVM generation](../compiler/services/emit/body.byg). The signature table and the layout and effect table share a function index. Each record stays within the 1,024-slot limit that applies to user programs.
 
 Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted, seed-built and rebuilt emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs the text, resource and number libraries and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 

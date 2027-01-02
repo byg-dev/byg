@@ -148,16 +148,20 @@ function header(line as Line, layouts as Layouts) returns Header
     let parameters = Bindings(names = names, values = values, types = types, mutable = mutable, owned = owned, size = size)
     return Header(name = name.spelling, parameters = parameters, inputs = inputs, output = output, definition = definition)
 
+# Separate signatures from layouts and effects so each table fits the
+# same 1,024-slot record limit as user programs. Both use the same index.
 record Functions
-    names as Array<Text, 128>
-    inputs as Array<Text, 128>
-    outputs as Array<Text, 128>
-    layouts as Layouts
-    failures as Array<Text, 128>
-    clocks as Array<Bool, 128>
+    names as Array<Text, 256>
+    inputs as Array<Text, 256>
+    outputs as Array<Text, 256>
     size as Integer
     entry as Integer
     arity as Integer
+
+record Context
+    layouts as Layouts
+    failures as Array<Text, 256>
+    clocks as Array<Bool, 256>
 
 function find_function(functions as Functions, name as Text) returns Integer
     variable index = 0
@@ -186,14 +190,12 @@ record FunctionSpan
 
 # Collect every signature before checking any call. A named module can be
 # compiled without main and linked into a separate verification harness.
-function declarations(source as Text, change spans as Array<FunctionSpan, 128>) returns Functions
+function declarations(source as Text, change spans as Array<FunctionSpan, 256>, change context as Context) returns Functions
     fails InvalidInput
-    variable names = repeat("", 128)
-    variable inputs = repeat("", 128)
-    variable outputs = repeat("", 128)
+    variable names = repeat("", 256)
+    variable inputs = repeat("", 256)
+    variable outputs = repeat("", 256)
     variable layouts = empty_layouts()
-    variable failures = repeat("", 128)
-    variable clocks = repeat(false, 128)
     variable size = 0
     variable entry = -1
     variable arity = 0
@@ -223,8 +225,8 @@ function declarations(source as Text, change spans as Array<FunctionSpan, 128>) 
                         else
                             require line.first.spelling == "function" and size < count(names) otherwise InvalidInput
                             let clause = effects(source, line.next)
-                            set clocks[size] = clause.clock
-                            set failures[size] = clause.tags
+                            set context.clocks[size] = clause.clock
+                            set context.failures[size] = clause.tags
                             set spans[size] = FunctionSpan(header = line.start, body = clause.body, end = byte_count(source))
                             set size = size + 1
                 else
@@ -246,4 +248,5 @@ function declarations(source as Text, change spans as Array<FunctionSpan, 128>) 
         set outputs[index] = signature.output
         set index = index + 1
     require named or entry >= 0 otherwise InvalidInput
-    return Functions(names = names, inputs = inputs, outputs = outputs, layouts = layouts, failures = failures, clocks = clocks, size = size, entry = entry, arity = arity)
+    set context.layouts = layouts
+    return Functions(names = names, inputs = inputs, outputs = outputs, size = size, entry = entry, arity = arity)

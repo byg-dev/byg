@@ -37,6 +37,7 @@ fn native_bootstrap_handoff() {
         emitter: &emitter,
     };
     generated_reads(&harness);
+    generated_admission(&harness);
     arithmetic_cases(&harness);
     for binary in [&seed, &emitter] {
         rejected_inputs(binary);
@@ -139,7 +140,7 @@ impl Harness<'_> {
 fn generated_reads(harness: &Harness<'_>) {
     harness.verify(concat!(include_str!("../../../standard/resources/resources.byg"),"\n",
         include_str!("../../../standard/resources/resources.test.byg"),
-        "\nfunction main() returns Bool\n    return test_resource_id() and test_invalid_resource_id() and test_resource_path() and test_invalid_resource_path()"),
+        "\nfunction main() returns Bool\n    return test_resource_id() and test_invalid_resource_id() and test_resource_path() and test_invalid_resource_path() and test_uuid4() and test_invalid_uuid4()"),
         "",0,"1\n");
     let generator = concat!(
         include_str!("../../../compiler/packages/bindings/get.byg"),
@@ -370,7 +371,9 @@ fn compiler_limits(emitter: &Path) {
 
     // Exercise both the table and dependency-depth boundaries. Callers
     // precede their callees so each pass can resolve only one more level.
-    let mut source = String::from("function main() returns Integer\n    return f1()\n");
+    // The highest slot must work as a target and a caller. The path
+    // main -> f255 -> f2 .. f63 contains exactly 64 functions.
+    let mut source = String::from("function main() returns Integer\n    return f255()\n");
     for i in 1..63 {
         writeln!(
             source,
@@ -379,17 +382,22 @@ fn compiler_limits(emitter: &Path) {
         )
         .expect("write call");
     }
-    for i in 63..128 {
+    for i in 63..255 {
         writeln!(source, "function f{i}() returns Integer\n    return 42").expect("write leaf");
     }
+    source.push_str("function f255() returns Integer\n    return f2()\n");
     let accepted = Command::new(emitter)
         .arg(&source)
         .output()
         .expect("emit at limits");
     assert!(accepted.status.success(), "{}", accepted.status);
+    let ir = String::from_utf8(accepted.stdout).expect("LLVM IR");
+    assert!(ir.contains("call i64 @byg.f255()"));
+    assert!(ir.contains("define i64 @byg.f255()"));
     reject_module(emitter, &source.replacen("return 42", "return f64()", 1));
     reject_module(emitter, &source.replacen("return 42", "return f1()", 1));
-    source.push_str("function f128() returns Integer\n    return 1");
+    reject_module(emitter, &source.replace("return f255()", "return f256()"));
+    source.push_str("function f256() returns Integer\n    return 1");
     reject_module(emitter, &source);
 }
 
@@ -928,30 +936,74 @@ function unavailable() returns Bool
     );
 }
 
-fn arrays(harness: &Harness<'_>) {
-    // The Rust driver resolves the entry declaration before LLVM lowering.
-    // Exercise the same Byg binding generator with an independently specified
-    // signature, then feed the expanded source to both rebuilt emitters.
+fn generated_admission(harness: &Harness<'_>) {
     let generator = include_str!("../../../compiler/packages/bindings/admission.byg");
-    let driver = super::case(&format!(
+    let checker = format!(
+        r#"{generator}
+function main(flag as Text, request as Text, action as Text) returns Bool
+    return admission_allows(flag == "true", request, action)"#
+    );
+    harness.verify_with(&checker, "", |exe, opt| {
+        for (used, request, allowed) in [
+            ("false", "Fresh", &["Admit", "NotAvailable"][..]),
+            ("true", "Fresh", &["AlreadyCompleted", "NotAvailable"]),
+            ("false", "Retry", &["Conflict"]),
+            ("true", "Retry", &["Replay"]),
+            ("false", "Changed", &["InvalidInput"]),
+            ("true", "Changed", &["InvalidInput"]),
+            ("false", "Unknown", &[]),
+        ] {
+            for action in [
+                "Admit",
+                "NotAvailable",
+                "AlreadyCompleted",
+                "Conflict",
+                "Replay",
+                "InvalidInput",
+                "Unknown",
+            ] {
+                let run = Command::new(exe)
+                    .args([used, request, action])
+                    .output()
+                    .expect("run admission checker");
+                assert!(run.status.success(), "{opt} {used} {request} {action}");
+                let expected = if allowed.contains(&action) {
+                    b"1\n"
+                } else {
+                    b"0\n"
+                };
+                assert_eq!(run.stdout, expected, "{opt} {used} {request} {action}");
+            }
+        }
+    });
+
+    // Generate the adapter with the rebuilt compiler, then feed its output
+    // and the user policy back through both emitters.
+    let source = format!(
         r#"{generator}
 function main() returns Text
     let failures = join([admission_failure("InvalidInput"), admission_failure("Conflict"), admission_failure("AlreadyCompleted")])
     return admission_binding("decide", failures)"#
-    ));
-    let binding = invoke(driver.path(), &["run", "--release"], 0);
+    );
+    let binding = std::cell::OnceCell::new();
+    harness.verify_with(&source, "", |exe, opt| {
+        let run = Command::new(exe).output().expect("run admission generator");
+        assert!(run.status.success(), "{opt}");
+        let text = String::from_utf8(run.stdout).expect("binding");
+        assert_eq!(binding.get_or_init(|| text.clone()), &text);
+    });
     let policy = super::admission::POLICY
         .strip_prefix("admit Ticket from tickets once using decide\n")
         .expect("policy");
     harness.verify(
-        &format!(
-            "{}{policy}",
-            binding["result"]["value"].as_str().expect("binding")
-        ),
+        &format!("{}{policy}", binding.get().expect("binding")),
         "",
         0,
         &format!("{}\n", super::admission::EXPECTED),
     );
+}
+
+fn arrays(harness: &Harness<'_>) {
     harness.verify(super::NESTED_WRITES, "", 0, "42\n");
     harness.verify(super::FIELD_FAILURE, "", 0, "42\n");
     harness.verify(super::FIELD_BOUNDS, "", 43, "");

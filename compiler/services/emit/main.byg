@@ -1,8 +1,8 @@
 # Store only actual call edges. A function's callees occupy the half-open
 # range between adjacent offsets. Resolve leaves before their callers and
 # bound the longest chain with the same limit as the Rust seed.
-function acyclic(size as Integer, offsets as Array<Integer, 129>, edges as Array<Integer, 1024>) returns Bool
-    variable depths = repeat(0, 128)
+function acyclic(size as Integer, offsets as Array<Integer, 257>, edges as Array<Integer, 1024>) returns Bool
+    variable depths = repeat(0, 256)
     variable remaining = size
     while remaining > 0
         let before = remaining
@@ -31,21 +31,22 @@ function acyclic(size as Integer, offsets as Array<Integer, 129>, edges as Array
 
 function main(source as Text) returns Text
     fails InvalidInput
-    variable spans = repeat(FunctionSpan(header = 0, body = 0, end = 0), 128)
-    let functions = declarations(source, change spans)
-    variable offsets = repeat(0, 129)
+    variable spans = repeat(FunctionSpan(header = 0, body = 0, end = 0), 256)
+    variable context = Context(layouts = empty_layouts(), failures = repeat("", 256), clocks = repeat(false, 256))
+    let functions = declarations(source, change spans, change context)
+    variable offsets = repeat(0, 257)
     variable edges = repeat(0, 1024)
     variable size = 0
     # Reserve space for the runtime, layouts and entry point so the
     # module only needs to be assembled once.
-    variable definitions = repeat("", 131)
+    variable definitions = repeat("", 259)
     variable needs_clock = false
     variable index = 0
     while index < functions.size
-        if functions.clocks[index]
+        if context.clocks[index]
             set needs_clock = true
-        variable calls = repeat(false, 128)
-        set definitions[index + 2] = lower_function(source, functions, index, spans[index], change calls)
+        variable calls = repeat(false, 256)
+        set definitions[index + 2] = lower_function(source, functions, context, index, spans[index], change calls)
         variable target = 0
         while target < functions.size
             if calls[target]
@@ -58,9 +59,9 @@ function main(source as Text) returns Text
     require acyclic(functions.size, offsets, edges) otherwise InvalidInput
     if needs_clock
         set definitions[1] = clock_runtime()
-    set definitions[1] = join([definitions[1], functions.layouts.code])
+    set definitions[1] = join([definitions[1], context.layouts.code])
     if functions.entry >= 0
-        return emit_module(change definitions, functions.outputs[functions.entry], functions.failures[functions.entry], functions.arity)
+        return emit_module(change definitions, functions.outputs[functions.entry], context.failures[functions.entry], functions.arity)
     return emit_module(change definitions, "", "", 0)
 
 function test_precedence() returns Bool

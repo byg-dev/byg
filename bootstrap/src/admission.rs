@@ -9,6 +9,7 @@ use crate::{parser, workspace};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 pub const HELP: &str = "byg postgres FILE [--check | --dry-run] [--json]
 Generate a PostgreSQL admission script under .byg/postgres for a fresh test cluster.
@@ -64,18 +65,37 @@ const INPUTS: [(bool, &str); 6] = [
     (true, "Changed"),
 ];
 
-fn allowed(used: bool, request: &str, action: &str) -> bool {
-    matches!(
-        (used, request, action),
-        (false, "Fresh", "Admit" | "NotAvailable")
-            | (true, "Fresh", "AlreadyCompleted" | "NotAvailable")
-            | (true, "Retry", "Replay")
-            | (false, "Retry", "Conflict")
-            | (_, "Changed", "InvalidInput")
-    )
+// Share only the checked compiler module. Execution budgets and user policy
+// state belong to individual interpreter instances.
+fn generator() -> Option<Rc<Program>> {
+    fn compile() -> Option<Rc<Program>> {
+        let program = parser::parse(include_str!(
+            "../../compiler/packages/bindings/admission.byg"
+        ))
+        .ok()?;
+        crate::check::analyze(&program, &Cache::disabled()).ok()?;
+        Some(Rc::new(program))
+    }
+    thread_local! {
+        static GENERATOR: Option<Rc<Program>> = compile();
+    }
+    GENERATOR.with(Clone::clone)
+}
+
+fn valid_actions(rules: &mut Interpreter<'_>, actions: &[String; INPUTS.len()]) -> Result<bool> {
+    for ((used, request), action) in INPUTS.into_iter().zip(actions) {
+        if !rules.admission_allows(used, request, action)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 impl Declaration {
+    fn generator(&self) -> Result<Rc<Program>> {
+        generator().ok_or_else(|| self.error("BYG9007", "invalid embedded admission generator"))
+    }
+
     pub fn error(&self, id: &'static str, message: impl Into<String>) -> Diagnostic {
         let mut error = Diagnostic::new(id, message).at(self.line, 1);
         error.file.clone_from(&self.file);
@@ -156,13 +176,7 @@ impl Declaration {
         {
             return Err(invalid());
         }
-        let invalid_generator = || self.error("BYG9007", "invalid embedded admission generator");
-        let generator = parser::parse(include_str!(
-            "../../compiler/packages/bindings/admission.byg"
-        ))
-        .map_err(|_| invalid_generator())?;
-        crate::check::analyze(&generator, &crate::cache::Cache::disabled())
-            .map_err(|_| invalid_generator())?;
+        let generator = self.generator()?;
         let mut emit = Interpreter::new(&generator);
         let mut failures = String::new();
         for reason in &f.fails {
@@ -189,12 +203,11 @@ impl Declaration {
         // The outcome fingerprint covers the generated match, the policy and
         // every reachable helper, including imported definitions and layouts.
         let key = cache.digest(&(self, behavior));
+        let generator = self.generator()?;
+        let mut rules = Interpreter::new(&generator);
         if let Some(data) = cache.read_blob("admission", &key)
             && let Ok(actions) = serde_json::from_slice::<[String; INPUTS.len()]>(&data)
-            && INPUTS
-                .iter()
-                .zip(&actions)
-                .all(|(&(used, request), action)| allowed(used, request, action))
+            && valid_actions(&mut rules, &actions)?
         {
             let decisions = INPUTS
                 .into_iter()
@@ -215,7 +228,7 @@ impl Declaration {
         let mut decisions = Vec::with_capacity(INPUTS.len());
         for (used, request) in INPUTS {
             let action = interpreter.admission_outcome(used, request)?;
-            if !allowed(used, request, &action) {
+            if !rules.admission_allows(used, request, &action)? {
                 return Err(self.error(
                     "BYG6003",
                     format!(

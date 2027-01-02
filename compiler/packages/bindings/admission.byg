@@ -1,5 +1,18 @@
 module compiler.bindings
 
+# Enforce the same invariants for evaluated policies and cached decisions.
+# The policy can refuse a fresh request, even when the ticket is unused.
+function admission_allows(used as Bool, request as Text, action as Text) returns Bool
+    if request == "Fresh"
+        if used
+            return action == "AlreadyCompleted" or action == "NotAvailable"
+        return action == "Admit" or action == "NotAvailable"
+    if request == "Retry"
+        if used
+            return action == "Replay"
+        return action == "Conflict"
+    return request == "Changed" and action == "InvalidInput"
+
 # The compiler supplies a checked function identifier and typed failure names.
 function admission_failure(reason as Text) returns Text
     return join(["        ", reason, "\n            return \"", reason, "\"\n"])

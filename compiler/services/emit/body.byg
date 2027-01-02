@@ -1,9 +1,9 @@
 # An if keeps the number of visible bindings and a pair of LLVM destinations.
 # A value created inside a branch can never escape to its sibling or parent.
-function lower_function(source as Text, functions as Functions, caller as Integer, span as FunctionSpan, change calls as Array<Bool, 128>) returns Text
+function lower_function(source as Text, functions as Functions, context as Context, caller as Integer, span as FunctionSpan, change calls as Array<Bool, 256>) returns Text
     fails InvalidInput
     let declaration = source_line(source, span.header)
-    let signature = header(declaration, functions.layouts)
+    let signature = header(declaration, context.layouts)
     variable names = signature.parameters.names
     variable values = signature.parameters.values
     variable types = signature.parameters.types
@@ -27,7 +27,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
     variable globals = ""
     variable slots = ""
     variable code = ""
-    let tags = functions.failures[caller]
+    let tags = context.failures[caller]
     let output = outcome_type(signature.output, tags)
     variable contracts = true
     variable post = ""
@@ -118,28 +118,28 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         if first.spelling == "attempt"
                             let name = next_token(line.text, first.end)
                             let target = find_function(functions, name.spelling)
-                            require target >= 0 and functions.failures[target] != "" otherwise InvalidInput
+                            require target >= 0 and context.failures[target] != "" otherwise InvalidInput
                             require next_token(line.text, name.end).spelling == "(" otherwise InvalidInput
-                            let pair = expression(line, name.start, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
+                            let pair = expression(line, name.start, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                             set payloads[level] = functions.outputs[target]
                             set matched[level] = join([pair.kind, " ", pair.operand])
                             set layouts[level] = -1
-                            set code = join([code, dispatch(source, line, functions.failures[target], pair, functions.layouts, -1)])
+                            set code = join([code, dispatch(source, line, context.failures[target], pair, context.layouts, -1)])
                         else
-                            let item = expression(line, line.first.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
-                            let layout = layout_index(functions.layouts, item.kind)
+                            let item = expression(line, line.first.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
+                            let layout = layout_index(context.layouts, item.kind)
                             require layout >= 0 otherwise InvalidInput
                             set matched[level] = join([item.kind, " ", item.operand])
                             set layouts[level] = layout
-                            set code = join([code, dispatch(source, line, "", item, functions.layouts, layout)])
+                            set code = join([code, dispatch(source, line, "", item, context.layouts, layout)])
                     if action == "@case"
                         let layout = layouts[level - 1]
                         variable position = 1
                         variable ty = ""
                         if layout >= 0
-                            let field = case_index(functions.layouts, layout, line.first.spelling)
-                            set position = field - functions.layouts.offsets[layout]
-                            set ty = functions.layouts.types[field]
+                            let field = case_index(context.layouts, layout, line.first.spelling)
+                            set position = field - context.layouts.offsets[layout]
+                            set ty = context.layouts.types[field]
                         else
                             if line.first.spelling == "Success"
                                 set ty = payloads[level - 1]
@@ -165,7 +165,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         set types[size] = signature.output
                         set mutable[size] = false
                         let scope = Bindings(names = names, values = values, types = types, mutable = mutable, owned = owned, size = size + 1)
-                        let check = expression(line, line.first.end, scope, functions, caller, change calls, change globals, change slots, change access, change moved)
+                        let check = expression(line, line.first.end, scope, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                         require check.kind == "i1" otherwise InvalidInput
                         variable parameter = 0
                         while parameter < size
@@ -191,7 +191,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                             set keyword = next_token(line.text, name.end)
                         require binding_name(name.spelling) and keyword.spelling == "in" otherwise InvalidInput
                         require size < count(names) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
-                        let items = expression(line, keyword.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
+                        let items = expression(line, keyword.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                         let loop = iteration(items, id, change slots)
                         set names[size] = name.spelling
                         set values[size] = loop.operand
@@ -220,14 +220,14 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                                 let offset = decimal(line.start + equals.start)
                                 if equals.spelling == "."
                                     let field = next_token(line.text, equals.end)
-                                    let selected = select_field(functions.layouts, expected, destination, field.spelling, offset, true)
+                                    let selected = select_field(context.layouts, expected, destination, field.spelling, offset, true)
                                     set code = join([code, selected.code])
                                     set destination = selected.operand
                                     set expected = selected.kind
                                     set equals = next_token(line.text, field.end)
                                 else
                                     let part = index_line(line, equals.end)
-                                    let index_value = expression(part, equals.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
+                                    let index_value = expression(part, equals.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                                     require index_value.kind == "i64" otherwise InvalidInput
                                     let element = checked_element(offset, expected, destination, index_value.operand)
                                     set code = join([code, index_value.code, element.code])
@@ -246,7 +246,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         if otherwise_word.spelling != ""
                             set failure = fail_statement(line, otherwise_word.end, tags, output)
                             set statement = Line(text = slice(line.text, 0, otherwise_word.start), start = line.start, next = line.next, first = line.first)
-                    let item = expression(statement, start, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
+                    let item = expression(statement, start, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                     set code = join([code, item.code])
                     let ty = item.kind
                     if action == "let" or action == "variable"

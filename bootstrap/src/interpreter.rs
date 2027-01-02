@@ -99,6 +99,15 @@ impl<'a> Interpreter<'a> {
         self.invoke("valid_uuid4", &[Value::Text(id.into())])
             .map(|value| value.scalar() == 1)
     }
+    pub fn admission_allows(&mut self, used: bool, history: &str, action: &str) -> Result<bool> {
+        let args = [
+            Value::Scalar(i64::from(used)),
+            Value::Text(history.into()),
+            Value::Text(action.into()),
+        ];
+        self.invoke("admission_allows", &args)
+            .map(|value| value.scalar() == 1)
+    }
     pub fn admission_outcome(&mut self, used: bool, history: &str) -> Result<String> {
         let args = [
             Value::Scalar(i64::from(used)),
