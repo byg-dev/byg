@@ -212,8 +212,7 @@ function declarations(source as Text, change spans as Array<FunctionSpan, 128>) 
             if line.first.spelling != ""
                 if line.first.start == 0
                     if size > 0 and spans[size - 1].end == byte_count(source)
-                        let previous = spans[size - 1]
-                        set spans[size - 1] = FunctionSpan(header = previous.header, body = previous.body, end = line.start)
+                        set spans[size - 1].end = line.start
                     if line.first.spelling == "record" or line.first.spelling == "variant"
                         set layouts = add_layout(layouts, source, line)
                         set index = layouts.next

@@ -58,13 +58,13 @@ function list_entry(resource as Text, scope as Text, failures as Text, frames as
         set parent = "parent"
         set prefix = "parent, "
     let check = "    require parse_integer(page_size) >= 0 otherwise InvalidInput\n"
-    let size = join(["    let size = ", resource, "_count(", parent, ")\n"])
     let allocate = join(["    variable rows = repeat(\"\", ", limit, ")\n"])
+    let encode = join(["        set rows[index] = join([", frames, "])\n"])
+    let finish = "    return join(rows)\n"
+    if array_handler != ""
+        let loop = join(["    for index, answer in ", array_handler, "(", parent, ")\n"])
+        return join([binding_helpers(), entry, "    fails ", failures, "\n", check, allocate, loop, encode, finish])
+    let size = join(["    let size = ", resource, "_count(", parent, ")\n"])
     let prepare = "    require size >= 0 and size <= count(rows)\n    variable index = 0\n    while index < size\n"
     let call = join(["        let answer = ", resource, "_at(", prefix, "index)\n"])
-    let encode = join(["        set rows[index] = join([", frames, "])\n"])
-    let finish = "        set index = index + 1\n    return join(rows)\n"
-    if array_handler != ""
-        let loop = join(["    variable index = 0\n    for answer in ", array_handler, "(", parent, ")\n"])
-        return join([binding_helpers(), entry, "    fails ", failures, "\n", check, allocate, loop, encode, finish])
-    return join([binding_helpers(), entry, "    fails ", failures, "\n", check, size, allocate, prepare, call, encode, finish])
+    return join([binding_helpers(), entry, "    fails ", failures, "\n", check, size, allocate, prepare, call, encode, "        set index = index + 1\n", finish])

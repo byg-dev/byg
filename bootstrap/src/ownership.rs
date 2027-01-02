@@ -31,9 +31,15 @@ pub fn verify(name: &str, f: &Function, p: &Program) -> Result<()> {
 impl State {
     fn expression(&mut self, statement: &Statement, p: &Program) -> Result<()> {
         let mut uses = BTreeMap::new();
-        if let Action::SetIndex(name, index) = &statement.action {
-            uses.insert(name.as_str(), (Access::Read, index.column));
-            visit(index, statement.line, p, &mut uses)?;
+        if let Action::Set(name, path) = &statement.action
+            && let Some(first) = path.first()
+        {
+            // Partial writes depend on the old value. No part of the target may
+            // be moved or exclusively borrowed while computing this assignment.
+            uses.insert(name.as_str(), (Access::Read, first.column()));
+            for index in statement.action.indices() {
+                visit(index, statement.line, p, &mut uses)?;
+            }
         }
         visit(&statement.expr, statement.line, p, &mut uses)?;
         for (binding, (mode, col)) in uses {
@@ -90,8 +96,10 @@ impl State {
                         self.mutable.insert(n.clone());
                     }
                 }
-                Action::Set(n) => {
-                    self.moved.remove(n);
+                Action::Set(n, path) => {
+                    if path.is_empty() {
+                        self.moved.remove(n);
+                    }
                 }
                 Action::Return | Action::Fail(_) => return Ok(true),
                 Action::If(yes, no) => {
@@ -109,9 +117,10 @@ impl State {
                         }
                     };
                 }
-                Action::While(inner) | Action::For(_, inner) => {
+                Action::While(inner) | Action::For(_, _, inner) => {
                     let mut next = self.clone();
-                    if let Action::For(binding, _) = &s.action {
+                    if let Action::For(index, binding, _) = &s.action {
+                        next.borrowed.extend(index.iter().cloned());
                         next.borrowed.insert(binding.clone());
                     }
                     if !next.block(inner, p)?
@@ -130,7 +139,7 @@ impl State {
                     }
                     return Ok(true);
                 }
-                Action::SetIndex(..) | Action::Require(_) | Action::Ensure => {}
+                Action::Require(_) | Action::Ensure => {}
             }
         }
         for n in locals {

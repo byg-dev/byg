@@ -1,5 +1,6 @@
 use crate::model::{
-    Access, Action, Arm, Diagnostic, Expr, Function, Kind, Program, Record, Result, Statement, Type,
+    Access, Action, Arm, Diagnostic, Expr, Function, Kind, Program, Projection, Record, Result,
+    Statement, Type,
 };
 
 const RESERVED: &[&str] = &[
@@ -533,16 +534,30 @@ fn block(
         *index += 1;
         let keyword = t.current().1;
         t.index += 1;
-        let mut element = None;
+        let mut path = Vec::new();
+        let mut loop_index = None;
         let binding = if keyword == "for" {
-            let name = t.name()?;
+            let mut name = t.name()?;
+            if t.eat(",") {
+                loop_index = Some(name);
+                name = t.name()?;
+            }
             t.expect("in")?;
             Some(name)
         } else if matches!(keyword, "let" | "variable" | "set") {
             let name = t.name()?;
-            if keyword == "set" && t.eat("[") {
-                element = Some(t.expr(1, 0)?);
-                t.expect("]")?;
+            if keyword == "set" {
+                loop {
+                    if t.eat("[") {
+                        path.push(Projection::Index(t.expr(1, 0)?));
+                        t.expect("]")?;
+                    } else if t.eat(".") {
+                        let column = t.current().0;
+                        path.push(Projection::Field(t.name()?, column));
+                    } else {
+                        break;
+                    }
+                }
             }
             t.expect("=")?;
             Some(name)
@@ -574,10 +589,7 @@ fn block(
         let action = match (keyword, binding) {
             ("let", Some(n)) => Action::Let(n),
             ("variable", Some(n)) => Action::Variable(n),
-            ("set", Some(n)) => match element {
-                Some(index) => Action::SetIndex(n, index),
-                None => Action::Set(n),
-            },
+            ("set", Some(n)) => Action::Set(n, path),
             ("require", _) => Action::Require(reason),
             ("ensure", _) => {
                 if indent != 4
@@ -637,7 +649,7 @@ fn block(
                     Action::Match(arms)
                 }
             }
-            ("for", Some(n)) => Action::For(n, block(lines, index, indent + 4)?.0),
+            ("for", Some(n)) => Action::For(loop_index, n, block(lines, index, indent + 4)?.0),
             ("while", _) => Action::While(block(lines, index, indent + 4)?.0),
             ("if", _) => {
                 let (yes, yes_returns) = block(lines, index, indent + 4)?;

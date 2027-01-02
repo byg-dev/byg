@@ -29,6 +29,10 @@ async function verify() {
   };
   check("function price(change total as Integer) returns Integer", "price", "entity.name.function");
   check("set totals[0] = 42", "42", "constant.numeric.integer");
+  check("set rows[i].seats[j].price = 42", "price", "variable.other.property");
+  check("for index, ticket in tickets", "index", "variable.other.constant.loop");
+  check("for index, ticket in tickets", "ticket", "variable.other.constant.loop");
+  check("for ticket in tickets", "ticket", "variable.other.constant.loop");
   check('return join(["A", "B"])', "join", "support.function");
   check("needs clock", "needs", "storage.modifier");
   check("return unix_seconds()", "unix_seconds", "support.function");
@@ -42,6 +46,7 @@ async function verify() {
   check("return byte_at(text, 0) != 0", "!=", "keyword.operator");
   const indent = new RegExp(config.indentationRules.increaseIndentPattern);
   assert.ok(indent.test("    match attempt reserve(1)"));
+  assert.ok(indent.test("    for index, ticket in tickets"));
   assert.ok(indent.test("        Success(value)"));
   assert.ok(!indent.test("        return Success(value)"));
   assert.ok(new RegExp(config.indentationRules.decreaseIndentPattern).test("    else"));

@@ -15,14 +15,13 @@ function check_in(change tickets as Array<Ticket, 2>, name as Text, scanner as T
         if prior.request_id == request_id
             require prior.name == name and prior.scanned_by == scanner otherwise InvalidInput
             return prior
-    variable index = 0
-    for ticket in tickets
+    for index, ticket in tickets
         if ticket.name == name
             require ticket.admitted_at == 0 otherwise AlreadyCompleted
-            let receipt = Ticket(name = name, scanned_by = scanner, request_id = request_id, admitted_at = now)
-            set tickets[index] = receipt
-            return receipt
-        set index = index + 1
+            set tickets[index].scanned_by = scanner
+            set tickets[index].request_id = request_id
+            set tickets[index].admitted_at = now
+            return tickets[index]
     fail NotFound
 
 function main() returns Text

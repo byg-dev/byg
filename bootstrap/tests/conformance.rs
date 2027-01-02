@@ -587,18 +587,18 @@ fn nested_aggregate_reads_borrow_storage_and_keep_value_semantics() {
     let source = r#"record Prices
     amounts as Array<Integer, 64>
 record Catalog
-    prices as Prices
+    prices as Array<Prices, 2>
 function last(amounts as Array<Integer, 64>) returns Integer
     return amounts[count(amounts) - 1]
 function quote(catalog as Catalog) returns Integer
-    return last(catalog.prices.amounts)
+    return last(catalog.prices[1].amounts)
 function consume(take catalog as Catalog) returns Integer
     return quote(catalog)
 function main() returns Integer
     variable amounts = repeat(20, 64)
-    let old = Catalog(prices = Prices(amounts = amounts))
+    let old = Catalog(prices = repeat(Prices(amounts = amounts), 2))
     set amounts[63] = 22
-    return consume(take old) + quote(Catalog(prices = Prices(amounts = amounts)))
+    return consume(take old) + quote(Catalog(prices = repeat(Prices(amounts = amounts), 2)))
 "#;
     compare(source, Ok(42));
     let dir = case(source);
@@ -1222,6 +1222,135 @@ fn ownership_is_part_of_the_incremental_signature() {
     }
 }
 
+const NESTED_WRITES: &str = r#"record Seat
+    price as Integer
+    label as Text
+
+record Row
+    seats as Array<Seat, 2>
+
+function choose(change visits as Integer) returns Integer
+    set visits = visits + 1
+    return visits - 1
+
+function update(change rows as Array<Row, 2>) returns Integer
+    variable outer = 0
+    variable inner = 0
+    set rows[choose(change outer)].seats[choose(change inner)].price = 20
+    require outer == 1 and inner == 1
+    variable total = 0
+    for i, seat in rows[0].seats
+        set rows[0].seats[1].price = 0
+        set rows[1].seats[i].price = seat.price + i
+        set total = total + rows[1].seats[i].price
+    return total
+
+function main() returns Integer
+    variable sample = Seat(price = 0, label = "A")
+    set sample.price = 21
+    variable rows = repeat(Row(seats = repeat(sample, 2)), 2)
+    let before = rows
+    let amount = update(change rows)
+    variable visits = 0
+    let original = before[choose(change visits)].seats[1].price
+    require visits == 1 and original == 21
+    require before[0].seats[0].price == 21 and before[0].seats[1].price == 21
+    require rows[0].seats[0].price == 20 and rows[0].seats[1].price == 0
+    require rows[1].seats[1].label == "A" and rows[1].seats[1].price == 22
+    return amount
+"#;
+
+const FIELD_BOUNDS: &str = r#"record Row
+    values as Array<Integer, 2>
+
+function main() returns Integer
+    variable rows = repeat(Row(values = [1, 2]), 2)
+    set rows[0].values[2] = 1 / 0
+    return 0
+"#;
+
+const FIELD_FAILURE: &str = r#"record Seat
+    price as Integer
+
+function price() returns Integer
+    fails NotAvailable
+    fail NotAvailable
+
+function update(change seats as Array<Seat, 1>) returns Bool
+    fails NotAvailable
+    set seats[0].price = price()
+    return true
+
+function main() returns Integer
+    variable seats = [Seat(price = 42)]
+    match attempt update(change seats)
+        Success(updated)
+            return 0
+        NotAvailable
+            return seats[0].price
+"#;
+
+const BAD_WRITES: &[(&str, &str)] = &[
+    ("set seat.price = false", "BYG2005"),
+    ("set seat.missing = 2", "BYG2005"),
+    ("set seat.price.amount = 2", "BYG2005"),
+    ("set seat.price[0] = 1", "BYG2005"),
+    ("let copy = seat\n    set copy.price = 0", "BYG2012"),
+    (
+        "let prev = consume(take seat)\n    set seat.price = 0",
+        "BYG2020",
+    ),
+    ("set seat.price = consume(take seat)", "BYG2021"),
+    ("set seat.price = change_price(change seat)", "BYG2021"),
+    ("for i, i in [seat]\n        return 2", "BYG2004"),
+    ("for seat, other in [seat]\n        return 1", "BYG2004"),
+    (
+        "for i, item in [seat]\n        set item.price = i",
+        "BYG2012",
+    ),
+    ("for i, item in [seat]\n        set i = 0", "BYG2012"),
+    (
+        "for i, item in [seat]\n        let n = i\n    let late = i",
+        "BYG2001",
+    ),
+];
+
+fn invalid_write(statement: &str) -> String {
+    format!(
+        r#"record Seat
+    price as Integer
+function consume(take item as Seat) returns Integer
+    return item.price
+function change_price(change item as Seat) returns Integer
+    set item.price = 2
+    return item.price
+function main() returns Integer
+    variable seat = Seat(price = 1)
+    {statement}
+    return 0
+"#
+    )
+}
+
+#[test]
+fn nested_writes_preserve_snapshots_and_check_paths_before_evaluating_values() {
+    compare(NESTED_WRITES, Ok(42));
+    compare(FIELD_FAILURE, Ok(42));
+    compare(FIELD_BOUNDS, Err("BYG3005"));
+    compare(
+        &FIELD_BOUNDS.replace("rows[0].values[2]", "rows[-1].values[1 / 0]"),
+        Err("BYG3005"),
+    );
+    for (statement, id) in BAD_WRITES {
+        let d = case(&invalid_write(statement));
+        assert_eq!(
+            invoke(d.path(), &["check"], 1)["diagnostics"][0]["id"],
+            *id,
+            "{statement}"
+        );
+    }
+}
+
 #[test]
 fn indexed_writes_are_checked_before_rhs_and_keep_snapshots() {
     compare(include_str!("../../examples/sort.byg"), Ok(42));
@@ -1252,7 +1381,7 @@ fn indexed_writes_are_checked_before_rhs_and_keep_snapshots() {
 
 #[test]
 fn assignment_index_calls_invalidate_dependent_tests() {
-    let source = "function offset() returns Integer\n    return 0\nfunction test_first() returns Bool\n    variable values = [false, false]\n    set values[offset()] = true\n    return values[0]";
+    let source = "record Row\n    values as Array<Bool, 2>\nfunction offset() returns Integer\n    return 0\nfunction test_first() returns Bool\n    variable rows = [Row(values = [false, false])]\n    set rows[0].values[offset()] = true\n    return rows[0].values[0]";
     let d = case(source);
     invoke(d.path(), &["test", "--native"], 0);
     fs::write(

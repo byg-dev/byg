@@ -37,6 +37,7 @@ Use `byg doctor --json` for the host, compiler version, workspace status and che
 | `byg run examples/sort.byg` | Sort five integers with checked, in-place writes |
 | `byg run examples/ownership.byg` | Grant exclusive mutation and transfer a value |
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
+| `byg run examples/check_in.byg` | Find a ticket by name and update its receipt in place |
 | `byg run examples/box_office.byg` | Total the prices of three ticket records in an order |
 | `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
@@ -62,12 +63,12 @@ element     := scalar | TypeName
 type        := element | "Array" "<" element "," length ">"
 block       := INDENT statement+ DEDENT
 statement   := ("let" | "variable") name "=" expression NEWLINE
-             | "set" name ["[" expression "]"] "=" expression NEWLINE
+             | "set" name ("." name | "[" expression "]")* "=" expression NEWLINE
              | ("return" | "ensure") expression NEWLINE
              | "require" expression ["otherwise" reason] NEWLINE
              | "fail" reason NEWLINE
              | "if" expression NEWLINE block ["else" NEWLINE block]
-             | "for" name "in" expression NEWLINE block
+             | "for" [name ","] name "in" expression NEWLINE block
              | "while" expression NEWLINE block
              | "match" ["attempt"] expression NEWLINE INDENT arm+ DEDENT
 arm         := Case ["(" name ")"] NEWLINE block
@@ -82,8 +83,8 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `Array<Ticket, 3>` holds three tickets. Read a field with `tickets[0].price` or iterate with `for ticket in tickets`. Arrays can hold records and variants, including values that contain array fields. Directly nested arrays such as `Array<Array<Integer, 2>, 3>` are unsupported.
 - Each record or array can contain at most 1,024 scalar fields after expansion. A two-field ticket fits 512 times. A 513th ticket exceeds the limit and produces BYG2011. A variant includes its tag and storage for every case.
 - `repeat(value, length)` evaluates the value once, then fills a fixed array with that value. The length must be a literal from 1 through 1024.
-- `set prices[index] = value` writes one element of a variable or `change` parameter. Byg checks the index before evaluating the new value. The element type must match. Copies and active iterations retain their original values.
-- `for price in prices` evaluates the array once, then binds each element in order. The binding is immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
+- `set ticket.price = amount` changes one field. You can combine fields and indexes, as in `set rows[i].seats[j].price = amount`. The root must be a `variable` or a `change` parameter. Each index is evaluated and checked once, left to right, before the new value is evaluated. A failed check prevents the write. The assigned type must match exactly.
+- `for price in prices` evaluates the array once, then binds each element in order. Use `for index, price in prices` to get the zero-based `Integer` index too. Both names are immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
 - Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.
 - Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. `slice(text, start, end)` takes a half-open range of byte offsets. Both endpoints must be character boundaries, in order and in range. Invalid slices produce BYG3005. Native text values hold a pointer and a byte length. Slices borrow their storage from immutable literals, process arguments or joined text. Embedded NUL is unsupported.
@@ -124,9 +125,9 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 | Effects | `needs clock` and `unix_seconds()` with transitive checks and no clock calls in contracts |
 | Contracts and failures | `require`, `ensure`, `fails`, `fail`, `otherwise`, propagation and exhaustive `match attempt` |
 | Text operations | `byte_count`, `byte_at`, `slice`, `join` and equality |
-| Records | Named constructors in declaration order, nested fields, forward references and checked layout sizes |
+| Records | Named constructors in declaration order, nested field reads and writes, forward references and checked layout sizes |
 | Variants | Tagged cases with optional payloads, exhaustive `match`, and arm-local bindings |
-| Arrays | Nonempty homogeneous literals, `repeat`, `count`, checked reads and writes, parameters and returns |
+| Arrays | Nonempty homogeneous literals, `repeat`, `count`, indexed iteration, checked reads and writes, parameters and returns |
 | Bounds | 128 functions, 1,024 distinct caller–callee pairs, 64 functions per call chain, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
 
 Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. Imports must be resolved before handing the emitter a single source string.
@@ -203,6 +204,20 @@ function main() returns Integer
 A plain parameter is read-only. `change` grants exclusive access to a variable for the call. A function may pass that access onward. Writes are immediately visible, including writes made before a typed failure. There is no implicit transaction.
 
 `take` consumes a named owned binding. The checker rejects later reads until a variable is assigned a new value on every continuing path. A loop must restore any outer binding it consumes before the next iteration. Neither borrowing nor transferring permits a second use of the same binding within that expression. Preconditions and postconditions may only read values. Access modes participate in signature invalidation, Markdown and `inspect effects`.
+
+The loop reads a snapshot. To change the original collection, use the index to write through its mutable binding.
+
+```byg
+for index, ticket in tickets
+    if ticket.name == name
+        require ticket.admitted_at == 0 otherwise AlreadyCompleted
+        set tickets[index].scanned_by = scanner
+        set tickets[index].request_id = request_id
+        set tickets[index].admitted_at = now
+        return tickets[index]
+```
+
+Here, `set ticket.scanned_by = scanner` would fail with BYG2012 because the loop binding is read-only. After `take tickets`, writing a single field cannot restore the consumed array. Assign a whole new array first.
 
 [Ticket check-in](../examples/check_in.byg) combines a mutable ticket array with typed failures. Run `byg test examples/check_in.byg --native` to check a retry, an attempt to reuse a request ID for another ticket and a second scan. It processes one request at a time in memory. Restarting loses the receipts. It provides no coordination between replicas.
 

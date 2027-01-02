@@ -159,14 +159,38 @@ pub enum Action {
     Ensure,
     Return,
     Variable(String),
-    Set(String),
-    SetIndex(String, Expr),
+    Set(String, Vec<Projection>),
     If(Vec<Statement>, Vec<Statement>),
-    For(String, Vec<Statement>),
+    For(Option<String>, String, Vec<Statement>),
     While(Vec<Statement>),
     Match(Vec<Arm>),
     Attempt(Vec<Arm>),
     Fail(Failure),
+}
+impl Action {
+    pub fn indices(&self) -> impl Iterator<Item = &Expr> {
+        let path: &[Projection] = match self {
+            Self::Set(_, path) => path,
+            _ => &[],
+        };
+        path.iter().filter_map(|step| match step {
+            Projection::Index(index) => Some(index),
+            Projection::Field(..) => None,
+        })
+    }
+}
+#[derive(Debug, Serialize)]
+pub enum Projection {
+    Field(String, #[serde(skip)] usize),
+    Index(Expr),
+}
+impl Projection {
+    pub fn column(&self) -> usize {
+        match self {
+            Self::Field(_, column) => *column,
+            Self::Index(index) => index.column,
+        }
+    }
 }
 #[derive(Debug, Serialize)]
 pub struct Arm {

@@ -140,7 +140,7 @@ function valid_type(layouts as Layouts, ty as Text) returns Bool
         return fits_layout(layouts, array.item, parse_integer(array.length))
     return fits_layout(layouts, ty, 1)
 
-function field_value(layouts as Layouts, ty as Text, value as Text, field as Text, id as Text) returns Fragment
+function select_field(layouts as Layouts, ty as Text, value as Text, field as Text, id as Text, address as Bool) returns Fragment
     fails InvalidInput
     let layout = layout_index(layouts, ty)
     require layout >= 0 and is_variant(layouts, layout) == false otherwise InvalidInput
@@ -149,6 +149,9 @@ function field_value(layouts as Layouts, ty as Text, value as Text, field as Tex
     while index < layouts.offsets[layout + 1]
         if layouts.fields[index] == field
             let name = join(["%field", id])
+            if address
+                let pointer = join(["  ", name, " = getelementptr ", ty, ", ", ty, "* ", value, ", i32 0, i32 ", decimal(index - start), "\n"])
+                return Fragment(code = pointer, operand = name, kind = layouts.types[index])
             let code = join(["  ", name, " = extractvalue ", ty, " ", value, ", ", decimal(index - start), "\n"])
             return Fragment(code = code, operand = name, kind = layouts.types[index])
         set index = index + 1

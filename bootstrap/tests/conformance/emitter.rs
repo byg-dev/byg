@@ -249,6 +249,9 @@ fn arithmetic_cases(harness: &Harness<'_>) {
 }
 
 fn rejected_inputs(emitter: &Path) {
+    for (statement, _) in super::BAD_WRITES {
+        reject_module(emitter, &super::invalid_write(statement));
+    }
     for (source, _) in super::INVALID_ARRAYS {
         reject_module(emitter, source);
     }
@@ -926,6 +929,15 @@ function unavailable() returns Bool
 }
 
 fn arrays(harness: &Harness<'_>) {
+    harness.verify(super::NESTED_WRITES, "", 0, "42\n");
+    harness.verify(super::FIELD_FAILURE, "", 0, "42\n");
+    harness.verify(super::FIELD_BOUNDS, "", 43, "");
+    harness.verify(
+        include_str!("../../../examples/check_in.byg"),
+        "",
+        0,
+        "tickets/b admitted once at east\n",
+    );
     harness.verify(
         include_str!("../../../examples/box_office.byg"),
         "",

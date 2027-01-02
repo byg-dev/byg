@@ -20,15 +20,14 @@ impl Contracts {
                     self.count(yes);
                     self.count(no);
                 }
-                Action::For(_, body) | Action::While(body) => self.count(body),
+                Action::For(_, _, body) | Action::While(body) => self.count(body),
                 Action::Match(arms) | Action::Attempt(arms) => {
                     for arm in arms {
                         self.count(&arm.body);
                     }
                 }
                 Action::Let(_)
-                | Action::Set(_)
-                | Action::SetIndex(..)
+                | Action::Set(..)
                 | Action::Variable(_)
                 | Action::Fail(_)
                 | Action::Return => {}

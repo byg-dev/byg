@@ -1,6 +1,6 @@
 //! Direct LLVM lowering for checked, immutable SSA values.
 use crate::check::Graph;
-use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result, Statement, Type};
+use crate::model::{Action, Diagnostic, Expr, Kind, Program, Projection, Result, Statement, Type};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -146,6 +146,14 @@ impl Builder<'_> {
         idx.operand
     }
     fn element(&mut self, array: &Type, slot: &str, index: &str) -> Value {
+        let address = self.element_address(array, slot, index);
+        let kind = address.ty.llvm();
+        Value {
+            ty: address.ty,
+            operand: self.emit(format!("load {kind}, {kind}* {}", address.operand)),
+        }
+    }
+    fn element_address(&mut self, array: &Type, slot: &str, index: &str) -> Value {
         let Type::Array(item, _) = array else {
             unreachable!("checked array")
         };
@@ -153,37 +161,45 @@ impl Builder<'_> {
         let pointer = self.emit(format!(
             "getelementptr {ty}, {ty}* {slot}, i64 0, i64 {index}"
         ));
-        let kind = item.llvm();
         Value {
             ty: *item.clone(),
-            operand: self.emit(format!("load {kind}, {kind}* {pointer}")),
+            operand: pointer,
         }
     }
-    // Find an existing address without evaluating any effectful expression.
-    // This lets a.b[i] read a single element even for nested array fields.
+    // Resolve the root before evaluating any index. A fallback to a temporary
+    // must not replay side effects. A stored path only loads its final field.
     fn address(&mut self, e: &Expr) -> Option<Value> {
         match &e.kind {
             Kind::Name(name) | Kind::Access(_, name) => self.slots.get(name).cloned(),
             Kind::Field(base, name) => {
                 let base = self.address(base)?;
-                let Type::Record(record) = &base.ty else {
-                    return None;
-                };
-                let (index, (_, ty)) = self.program.records[record]
-                    .fields
-                    .iter()
-                    .enumerate()
-                    .find(|(_, (field, _))| field == name)?;
-                let kind = base.ty.llvm();
-                Some(Value {
-                    ty: ty.clone(),
-                    operand: self.emit(format!(
-                        "getelementptr {kind}, {kind}* {}, i32 0, i32 {index}",
-                        base.operand
-                    )),
-                })
+                Some(self.field_address(&base, name))
+            }
+            Kind::Index(base, index) => {
+                let base = self.address(base)?;
+                let idx = self.checked_index(&base.ty, index);
+                Some(self.element_address(&base.ty, &base.operand, &idx))
             }
             _ => None,
+        }
+    }
+    fn field_address(&mut self, base: &Value, name: &str) -> Value {
+        let Type::Record(record) = &base.ty else {
+            unreachable!("checked record")
+        };
+        let (index, (_, ty)) = self.program.records[record]
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, (field, _))| field == name)
+            .expect("checked field");
+        let kind = base.ty.llvm();
+        Value {
+            ty: ty.clone(),
+            operand: self.emit(format!(
+                "getelementptr {kind}, {kind}* {}, i32 0, i32 {index}",
+                base.operand
+            )),
         }
     }
 
@@ -589,16 +605,19 @@ impl Builder<'_> {
                 terminated = true;
                 break;
             }
-            if let Action::SetIndex(name, index) = &s.action {
-                let slot = self.slots[name].clone();
-                let idx = self.checked_index(&slot.ty, index);
+            if let Action::Set(name, path) = &s.action {
+                let mut slot = self.slots[name].clone();
+                for step in path {
+                    slot = match step {
+                        Projection::Field(field, _) => self.field_address(&slot, field),
+                        Projection::Index(index) => {
+                            let idx = self.checked_index(&slot.ty, index);
+                            self.element_address(&slot.ty, &slot.operand, &idx)
+                        }
+                    };
+                }
                 let v = self.expr(&s.expr);
-                let ty = slot.ty.llvm();
-                let pointer = self.emit(format!(
-                    "getelementptr {ty}, {ty}* {}, i64 0, i64 {idx}",
-                    slot.operand
-                ));
-                writeln!(self.text, "  store {v}, {}* {pointer}", v.ty.llvm())
+                writeln!(self.text, "  store {v}, {}* {}", v.ty.llvm(), slot.operand)
                     .expect("write string");
                 continue;
             }
@@ -620,8 +639,7 @@ impl Builder<'_> {
                     );
                     self.store(name, &v);
                 }
-                Action::Set(name) => self.store(name, &v),
-                Action::SetIndex(..) | Action::Attempt(_) => {
+                Action::Set(..) | Action::Attempt(_) => {
                     unreachable!("handled before expression evaluation")
                 }
                 Action::Fail(reason) => {
@@ -662,7 +680,7 @@ impl Builder<'_> {
                     terminated = true;
                     break;
                 }
-                Action::For(name, body) => {
+                Action::For(position, name, body) => {
                     let Type::Array(_, len) = v.ty else {
                         unreachable!("checked array")
                     };
@@ -680,11 +698,23 @@ impl Builder<'_> {
                     self.branch(&valid, &start, &end);
                     self.label(&start);
                     let item = self.element(&v.ty, &slot, &index);
+                    if let Some(binding) = position {
+                        self.vars.insert(
+                            binding.clone(),
+                            Value {
+                                ty: Type::Integer,
+                                operand: index.clone(),
+                            },
+                        );
+                    }
                     self.vars.insert(name.clone(), item);
                     if !self.statements(body, ensures) {
                         self.jump(&step);
                     }
                     self.vars.remove(name);
+                    if let Some(binding) = position {
+                        self.vars.remove(binding);
+                    }
                     self.label(&step);
                     writeln!(self.text, "  %{next} = add i64 {index}, 1").expect("write string");
                     self.jump(&test);

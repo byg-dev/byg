@@ -1,4 +1,4 @@
-use crate::model::{Action, Diagnostic, Expr, Kind, Program, Result, Statement};
+use crate::model::{Action, Diagnostic, Expr, Kind, Program, Projection, Result, Statement};
 use std::collections::BTreeMap;
 
 #[derive(Clone)]
@@ -136,6 +136,62 @@ impl<'a> Interpreter<'a> {
         }
         Ok(result)
     }
+    // Resolve each index once, in source order. Finish all bounds checks
+    // before running the right side, and defer copy-on-write until it succeeds.
+    fn assign(
+        &mut self,
+        name: &str,
+        path: &[Projection],
+        statement: &Statement,
+        vars: &BTreeMap<String, Value>,
+    ) -> Result<()> {
+        let Value::Slot(slot) = &vars[name] else {
+            unreachable!("checked mutable binding")
+        };
+        // Allocate index storage only for paths with multiple subscripts.
+        let mut first_index = None;
+        let mut more_indices = Vec::new();
+        if !path.is_empty() {
+            let root = slot.borrow();
+            let mut current = &*root;
+            for step in path {
+                current = match (current, step) {
+                    (Value::Record(fields), Projection::Field(field, _)) => &fields[field],
+                    (Value::Array(items), Projection::Index(index)) => {
+                        let pos = self.eval(index, vars, statement.line)?.scalar() as usize;
+                        if first_index.is_none() {
+                            first_index = Some(pos);
+                        } else {
+                            more_indices.push(pos);
+                        }
+                        items.get(pos).ok_or_else(|| {
+                            Diagnostic::new("BYG3005", "array index outside bounds")
+                                .at(statement.line, index.column)
+                        })?
+                    }
+                    _ => unreachable!("checked assignment path"),
+                };
+            }
+        }
+        let value = self.eval(&statement.expr, vars, statement.line)?;
+        let mut root = slot.borrow_mut();
+        let mut target = &mut *root;
+        let mut positions = first_index.into_iter().chain(more_indices);
+        for step in path {
+            target = match (target, step) {
+                (Value::Record(fields), Projection::Field(field, _)) => {
+                    fields.get_mut(field).expect("checked field")
+                }
+                (Value::Array(items), Projection::Index(_)) => {
+                    &mut std::rc::Rc::make_mut(items)[positions.next().expect("checked index")]
+                }
+                _ => unreachable!("checked assignment path"),
+            };
+        }
+        *target = value;
+        Ok(())
+    }
+
     fn block(
         &mut self,
         body: &[Statement],
@@ -178,28 +234,8 @@ impl<'a> Interpreter<'a> {
                 }
                 return self.block(&arm.body, vars);
             }
-            if let Action::SetIndex(name, index) = &s.action {
-                let pos = self.eval(index, vars, s.line)?.scalar() as usize;
-                let Value::Slot(slot) = &vars[name] else {
-                    unreachable!("checked mutable binding")
-                };
-                let slot = slot.clone();
-                {
-                    let contents = slot.borrow();
-                    let Value::Array(items) = &*contents else {
-                        unreachable!("checked array")
-                    };
-                    if pos >= items.len() {
-                        return Err(Diagnostic::new("BYG3005", "array index outside bounds")
-                            .at(s.line, index.column));
-                    }
-                }
-                let item = self.eval(&s.expr, vars, s.line)?;
-                let mut contents = slot.borrow_mut();
-                let Value::Array(items) = &mut *contents else {
-                    unreachable!("checked array")
-                };
-                std::rc::Rc::make_mut(items)[pos] = item;
+            if let Action::Set(name, path) = &s.action {
+                self.assign(name, path, s, vars)?;
                 continue;
             }
             let value = self.eval(&s.expr, vars, s.line)?;
@@ -213,29 +249,29 @@ impl<'a> Interpreter<'a> {
                     };
                     vars.insert(n.clone(), value);
                 }
-                Action::Set(n) => {
-                    let Value::Slot(slot) = &vars[n] else {
-                        unreachable!("checked mutable binding")
-                    };
-                    *slot.borrow_mut() = value;
-                }
                 Action::If(yes, no) => {
                     let branch = if value.scalar() != 0 { yes } else { no };
                     if let Some(output) = self.block(branch, vars)? {
                         return Ok(Some(output));
                     }
                 }
-                Action::For(n, body) => {
+                Action::For(index, n, body) => {
                     let Value::Array(items) = value else {
                         unreachable!("checked array")
                     };
-                    for item in items.iter() {
+                    for (position, item) in items.iter().enumerate() {
+                        if let Some(binding) = index {
+                            vars.insert(binding.clone(), Value::Scalar(position as i64));
+                        }
                         vars.insert(n.clone(), item.clone());
                         if let Some(output) = self.block(body, vars)? {
                             return Ok(Some(output));
                         }
                     }
                     vars.remove(n);
+                    if let Some(binding) = index {
+                        vars.remove(binding);
+                    }
                 }
                 Action::Match(arms) => {
                     let Value::Variant(case, payload) = value else {
@@ -251,7 +287,7 @@ impl<'a> Interpreter<'a> {
                     return self.block(&arm.body, vars);
                 }
                 Action::Fail(reason) => return Err(reason.diagnostic().at(s.line, s.expr.column)),
-                Action::SetIndex(..) | Action::Attempt(_) => {
+                Action::Set(..) | Action::Attempt(_) => {
                     unreachable!("handled before expression evaluation")
                 }
                 Action::Require(reason) => {

@@ -1,5 +1,7 @@
 use crate::cache::Cache;
-use crate::model::{Action, Diagnostic, Expr, Function, Kind, Program, Result, Statement, Type};
+use crate::model::{
+    Action, Diagnostic, Expr, Function, Kind, Program, Projection, Result, Statement, Type,
+};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,6 +52,19 @@ fn check_array(
         .at(row, column)),
         _ => Ok(()),
     }
+}
+
+fn record_field<'a>(p: &'a Program, ty: &Type, field: &str) -> Option<&'a Type> {
+    let Type::Record(name) = ty else { return None };
+    let record = p.records.get(name)?;
+    if record.empty_cases.is_some() {
+        return None;
+    }
+    record
+        .fields
+        .iter()
+        .find(|(n, _)| n == field)
+        .map(|(_, ty)| ty)
 }
 
 fn infer(
@@ -182,15 +197,9 @@ fn infer(
         }
         Kind::Field(base, field) => {
             let ty = child(base)?;
-            let Type::Record(name) = ty else {
-                return Err(error(format!("{ty} has no fields")));
-            };
-            p.records[&name]
-                .fields
-                .iter()
-                .find(|(n, _)| n == field)
-                .map(|(_, ty)| ty.clone())
-                .ok_or_else(|| error(format!("{name} has no field {field}")))
+            record_field(p, &ty, field)
+                .cloned()
+                .ok_or_else(|| error(format!("{ty} has no field {field}")))
         }
         Kind::Call(n, args) if matches!(n.as_str(), "byte_count" | "byte_at" | "slice") => {
             let expected: &[Type] = if n == "slice" {
@@ -323,7 +332,7 @@ fn check_block(
         // normally, including calls to the very same fallible function.
         let mut deps = BTreeSet::new();
         let mut types = BTreeSet::new();
-        if let Action::SetIndex(_, idx) = &s.action {
+        for idx in s.action.indices() {
             if infer(idx, &vars, p, layouts, s.line)? != Type::Integer {
                 return Err(Diagnostic::new("BYG2005", "array index must be Integer")
                     .at(s.line, idx.column));
@@ -405,29 +414,33 @@ fn check_block(
             }
             Action::Fail(_) | Action::Require(_) | Action::Ensure => Type::Bool,
             Action::Return => f.result.clone(),
-            Action::SetIndex(n, idx) => {
+            Action::Set(n, path) => {
                 if !mutable.contains(n) {
                     return Err(Diagnostic::new(
                         "BYG2012",
                         format!("{n} must be a variable or change parameter"),
                     )
-                    .at(s.line, idx.column));
+                    .at(
+                        s.line,
+                        path.first().map_or(s.expr.column, Projection::column),
+                    ));
                 }
-                let Type::Array(item, _) = &vars[n] else {
-                    return Err(Diagnostic::new("BYG2005", format!("{n} is not an array"))
-                        .at(s.line, idx.column));
-                };
-                *item.clone()
-            }
-            Action::Set(n) => {
-                if !mutable.contains(n) {
-                    return Err(Diagnostic::new(
-                        "BYG2012",
-                        format!("{n} must be declared with variable before set"),
-                    )
-                    .at(s.line, s.expr.column));
+                let mut ty = &vars[n];
+                for step in path {
+                    let invalid =
+                        |message| Diagnostic::new("BYG2005", message).at(s.line, step.column());
+                    ty = match step {
+                        Projection::Index(_) => {
+                            let Type::Array(item, _) = ty else {
+                                return Err(invalid(format!("{ty} is not an array")));
+                            };
+                            item
+                        }
+                        Projection::Field(field, _) => record_field(p, ty, field)
+                            .ok_or_else(|| invalid(format!("{ty} has no field {field}")))?,
+                    };
                 }
-                vars[n].clone()
+                ty.clone()
             }
             Action::Attempt(arms) => {
                 let error =
@@ -505,18 +518,20 @@ fn check_block(
                 check_block(no, vars.clone(), mutable.clone(), p, layouts, f)?;
                 Type::Bool
             }
-            Action::For(n, body) => {
+            Action::For(index, n, body) => {
                 let Type::Array(item, _) = found else {
                     return Err(Diagnostic::new("BYG2005", "for requires an array")
                         .at(s.line, s.expr.column));
                 };
                 let mut scope = vars.clone();
-                if n == "result" || scope.insert(n.clone(), *item).is_some() {
-                    return Err(Diagnostic::new(
-                        "BYG2004",
-                        format!("choose a fresh name instead of {n}"),
-                    )
-                    .at(s.line, s.expr.column));
+                for (n, ty) in index.iter().map(|n| (n, Type::Integer)).chain([(n, *item)]) {
+                    if n == "result" || scope.insert(n.clone(), ty).is_some() {
+                        return Err(Diagnostic::new(
+                            "BYG2004",
+                            format!("choose a fresh name instead of {n}"),
+                        )
+                        .at(s.line, s.expr.column));
+                    }
                 }
                 check_block(body, scope, mutable.clone(), p, layouts, f)?;
                 continue;
@@ -540,7 +555,7 @@ fn check_block(
 fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     for s in body {
         calls(&s.expr, names, types);
-        if let Action::SetIndex(_, idx) = &s.action {
+        for idx in s.action.indices() {
             calls(idx, names, types);
         }
         match &s.action {
@@ -553,7 +568,7 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
                     block_calls(&arm.body, names, types)
                 }
             }
-            Action::For(_, inner) | Action::While(inner) => block_calls(inner, names, types),
+            Action::For(_, _, inner) | Action::While(inner) => block_calls(inner, names, types),
             _ => {}
         }
     }

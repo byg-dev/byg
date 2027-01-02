@@ -175,8 +175,20 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         let failure = "  call void @exit(i32 44)\n  unreachable\n"
                         set post = join([post, check.code, contract_check(id, check.operand, failure)])
                     if action == "for"
-                        let name = next_token(line.text, line.first.end)
-                        let keyword = next_token(line.text, name.end)
+                        variable name = next_token(line.text, line.first.end)
+                        variable keyword = next_token(line.text, name.end)
+                        if keyword.spelling == ","
+                            require binding_name(name.spelling) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
+                            require size + 1 < count(names) otherwise InvalidInput
+                            set names[size] = name.spelling
+                            set values[size] = join(["%i", id])
+                            set types[size] = "i64"
+                            set mutable[size] = false
+                            set owned[size] = false
+                            set size = size + 1
+                            set name = next_token(line.text, keyword.end)
+                            require name.spelling != names[size - 1] otherwise InvalidInput
+                            set keyword = next_token(line.text, name.end)
                         require binding_name(name.spelling) and keyword.spelling == "in" otherwise InvalidInput
                         require size < count(names) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
                         let items = expression(line, keyword.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
@@ -202,17 +214,26 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                             require position >= 0 and mutable[position] otherwise InvalidInput
                             set destination = values[position]
                             set expected = types[position]
-                            if equals.spelling == "["
+                            while equals.spelling == "[" or equals.spelling == "."
                                 require moved == "" or contains_tags(moved, move_id(position)) == false otherwise InvalidInput
                                 set access[position] = 1
-                                let part = index_line(line, equals.end)
-                                let index_value = expression(part, equals.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
-                                require index_value.kind == "i64" otherwise InvalidInput
-                                let element = checked_element(id, expected, destination, index_value.operand)
-                                set code = join([code, index_value.code, element.code])
-                                set destination = element.operand
-                                set expected = element.kind
-                                set equals = next_token(line.text, part.next)
+                                let offset = decimal(line.start + equals.start)
+                                if equals.spelling == "."
+                                    let field = next_token(line.text, equals.end)
+                                    let selected = select_field(functions.layouts, expected, destination, field.spelling, offset, true)
+                                    set code = join([code, selected.code])
+                                    set destination = selected.operand
+                                    set expected = selected.kind
+                                    set equals = next_token(line.text, field.end)
+                                else
+                                    let part = index_line(line, equals.end)
+                                    let index_value = expression(part, equals.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
+                                    require index_value.kind == "i64" otherwise InvalidInput
+                                    let element = checked_element(offset, expected, destination, index_value.operand)
+                                    set code = join([code, index_value.code, element.code])
+                                    set destination = element.operand
+                                    set expected = element.kind
+                                    set equals = next_token(line.text, part.next)
                         require equals.spelling == "=" otherwise InvalidInput
                         set start = equals.end
                         set binding = name.spelling

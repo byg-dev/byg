@@ -75,6 +75,23 @@
       "match": "\\b(Integer|Bool|Text|Array)\\b"
     },
     {
+      "match": "\\b(for)\\s+(?:([a-z][a-z0-9_]*)\\s*(,)\\s*)?([a-z][a-z0-9_]*)\\s+(in)\\b",
+      "captures": {
+        "1": { "name": "keyword.control.byg" },
+        "2": { "name": "variable.other.constant.loop.byg" },
+        "3": { "name": "punctuation.separator.byg" },
+        "4": { "name": "variable.other.constant.loop.byg" },
+        "5": { "name": "keyword.control.byg" }
+      }
+    },
+    {
+      "match": "(\\.)\\s*([a-z][a-z0-9_]*)\\b",
+      "captures": {
+        "1": { "name": "punctuation.separator.byg" },
+        "2": { "name": "variable.other.property.byg" }
+      }
+    },
+    {
       "name": "keyword.control.byg",
       "match": "\\b(if|else|while|for|in|return|match|attempt|set|require|ensure|otherwise|fail)\\b"
     },
