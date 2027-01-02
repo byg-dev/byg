@@ -47,7 +47,7 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         }
         "BYG2016" => "Match a fallible call with Success(value) and one arm per declared failure.",
         "BYG2017" => {
-            "Use standard.numbers, standard.text, standard.utf8 or an existing packages.NAME directory in the locked workspace."
+            "Use standard.numbers, standard.resources, standard.text, standard.utf8 or an existing packages.NAME directory in the locked workspace."
         }
         "BYG2020" => {
             "Check ownership on every path. Reassign a consumed variable before reading it again."
@@ -105,10 +105,40 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         }
         "BYG4007" => "Check for nested manifests, symbolic links or non-regular workspace inputs.",
         "BYG4008" => {
-            "Select a directory with Byg files. Workspace discovery checks the root, services, packages and api."
+            "Select a directory with Byg files. Workspace discovery checks the root, services, packages, api and contracts."
         }
         "BYG5001" => {
             "This bootstrap cannot establish Protobuf and AIP conformance. API verification remains blocked."
+        }
+        "BYG5002" => {
+            "Select a directory of regular Protobuf files and resolve every import relative to that directory."
+        }
+        "BYG5003" => {
+            "Select an unambiguous Get path with lower-case resource IDs. Query parameters and encoded paths are unsupported."
+        }
+        "BYG5004" => {
+            "Provide a standalone, pure Get handler. Return the requested resource with the exact descriptor fields."
+        }
+        "BYG5122" => "Use a string name with IDENTIFIER on the resource (AIP-122).",
+        "BYG5123" => "Check the resource type, singular, plural and patterns against AIP-123.",
+        "BYG5127" => {
+            "Specify google.api.http with the prescribed verb and a resource-oriented URI (AIP-127)."
+        }
+        "BYG5131" => {
+            "Use a unary Get returning its resource. Bind the required name in the path and method signature (AIP-131)."
+        }
+        "BYG5132" => {
+            "Match List to the resource collection, request, response and parent binding (AIP-132)."
+        }
+        "BYG5158" => {
+            "Provide optional page_size and page_token and return repeated resources and next_page_token (AIP-158)."
+        }
+        "BYG5180" => {
+            "Preserve the published API in this major version. Review the migration under AIP-180."
+        }
+        "BYG5185" => "Match the package version and the first URI segment (AIP-185).",
+        "BYG5203" => {
+            "Annotate the Get request name with google.api.field_behavior = REQUIRED (AIP-203)."
         }
         "BYG9001" => "Check that the requested file or directory exists and is accessible.",
         "BYG9002" => {

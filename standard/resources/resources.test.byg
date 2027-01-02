@@ -1,0 +1,17 @@
+function test_resource_id() returns Bool
+    return valid_resource_id("a") and valid_resource_id("door-2") and valid_resource_id("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+
+function test_invalid_resource_id() returns Bool
+    for id in ["", "-a", "a-", "Byg", "a/b", "0", "é", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+        if valid_resource_id(id)
+            return false
+    return true
+
+function test_resource_path() returns Bool
+    return matches_resource("venues/hall/tickets/seat-4", "venues/*/tickets/*")
+
+function test_invalid_resource_path() returns Bool
+    for name in ["tickets/", "tickets", "tickets/a/", "tickets/.", "tickets/ø", "tickets/a/b", "tickets/a%2Fb", "rooms/a"]
+        if matches_resource(name, "tickets/*")
+            return false
+    return true

@@ -147,11 +147,12 @@ Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify 
 
 ## Standard modules
 
-The compiler ships with Byg source for three standard modules. A `use` line after the optional module header makes the library functions available throughout the directory. Unknown modules and conflicting definitions fail verification. These imports need no downloads. Only functions reachable from the selected entry point enter its native executable.
+The compiler ships with Byg source for four standard modules. A `use` line after the optional module header makes the library functions available throughout the directory. Unknown modules and conflicting definitions fail verification. These imports need no downloads. Only functions reachable from the selected entry point enter its native executable.
 
 | Import | Operations |
 | --- | --- |
 | [`use standard.numbers`](../standard/numbers/numbers.byg) | `minimum`, `maximum`, `clamp`, `parse_integer`, `decimal` |
+| [`use standard.resources`](../standard/resources/resources.byg) | `valid_resource_id` checks lower-case labels and `matches_resource` checks segmented paths such as `tickets/*`. |
 | [`use standard.text`](../standard/text/text.byg) | `is_empty`, `starts_with`, `ends_with`, `ascii_space`, `trim_ascii` |
 | [`use standard.utf8`](../runtime/utf8.byg) | `utf8_step(state, byte)` advances one byte (0–255). Begin at 0, reject negative results and require state 0 at the end. |
 
@@ -250,11 +251,41 @@ Use `byg inspect effects remaining examples/availability.byg --json` to see the 
 
 In an empty directory run `byg init`. Review changes to `byg.toml` before updating `byg.lock` with `byg lock`. A standalone file works without either file. Optional tool pins use a declared version and an executable basename under `[tools.NAME]`. The lock records the SHA-256 digest of the first matching file on PATH. It does not execute the tool or independently verify its declared version. Pins are host-specific until cross-target resolution is implemented.
 
-With a manifest, bare `check`, `inspect`, `lint`, `test`, `fmt` and `docs` scan the root and the services, packages and api trees. Each directory is one function namespace. Tests live beside their functions and start with `test_`. Foreign apps keep their own build tools. Discovered Protobuf contracts block verification with BYG5001 until the required evidence can be produced. Pass a directory to load its immediate Byg files as one unit. An explicit file in a manifest workspace includes its siblings for semantic analysis. A standalone file outside a workspace stays isolated. Select an executable directory with `byg build services/tickets` or `byg run services/tickets`. There is no dependency download or external client generation yet.
+With a manifest, bare `check`, `inspect`, `lint`, `test`, `fmt` and `docs` scan the root and the `services`, `packages`, `api` and `contracts` trees. Each directory is one function namespace. Tests live beside their functions and start with `test_`. Foreign apps keep their own build tools. Discovered Protobuf contracts block verification with a specific finding or BYG5001 until all required evidence is available. Pass a directory to load its immediate Byg files as one unit. An explicit file in a manifest workspace includes its siblings for semantic analysis. A standalone file outside a workspace stays isolated. Select an executable directory with `byg build services/tickets` or `byg run services/tickets`. There is no dependency download or external client generation yet.
 
 Use `byg inspect` with `symbol`, `callers`, `dependencies`, `effects` or `affected`, a function name and a file. Affected paths show which tests could observe an edit. Type results depend on the caller body and callee signatures. Passing pure interpreter tests additionally depend on transitive behavior. Positions and comments are excluded. Results are local to the compiler binary and lock inputs under `~/.cache/byg/bootstrap`. Set `BYG_NO_CACHE=1` for fresh verification. The local user owns this trust boundary.
 
 `byg fmt` compares the parsed program before writing. `byg docs` generates Markdown under `.byg/docs` with declarations, module origins, runtime contract counts, typed failure codes, callers and affected tests. The dependency links describe possible calls. They do not prove execution or test coverage. Generated pages omit source paths and literal contents. Both accept `--check`. Run `byg explain BYG2021` to look up a diagnostic. The same guidance appears in `hint` on the JSON diagnostic. `file` names the source when available. Interpreter errors preserve the innermost known location. Native process failures currently carry no source location. The [JSON envelope](result.schema.json) uses one-based positions and zero when no position is available. Exit codes are 0 for success, 1 for rejection, 2 for usage, 3 for tool errors and 130 for handled cancellation. Run `byg --help` for current commands.
+
+### Test a Get handler offline
+
+Byg can bind an HTTP path to a unary Connect request using local Protobuf descriptors. The [ticket fixture](tests/conformance/api.rs) models a `Ticket` whose only field is its resource name. Run the complete example and its rejection cases from the repository root with `cargo test --locked --test conformance api::`.
+
+For the fixture's schema, this is the whole handler in `handler.byg`. Byg supplies both records.
+
+```byg
+function get_ticket(request as GetTicketRequest) returns Ticket
+    fails NotFound
+    require request.name == "tickets/seat-4" otherwise NotFound
+    return Ticket(name = request.name)
+```
+
+With the schema under `contracts/`, run these commands from its parent directory.
+
+```sh
+byg api inspect contracts --json
+byg api request contracts /v1/tickets/seat-4
+byg api test contracts handler.byg /v1/tickets/seat-4 --json
+byg api test contracts handler.byg /v1/tickets/seat-5 --json
+byg api docs contracts
+byg api docs contracts --check
+```
+
+The first test returns `tickets/seat-4`. The second exits 1 with BYG3011, status code 5 and reason `NOT_FOUND`. Both exercise the interpreter, native debug and native release. A disagreement yields BYG3010. The CLI uses temporary executables and the local object cache. Every invocation resolves the route and encodes the messages again. Use only trusted handler source and toolchains.
+
+The handler file stands alone and can use embedded standard modules. Name the function with `get` followed by each capital in the resource name lowercased and prefixed by an underscore. The adapter reserves `main`, `byg_frame`, `byg_boolean` and the standard number functions. It accepts a proto3 request with just a string `name` and a flat resource with implicit-presence `string`, `bool`, `int32` or `int64` fields in field-number order. The business function must be pure and return the requested resource name. BYG5004 reports unsupported shapes or mismatches. JSON uses strings for 64-bit integers. Paths currently require lower-case label IDs and exclude query parameters and percent encoding.
+
+`byg api docs` writes `contracts/.byg/docs/api.md` for this example. `--check` reports drift without writing. To compare versions, run `byg api changes previous/contracts contracts --json`. A change without a known break still needs review. `byg api check contracts --against previous/contracts` reports known incompatible changes as BYG5180. [Full API verification](../docs/API_CONFORMANCE.md) remains incomplete. No command here starts a server or admits a service build.
 
 ### Compare checked source
 

@@ -1,6 +1,16 @@
 # Google AIP conformance
 
-**Design requirement · Mandatory for every Byg public business API.** The compiler, build and CI must reject a violation or any gap in required evidence. This policy supersedes the exception language in sections 10.2 and 24 of the [original specification](SPECIFICATION.md). Enforcement is planned. The repository does not yet contain a working checker.
+**Design requirement · Mandatory for every Byg public business API.** The compiler, build and CI must reject a violation or any gap in required evidence. This policy supersedes the exception language in sections 10.2 and 24 of the [original specification](SPECIFICATION.md). The bootstrap enforces a subset of the rules and blocks all service builds pending complete evidence.
+
+## What works today
+
+The [offline API commands](../bootstrap/README.md#test-a-get-handler-offline) compile local schemas and [pinned Google imports](../bootstrap/google/README.md) into descriptors. `byg api inspect` reports the descriptor digest, rule revision, messages, resources, methods, routes and known violations. The bootstrap checks selected Get and List declarations, field behavior, version prefixes, resource patterns, HTTP bindings and pagination. It currently expects both methods on the same service for ordinary collections. The supported patterns alternate collections and IDs. Unsupported forms still need review.
+
+`byg api request` builds a binary Connect request from a supported GET path. `byg api test` exercises a typed Get handler and compares three execution modes before serializing its response. The [integration tests](../bootstrap/tests/conformance/api.rs) include independent wire expectations, typed failures and invalid inputs. This leaves real transports, authorization, persistence, runtime pagination and independent client conformance unverified.
+
+`byg api changes` compares descriptor snapshots. It flags removals, renumbering, type changes, new required inputs on existing messages and changes to existing routes or signatures. It cannot infer behavioral compatibility. Reports and generated Markdown retain an incomplete status. `byg api check` always returns a nonzero exit, including BYG5001 when the available checks find no violations.
+
+The external tool checks below remain necessary. On the ticket fixture, Buf's default `RPC_RESPONSE_STANDARD_NAME` rule expects `GetTicketResponse`. [AIP-131](https://google.aip.dev/131) requires `Ticket` directly. The fixture keeps the AIP shape. The tool conflict remains unresolved and no rule has been disabled.
 
 ## What a passing result means
 

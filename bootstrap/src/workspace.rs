@@ -186,7 +186,13 @@ pub fn output(path: &Path, kind: &str) -> Result<PathBuf> {
     }
     Ok(dir)
 }
-fn update(path: &Path, text: &str, check: bool) -> Result<Value> {
+pub(crate) fn update(path: &Path, text: &str, check: bool) -> Result<Value> {
+    if path.is_symlink() {
+        return Err(Diagnostic::new(
+            "BYG4004",
+            "refusing to overwrite a symbolic link",
+        ));
+    }
     if fs::read_to_string(path).ok().as_deref() == Some(text) {
         return Ok(json!({"artifact":path,"changed":false}));
     }
@@ -194,12 +200,6 @@ fn update(path: &Path, text: &str, check: bool) -> Result<Value> {
         return Err(Diagnostic::new(
             "BYG4005",
             format!("{} needs regeneration", path.display()),
-        ));
-    }
-    if path.is_symlink() {
-        return Err(Diagnostic::new(
-            "BYG4004",
-            "refusing to overwrite a symbolic link",
         ));
     }
     let dir = path
@@ -250,7 +250,11 @@ pub fn discover(
         let kind = entry.file_type()?;
         let name = entry.file_name();
         if kind.is_symlink()
-            && (dir != root || matches!(name.to_str(), Some("services" | "packages" | "api")))
+            && (dir != root
+                || matches!(
+                    name.to_str(),
+                    Some("services" | "packages" | "api" | "contracts")
+                ))
         {
             return Err(Diagnostic::new(
                 "BYG4007",
@@ -258,7 +262,12 @@ pub fn discover(
             ));
         }
         if kind.is_dir() {
-            if dir == root && !matches!(name.to_str(), Some("services" | "packages" | "api")) {
+            if dir == root
+                && !matches!(
+                    name.to_str(),
+                    Some("services" | "packages" | "api" | "contracts")
+                )
+            {
                 continue;
             }
             if name == ".byg" {
@@ -272,13 +281,15 @@ pub fn discover(
             }
             discover(root, &path, groups)?;
         } else if path.extension().is_some_and(|s| s == "proto") {
-            return Err(Diagnostic::new(
-                "BYG5001",
-                format!(
-                    "{} requires API conformance evidence unavailable in the bootstrap compiler",
-                    path.display()
-                ),
-            ));
+            let scope = dir
+                .strip_prefix(root)
+                .ok()
+                .and_then(|path| path.iter().next());
+            let api_root = match scope.and_then(|name| name.to_str()) {
+                Some(name @ ("api" | "contracts")) => root.join(name),
+                _ => dir.to_owned(),
+            };
+            return Err(crate::api::gate(&api_root));
         } else if path.extension().is_some_and(|s| s == "byg") && name != ".byg" {
             if !kind.is_file() {
                 return Err(Diagnostic::new(

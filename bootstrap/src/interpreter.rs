@@ -80,6 +80,13 @@ impl<'a> Interpreter<'a> {
         };
         Ok(value.to_string())
     }
+    pub fn matches_resource(&mut self, name: &str, shape: &str) -> Result<bool> {
+        self.invoke(
+            "matches_resource",
+            &[Value::Text(name.into()), Value::Text(shape.into())],
+        )
+        .map(|value| value.scalar() == 1)
+    }
     pub fn operator_rank(&mut self, operator: &str) -> Result<i64> {
         self.invoke("rank", &[Value::Text(operator.into())])
             .map(Value::scalar)

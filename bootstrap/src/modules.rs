@@ -10,6 +10,7 @@ fn standard(name: &str) -> Result<Program> {
     let source = match name {
         "standard.numbers" => include_str!("../../standard/numbers/numbers.byg"),
         "standard.text" => include_str!("../../standard/text/text.byg"),
+        "standard.resources" => include_str!("../../standard/resources/resources.byg"),
         "standard.utf8" => include_str!("../../runtime/utf8.byg"),
         _ => {
             return Err(vec![Diagnostic::new(

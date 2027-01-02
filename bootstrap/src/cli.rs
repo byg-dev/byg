@@ -9,6 +9,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const HELP: &str = "Byg · native bootstrap
+  byg api inspect DIR                 inspect Protobuf descriptors and HTTP bindings
+  byg api request DIR PATH            preview a Get as a Connect request offline
+  byg api test DIR FILE PATH          test a Get handler offline in all three modes
+  byg api changes BEFORE AFTER        compare two Protobuf source directories
+  byg api check DIR [--against BASE]  report API violations and missing evidence
+  byg api docs DIR [--check]          generate or verify a Markdown API reference
   byg doctor                          verify the workspace lock and native toolchain
   byg lock [--check]                  pin or verify project inputs and tool binaries
   byg init [--dry-run]                create a standalone program here
@@ -67,6 +73,53 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
         return Err(vec![usage("program arguments require run or interpret")]);
     }
     let inputs = inputs.unwrap_or_default();
+    if cmd == "api" {
+        if let ["api", "changes", before, after] | ["api", "check", after, "--against", before] =
+            args.as_slice()
+        {
+            if [before, after]
+                .iter()
+                .any(|path| path.starts_with('-') || path.is_empty())
+            {
+                return Err(vec![usage("expected two Protobuf directories")]);
+            }
+            return crate::api::compare(Path::new(before), Path::new(after), args[1] == "check");
+        }
+        if let ["api", "test", root, file, path] = args.as_slice() {
+            if root.starts_with('-')
+                || root.is_empty()
+                || file.starts_with('-')
+                || !file.ends_with(".byg")
+                || !path.starts_with('/')
+            {
+                return Err(vec![usage(
+                    "expected api test DIR HANDLER.byg /VERSION/COLLECTION/ID",
+                )]);
+            }
+            return crate::api::request(Path::new(root), path, Some(Path::new(file)));
+        }
+        if let ["api", "request", root, path] = args.as_slice() {
+            if root.starts_with('-') || root.is_empty() || !path.starts_with('/') {
+                return Err(vec![usage(
+                    "expected api request DIR /VERSION/COLLECTION/ID",
+                )]);
+            }
+            return crate::api::request(Path::new(root), path, None);
+        }
+        let (action, root, check) = match args.as_slice() {
+            ["api", action @ ("inspect" | "check" | "docs"), root] => (*action, *root, false),
+            ["api", "docs", root, "--check"] => ("docs", *root, true),
+            _ => {
+                return Err(vec![usage(
+                    "expected an API command with its required arguments",
+                )]);
+            }
+        };
+        if root.starts_with('-') || root.is_empty() {
+            return Err(vec![usage("expected a Protobuf directory")]);
+        }
+        return crate::api::run(action, Path::new(root), check);
+    }
     if cmd == "doctor" {
         if args != ["doctor"] {
             return Err(vec![usage("expected doctor with no arguments")]);
@@ -340,10 +393,7 @@ fn sources(dir: &Path) -> Result<Vec<PathBuf>> {
         let entry = entry?;
         let path = entry.path();
         if path.extension().is_some_and(|ext| ext == "proto") {
-            return Err(Diagnostic::new(
-                "BYG5001",
-                "Protobuf inputs require unavailable API evidence",
-            ));
+            return Err(crate::api::gate(dir));
         }
         if path.extension().is_some_and(|ext| ext == "byg") {
             if !entry.file_type()?.is_file() {
