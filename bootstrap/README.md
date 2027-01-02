@@ -122,7 +122,7 @@ Keep one statement per line and indent by four spaces. Rejected programs exit wi
 
 ### Rebuild the LLVM emitter with Byg
 
-From the repository root, build the compiler once with the Rust seed. Then use that executable to compile the emitter's complete Byg source. The rebuilt executable compiles the same source again. [The rebuild script](../compiler/rebuild.sh) compares the two LLVM modules byte for byte and exits on any difference.
+From the repository root, build the compiler once with the Rust seed. Then use that executable to compile the emitter's complete Byg source. The rebuilt executable compiles the same source again. [The rebuild script](../compiler/rebuild.sh) compares the LLVM modules, object files and native executables byte for byte. It exits on any difference. Each comparison uses one host and toolchain. Different targets have different binaries.
 
 ```sh
 byg build compiler/services/emit --release
@@ -134,7 +134,7 @@ clang -Wno-override-module -O3 "$work/availability.ll" -o "$work/availability"
 "$work/availability"
 ```
 
-Expect `Sold out`. The two modules are `first.ll` and `second.ll` in the new rebuild directory. The script assembles a single source argument from the compiler, its two packages and three standard modules in a fixed order. It rejects unfamiliar imports. This step is specific to the emitter and subject to the host's command argument size limit. The workspace loader, CLI, incremental checks and reference interpreter still use Rust.
+Expect `Sold out`. The `first/` and `second/` directories each contain `emitter.ll`, `emitter.o` and `emitter`. The script assembles a single source argument from the compiler, its two packages and three standard modules in a fixed order. It rejects unfamiliar imports. This step is specific to the emitter and subject to the host's command argument size limit. The workspace loader, CLI, incremental checks and reference interpreter still use Rust.
 
 Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted, seed-built and rebuilt emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs the text and number libraries and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 

@@ -26,7 +26,24 @@ mkdir "$out"
 ) > "$out/emitter.byg"
 
 source_text=$(cat "$out/emitter.byg")
-"$seed" "$source_text" > "$out/first.ll"
-clang -Wno-override-module -O0 "$out/first.ll" -o "$out/emitter"
-"$out/emitter" "$source_text" > "$out/second.ll"
-cmp "$out/first.ll" "$out/second.ll"
+# Keep input, object and executable names identical in separate directories.
+# A random temporary object name can change the linked Mach-O UUID.
+build_emitter() (
+    cd "$1"
+    clang -Wno-override-module -O0 -c emitter.ll -o emitter.o
+    clang emitter.o -o emitter
+)
+
+mkdir "$out/first" "$out/second"
+"$seed" "$source_text" > "$out/first/emitter.ll"
+build_emitter "$out/first"
+"$out/first/emitter" "$source_text" > "$out/second/emitter.ll"
+cmp "$out/first/emitter.ll" "$out/second/emitter.ll"
+build_emitter "$out/second"
+cmp "$out/first/emitter.o" "$out/second/emitter.o"
+cmp "$out/first/emitter" "$out/second/emitter"
+
+# Keep the original entry points for callers of this script.
+cp "$out/first/emitter.ll" "$out/first.ll"
+cp "$out/second/emitter.ll" "$out/second.ll"
+cp "$out/second/emitter" "$out/emitter"
