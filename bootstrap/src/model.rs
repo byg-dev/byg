@@ -7,6 +7,8 @@ use std::rc::Rc;
 pub struct Diagnostic {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<Box<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport: Option<Box<serde_json::Value>>,
     #[serde(skip)]
     pub failure: Option<Failure>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -22,6 +24,7 @@ impl Diagnostic {
     pub fn new(id: &'static str, message: impl Into<String>) -> Self {
         Self {
             status: None,
+            transport: None,
             failure: None,
             hint: crate::explain::guidance(id),
             id,

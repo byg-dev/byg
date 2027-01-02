@@ -2,6 +2,20 @@
 use serde_json::Value;
 use std::fmt::Write as _;
 
+pub(crate) fn transport_summary(data: &Value) -> Option<String> {
+    let mut line = format!("Loopback {}", data["version"].as_str()?);
+    for exchange in data["exchanges"].as_array()? {
+        write!(
+            line,
+            " · {} {}",
+            exchange["protocol"].as_str()?,
+            exchange["httpStatus"].as_u64()?
+        )
+        .ok()?;
+    }
+    Some(line)
+}
+
 pub(crate) fn render(data: &Value) -> Option<String> {
     let mut text = String::new();
     if let Some(methods) = data["methods"].as_array() {
@@ -98,11 +112,11 @@ pub(crate) fn render(data: &Value) -> Option<String> {
             .ok()?;
         }
     }
-    write!(
-        text,
-        "\nOffline · API conformance {}",
-        data["conformance"].as_str()?
-    )
-    .ok()?;
+    if let Some(transport) = data.get("transport") {
+        writeln!(text, "\n{}", transport_summary(transport)?).ok()?;
+    } else {
+        text.push_str("\nOffline · ");
+    }
+    write!(text, "API conformance {}", data["conformance"].as_str()?).ok()?;
     Some(text)
 }

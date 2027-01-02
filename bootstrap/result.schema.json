@@ -3,6 +3,36 @@
   "title": "Byg bootstrap command result v1",
   "type": "object",
   "required": ["schemaVersion", "command", "scope", "ok", "exitCode", "diagnostics", "result"],
+  "$defs": {
+    "exchange": {
+      "type": "object",
+      "required": ["protocol", "httpStatus", "contentType"],
+      "properties": {
+        "protocol": {"type": "string"},
+        "httpStatus": {"type": "integer", "minimum": 100, "maximum": 599},
+        "contentType": {"enum": ["application/json", "application/proto"]},
+        "body": {"type": "object"}
+      }
+    },
+    "transport": {
+      "type": "object",
+      "required": ["mode", "version", "exchanges"],
+      "properties": {
+        "mode": {"const": "loopback"},
+        "version": {"const": "HTTP/1.1"},
+        "exchanges": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "prefixItems": [
+            {"$ref": "#/$defs/exchange", "properties": {"protocol": {"const": "rest"}}},
+            {"$ref": "#/$defs/exchange", "properties": {"protocol": {"const": "connect-json"}}},
+            {"$ref": "#/$defs/exchange", "properties": {"protocol": {"const": "connect-proto"}}}
+          ]
+        }
+      }
+    }
+  },
   "properties": {
     "schemaVersion": {"const": 1},
     "command": {"type": "string"},
@@ -20,12 +50,16 @@
           "hint": {"type":"string"},
           "file": {"type":"string"},
           "status": {"type":"object","required":["code","message","details"]},
+          "transport": {"$ref": "#/$defs/transport"},
           "line": {"type": "integer", "minimum": 0},
           "column": {"type": "integer", "minimum": 0}
         }
       }
     },
-    "result": {"type": ["object", "null"]}
+    "result": {
+      "type": ["object", "null"],
+      "properties": {"transport": {"$ref": "#/$defs/transport"}}
+    }
   },
   "if": {"properties": {"ok": {"const": true}}},
   "then": {"properties": {"exitCode": {"const": 0}, "diagnostics": {"maxItems": 0}, "result": {"type": "object"}}},

@@ -3,6 +3,8 @@
 use crate::model::Diagnostic;
 use serde::Serialize;
 
+pub(crate) const DOMAIN: &str = "runtime.byg.dev";
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[repr(i32)]
 pub enum Failure {
@@ -74,7 +76,7 @@ impl Failure {
         diagnostic.status = Some(Box::new(serde_json::json!({
             "code":code, "message":message, "details":[{
                 "@type":"type.googleapis.com/google.rpc.ErrorInfo",
-                "domain":"runtime.byg.dev","reason":reason,"metadata":{}
+                "domain":DOMAIN,"reason":reason,"metadata":{}
             }]
         })));
         diagnostic

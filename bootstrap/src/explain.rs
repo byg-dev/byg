@@ -119,6 +119,12 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         "BYG5004" => {
             "Provide a standalone, pure Get handler. Return the requested resource with the exact descriptor fields."
         }
+        "BYG5005" => {
+            "Compare the HTTP status, message and ErrorInfo with the reference result. Check the request binding and field types."
+        }
+        "BYG9010" => {
+            "Check that local TCP sockets are available and the native test can finish within the time limit."
+        }
         "BYG5122" => "Use a string name with IDENTIFIER on the resource (AIP-122).",
         "BYG5123" => "Check the resource type, singular, plural and patterns against AIP-123.",
         "BYG5127" => {

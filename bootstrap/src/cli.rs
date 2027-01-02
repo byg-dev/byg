@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 const HELP: &str = "Byg · native bootstrap
   byg api inspect DIR                 inspect Protobuf descriptors and HTTP bindings
   byg api request DIR PATH            preview a Get as a Connect request offline
-  byg api test DIR FILE PATH          test a Get handler offline in all three modes
+  byg api test DIR FILE PATH [--loopback]  compare a Get handler across three engines
   byg api changes BEFORE AFTER        compare two Protobuf source directories
   byg api check DIR [--against BASE]  report API violations and missing evidence
   byg api docs DIR [--check]          generate or verify a Markdown API reference
@@ -53,18 +53,20 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         .filter(|a| *a != "--json")
         .collect();
     if args == ["help", "api"] || (args.first() == Some(&"api") && args.contains(&"--help")) {
-        const API_HELP: &str = "byg api · offline Protobuf tools
+        const API_HELP: &str = "byg api · Protobuf tools
 
   byg api inspect contracts                     List methods, bindings and findings
   byg api request contracts /v1/tickets/seat-4   Preview wire bytes and handler types
   byg api test contracts get.byg /v1/tickets/seat-4
       Run a trusted Get handler in the interpreter and two temporary native builds.
+  byg api test contracts get.byg /v1/tickets/seat-4 --loopback
+      Also verify REST and unary Connect JSON and Protobuf over local HTTP.
   byg api docs contracts                        Write contracts/.byg/docs/api.md
   byg api docs contracts --check                Report drift without writing
   byg api changes previous contracts            Compare snapshots for review
   byg api check contracts [--against previous]   Reject violations and incomplete evidence
 
-Each directory is a local Protobuf import root. No network calls.
+Each directory is a local Protobuf import root. Only --loopback opens local sockets.
 The bootstrap lacks full conformance evidence, so api check always rejects.
 Use --json for one v1 result. Exit 0 success, 1 rejection, 2 usage, 3 tool error, 130 interrupted.";
         return Ok(json!({"text":API_HELP}));
@@ -103,8 +105,24 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
             }
             return crate::api::compare(Path::new(before), Path::new(after), args[1] == "check");
         }
-        if let ["api", "test", root, file, path] = args.as_slice() {
-            if root.starts_with('-')
+        if let ["api", "test", rest @ ..] = args.as_slice() {
+            let mode = if rest.contains(&"--loopback") {
+                crate::api::TestMode::Loopback
+            } else {
+                crate::api::TestMode::Offline
+            };
+            let positional = rest
+                .iter()
+                .copied()
+                .filter(|arg| *arg != "--loopback")
+                .collect::<Vec<_>>();
+            let [root, file, path] = positional.as_slice() else {
+                return Err(vec![usage(
+                    "expected api test DIR HANDLER.byg /VERSION/COLLECTION/ID [--loopback]",
+                )]);
+            };
+            if rest.len() > 4
+                || root.starts_with('-')
                 || root.is_empty()
                 || file.starts_with('-')
                 || !file.ends_with(".byg")
@@ -114,7 +132,7 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
                     "expected api test DIR HANDLER.byg /VERSION/COLLECTION/ID",
                 )]);
             }
-            return crate::api::request(Path::new(root), path, Some(Path::new(file)));
+            return crate::api::request(Path::new(root), path, Some((Path::new(file), mode)));
         }
         if let ["api", "request", root, path] = args.as_slice() {
             if root.starts_with('-') || root.is_empty() || !path.starts_with('/') {

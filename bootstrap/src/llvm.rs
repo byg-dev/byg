@@ -1086,6 +1086,15 @@ pub fn compile(ir: &str, path: &Path, optimization: &str) -> Result<()> {
     Ok(())
 }
 pub fn execute(path: &Path, ty: &Type, inputs: &[String]) -> Result<serde_json::Value> {
+    execute_until(path, ty, inputs, None)
+}
+
+pub fn execute_until(
+    path: &Path,
+    ty: &Type,
+    inputs: &[String],
+    deadline: Option<std::time::Instant>,
+) -> Result<serde_json::Value> {
     use std::io::{Read, Seek};
     use std::process::Stdio;
     // A file avoids blocking a child that writes more than the pipe capacity.
@@ -1098,6 +1107,14 @@ pub fn execute(path: &Path, ty: &Type, inputs: &[String]) -> Result<serde_json::
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
+        }
+        if deadline.is_some_and(|end| std::time::Instant::now() >= end) {
+            let _ = child.kill();
+            child.wait()?;
+            return Err(Diagnostic::new(
+                "BYG9010",
+                "native handler exceeded the loopback deadline",
+            ));
         }
         if crate::cancelled() {
             let _ = child.kill();

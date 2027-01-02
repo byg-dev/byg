@@ -1,14 +1,15 @@
-//! Offline contract inspection. Only a complete evidence set can admit a build.
+//! Descriptor inspection and isolated handler verification. Only a complete evidence set can admit a build.
 mod changes;
 mod display;
-pub(crate) use display::render;
 mod handler;
+mod loopback;
 mod request;
 mod rules;
 mod schema;
 
 use crate::model::{Diagnostic, Result};
 use crate::workspace;
+pub(crate) use display::{render, transport_summary};
 use protox::prost_reflect::{
     DynamicMessage, FieldDescriptor, Kind, MessageDescriptor, MethodDescriptor, Value,
 };
@@ -16,6 +17,12 @@ use serde::Serialize;
 use serde_json::json;
 use std::fmt::Write as _;
 use std::path::Path;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TestMode {
+    Offline,
+    Loopback,
+}
 
 const AIP_REVISION: &str = "b78e92a9bfdaa03013e32325ba84068ebc570cd8";
 
@@ -371,14 +378,14 @@ pub fn compare(
 pub fn request(
     root: &Path,
     path: &str,
-    handler: Option<&Path>,
+    handler: Option<(&Path, TestMode)>,
 ) -> std::result::Result<serde_json::Value, Vec<Diagnostic>> {
     let report = inspect(root).map_err(|error| vec![error])?;
     if !report.findings.is_empty() {
         return Err(report.findings);
     }
-    if let Some(file) = handler {
-        return handler::test(&report, file, path);
+    if let Some((file, mode)) = handler {
+        return handler::test(&report, file, path, mode);
     }
     request::preview(&report, path).map_err(|error| vec![error])
 }

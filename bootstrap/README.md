@@ -287,7 +287,28 @@ The [binding generator](../compiler/packages/bindings/get.byg) is written in Byg
 
 The handler file stands alone and can use embedded standard modules. Name the function with `get` followed by each capital in the resource name lowercased and prefixed by an underscore. The adapter reserves `main`, `byg_frame`, `byg_boolean` and the standard number functions. It accepts a proto3 request with just a string `name` and a flat resource with implicit-presence `string`, `bool`, `int32` or `int64` fields in field-number order. The business function must be pure and return the requested resource name. BYG5004 reports unsupported shapes or mismatches. JSON uses strings for 64-bit integers. Paths currently require lower-case label IDs and exclude query parameters and percent encoding.
 
-`byg api docs` writes `contracts/.byg/docs/api.md` for this example. `--check` reports drift without writing. To compare versions, run `byg api changes previous/contracts contracts --json`. A change without a known break still needs review. `byg api check contracts --against previous/contracts` reports known incompatible changes as BYG5180. [Full API verification](../docs/API_CONFORMANCE.md) remains incomplete. No command here starts a server or admits a service build.
+`byg api docs` writes `contracts/.byg/docs/api.md` for this example. `--check` reports drift without writing. To compare versions, run `byg api changes previous/contracts contracts --json`. A change without a known break still needs review. `byg api check contracts --against previous/contracts` reports known incompatible changes as BYG5180. [Full API verification](../docs/API_CONFORMANCE.md) remains incomplete. These commands stay offline and cannot admit a service build.
+
+### Verify a Get handler over local HTTP
+
+Use the same schema and handler as above. Add `--loopback` to send three HTTP requests after the offline checks agree.
+
+```sh
+byg api test contracts handler.byg /v1/tickets/seat-4 --loopback
+byg api test contracts handler.byg /v1/tickets/seat-5 --loopback --json
+```
+
+The first command reports the following line.
+
+```text
+Loopback HTTP/1.1 · rest 200 · connect-json 200 · connect-proto 200
+```
+
+Each request runs the optimized native handler again. Byg compares the REST GET and both unary Connect POST responses with the interpreter. It checks status, media type and the decoded resource or declared failure. The second command reports HTTP 404 in all three exchanges and still exits 1 because the handler returned `NotFound`. REST uses a numeric HTTP code and symbolic status. Connect returns JSON errors even for Protobuf requests.
+
+With `--json`, read `result.transport.exchanges` on success or `diagnostics[0].transport.exchanges` for a verified handler failure. BYG5005 signals a disagreement. BYG9010 covers a failed exchange or timeout. The ten-second deadline covers the HTTP phase only.
+
+The test opens a temporary listener on `127.0.0.1`, checks that both socket endpoints match its own client and closes the listener before handling requests. It uses Hyper on Tokio for HTTP/1.1, the pinned ConnectRPC crates for protocol detection and errors, and prost-reflect for Protobuf JSON. It cannot serve external clients or authorize a service build.
 
 ### Compare checked source
 

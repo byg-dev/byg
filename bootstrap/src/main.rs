@@ -94,6 +94,9 @@ fn main() -> ExitCode {
                 .map(|p| format!("{}:", p.display()))
                 .unwrap_or_default();
             eprintln!("{} at {file}{}:{}  {}", e.id, e.line, e.column, e.message);
+            if let Some(summary) = e.transport.as_deref().and_then(api::transport_summary) {
+                eprintln!("  {summary}");
+            }
             if let Some(hint) = e.hint {
                 eprintln!("  {hint}");
             }

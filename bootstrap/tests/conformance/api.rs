@@ -415,6 +415,41 @@ fn handler_checks_the_actual_contract_and_preserves_utf8() {
         report["result"]["response"]["message"],
         json!({"name":"tickets/seat-4","displayName":"Å:1\n","active":true,"seats":4,"total":"9007199254740993"})
     );
+    let live = invoke(
+        d,
+        &[
+            "api",
+            "test",
+            "--loopback",
+            "contracts",
+            "handler.byg",
+            "/v1/tickets/seat-4",
+        ],
+        0,
+    );
+    assert_eq!(live["result"]["response"], report["result"]["response"]);
+
+    let defaults = HANDLER.replace(
+        "name = request.name)",
+        r#"name = request.name, display_name = "", active = false, seats = 0, total = 0)"#,
+    );
+    fs::write(d.join("handler.byg"), defaults).expect("default values");
+    let empty = invoke(
+        d,
+        &[
+            "api",
+            "test",
+            "--loopback",
+            "contracts",
+            "handler.byg",
+            "/v1/tickets/seat-4",
+        ],
+        0,
+    );
+    assert_eq!(
+        empty["result"]["response"]["message"],
+        json!({"name":"tickets/seat-4"})
+    );
 }
 
 #[test]
@@ -524,4 +559,123 @@ fn offline_help_and_terminal_output_explain_the_verification_scope() {
     assert!(
         terminal(&["api", "changes", "contracts", "contracts"]).contains("Contract changes · 0")
     );
+}
+
+#[test]
+fn loopback_exercises_one_native_get_through_three_http_encodings() {
+    let dir = fixture();
+    let d = dir.path();
+    fs::write(d.join("handler.byg"), HANDLER).expect("handler");
+    let run = |path: &str, exit| {
+        invoke(
+            d,
+            &[
+                "api",
+                "test",
+                "contracts",
+                "handler.byg",
+                path,
+                "--loopback",
+            ],
+            exit,
+        )
+    };
+    let response = run("/v1/tickets/seat-4", 0);
+    let result = &response["result"];
+    assert_eq!(result["conformance"], "incomplete");
+    assert_eq!(
+        result["response"]["message"],
+        json!({"name":"tickets/seat-4"})
+    );
+    assert_eq!(
+        result["transport"],
+        json!({
+            "mode":"loopback","version":"HTTP/1.1","exchanges":[
+                {"protocol":"rest","httpStatus":200,"contentType":"application/json"},
+                {"protocol":"connect-json","httpStatus":200,"contentType":"application/json"},
+                {"protocol":"connect-proto","httpStatus":200,"contentType":"application/proto"}
+            ]
+        })
+    );
+    let missing = run("/v1/tickets/seat-5", 1);
+    let error = &missing["diagnostics"][0];
+    assert_eq!(error["id"], "BYG3011");
+    assert_eq!(error["status"]["code"], 5);
+    let calls = error["transport"]["exchanges"]
+        .as_array()
+        .expect("transport exchanges");
+    assert_eq!(calls.len(), 3);
+    for call in calls {
+        assert_eq!(call["httpStatus"], 404);
+        assert_eq!(call["contentType"], "application/json");
+    }
+    let rest = &calls[0]["body"]["error"];
+    assert_eq!(rest["code"], 404);
+    assert_eq!(rest["status"], "NOT_FOUND");
+    assert_eq!(rest["details"], error["status"]["details"]);
+    // protoc --encode=google.rpc.ErrorInfo and unpadded standard base64.
+    for call in &calls[1..] {
+        assert_eq!(call["body"]["code"], "not_found");
+        assert_eq!(
+            call["body"]["details"],
+            json!([{
+                "type":"google.rpc.ErrorInfo",
+                "value":"CglOT1RfRk9VTkQSD3J1bnRpbWUuYnlnLmRldg"
+            }])
+        );
+    }
+    assert!(
+        test_get(d, "/v1/tickets/seat-4", 0)["result"]
+            .get("transport")
+            .is_none()
+    );
+    assert_eq!(
+        run("/v1/tickets/INVALID", 1)["diagnostics"][0]["id"],
+        "BYG5003"
+    );
+    assert_eq!(
+        invoke(d, &["api", "check", "contracts"], 1)["diagnostics"][0]["id"],
+        "BYG5001"
+    );
+    assert!(!d.join(".byg/bin").exists());
+}
+
+#[test]
+fn loopback_rejects_bad_options_and_unsupported_handler_shapes_before_execution() {
+    let dir = fixture();
+    let d = dir.path();
+    let args = [
+        "api",
+        "test",
+        "--loopback",
+        "contracts",
+        "handler.byg",
+        "/v1/tickets/seat-4",
+    ];
+    fs::write(d.join("handler.byg"), HANDLER).expect("handler");
+    let mut bad = args.to_vec();
+    bad.push("--loopback");
+    invoke(d, &bad, 2);
+    invoke(
+        d,
+        &[
+            "api",
+            "request",
+            "contracts",
+            "/v1/tickets/seat-4",
+            "--loopback",
+        ],
+        2,
+    );
+    fs::write(
+        d.join(FILE),
+        TICKETS.replace(
+            "IDENTIFIER];",
+            "IDENTIFIER];\n  repeated string notes = 2 [(google.api.field_behavior) = OPTIONAL];",
+        ),
+    )
+    .expect("unsupported field");
+    let rejection = invoke(d, &args, 1);
+    assert_eq!(rejection["diagnostics"][0]["id"], "BYG5004");
+    assert!(rejection["diagnostics"][0].get("transport").is_none());
 }

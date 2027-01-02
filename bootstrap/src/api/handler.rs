@@ -1,6 +1,6 @@
 //! Exercise one unary Get in isolation. Only descriptor identifiers enter source.
 //! The request itself always travels as data, including on a cache hit.
-use super::{Report, request};
+use super::{Report, TestMode, loopback, request};
 use crate::cache::Cache;
 use crate::interpreter::Interpreter;
 use crate::model::{Diagnostic, Program, Result, Type};
@@ -151,12 +151,13 @@ fn program(
     Ok(p)
 }
 
-fn execute(
-    p: &Program,
-    graph: &check::Graph,
-    cache: &Cache,
-    name: &str,
-) -> Result<(Json, Vec<Json>)> {
+struct Run {
+    reference: Result<Json>,
+    builds: Vec<Json>,
+    directory: tempfile::TempDir,
+}
+
+fn execute(p: &Program, graph: &check::Graph, cache: &Cache, name: &str) -> Result<Run> {
     let args = [name.to_owned()];
     let reference = match Interpreter::new(p).main_value(&args) {
         Err(error) if error.failure.is_none() => return Err(error),
@@ -180,43 +181,44 @@ fn execute(
             }
         }
     }
-    Ok((reference?, builds))
+    Ok(Run {
+        reference,
+        builds,
+        directory: tmp,
+    })
 }
 
-fn decode(output: &MessageDescriptor, mut frames: &str, name: &str) -> Result<Json> {
+pub(super) fn decode(
+    output: &MessageDescriptor,
+    mut frames: &str,
+    name: &str,
+) -> Result<DynamicMessage> {
     let malformed = || invalid("invalid response from generated Get adapter");
     let mut message = DynamicMessage::new(output.clone());
-    let mut fields = serde_json::Map::new();
     for field in output.fields() {
         let (size, rest) = frames.split_once(':').ok_or_else(malformed)?;
         let (text, tail) = rest
             .split_at_checked(size.parse().map_err(|_| malformed())?)
             .ok_or_else(malformed)?;
         frames = tail;
-        let (value, json) = match field.kind() {
-            Kind::String => (Value::String(text.into()), json!(text)),
-            Kind::Bool => {
-                let flag: bool = text.parse().map_err(|_| malformed())?;
-                (Value::Bool(flag), json!(flag))
-            }
-            Kind::Int32 => {
-                let number: i32 = text
-                    .parse()
-                    .map_err(|_| invalid(format!("{} exceeds int32 range", field.full_name())))?;
-                (Value::I32(number), json!(number))
-            }
-            Kind::Int64 => (
-                Value::I64(text.parse().map_err(|_| malformed())?),
-                json!(text),
+        let value = match field.kind() {
+            Kind::String => Value::String(text.into()),
+            Kind::Bool => Value::Bool(text.parse().map_err(|_| malformed())?),
+            Kind::Int32 => Value::I32(
+                text.parse()
+                    .map_err(|_| invalid(format!("{} exceeds int32 range", field.full_name())))?,
             ),
+            Kind::Int64 => Value::I64(text.parse().map_err(|_| malformed())?),
             _ => return Err(malformed()),
         };
+        // A decoded proto3 response omits implicit defaults. Keep the
+        // reference message in the same form for both JSON and binary.
+        if !field.supports_presence() && value.is_default_for_field(&field) {
+            continue;
+        }
         message
             .try_set_field(&field, value)
             .map_err(|_| malformed())?;
-        if message.has_field(&field) {
-            fields.insert(field.json_name().to_owned(), json);
-        }
     }
     if !frames.is_empty() {
         return Err(malformed());
@@ -224,15 +226,14 @@ fn decode(output: &MessageDescriptor, mut frames: &str, name: &str) -> Result<Js
     if super::string(&message, "name") != name {
         return Err(invalid("Get returned a different resource name"));
     }
-    Ok(
-        json!({"type":output.full_name(),"message":fields,"bodyHex":request::hex(&message.encode_to_vec())}),
-    )
+    Ok(message)
 }
 
 pub(super) fn test(
     report: &Report,
     file: &Path,
     path: &str,
+    mode: TestMode,
 ) -> std::result::Result<Json, Vec<Diagnostic>> {
     let (rpc, request) = request::bind(report, path).map_err(|e| vec![e])?;
     let input = request.descriptor();
@@ -250,12 +251,42 @@ pub(super) fn test(
     // Unrelated descriptor edits must not invalidate compiled functions.
     let cache = Cache::new("offline-get-v1".to_owned());
     let graph = check::analyze(&p, &cache)?;
-    let (value, builds) = execute(&p, &graph, &cache, &name).map_err(|e| vec![e])?;
-    let response =
-        decode(&output, value.as_str().unwrap_or_default(), &name).map_err(|e| vec![e])?;
-    Ok(
-        json!({"conformance":report.conformance,"descriptorSha256":report.descriptor_sha256,
+    let run = execute(&p, &graph, &cache, &name).map_err(|e| vec![e])?;
+    let outcome = run
+        .reference
+        .and_then(|value| decode(&output, value.as_str().unwrap_or_default(), &name));
+    let outcome = match outcome {
+        Err(error) if error.failure.is_none() => return Err(vec![error]),
+        other => other,
+    };
+    let transport = if mode == TestMode::Loopback {
+        let case = loopback::Case {
+            report,
+            rpc,
+            path,
+            input: &decoded,
+            output: &output,
+            executable: &run.directory.path().join("handler-O3"),
+        };
+        Some(case.verify(&outcome).map_err(|e| vec![e])?)
+    } else {
+        None
+    };
+    let message = match outcome {
+        Ok(value) => value,
+        Err(mut error) => {
+            error.transport = transport.map(Box::new);
+            return Err(vec![error]);
+        }
+    };
+    let mut result = json!({
+        "conformance":report.conformance,"descriptorSha256":report.descriptor_sha256,
         "method":rpc.name,"connectPath":rpc.connect_path,"requestBodyHex":request::hex(&bytes),
-        "response":response,"native":builds}),
-    )
+        "response":{"type":output.full_name(),"message":message,"bodyHex":request::hex(&message.encode_to_vec())},
+        "native":run.builds
+    });
+    if let Some(evidence) = transport {
+        result["transport"] = evidence;
+    }
+    Ok(result)
 }
