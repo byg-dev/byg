@@ -121,7 +121,7 @@
     },
     {
       "name": "support.function.byg",
-      "match": "\\b(byte_count|byte_at|count|slice|join|repeat|unix_seconds)(?=\\s*\\()"
+      "match": "\\b(byte_count|byte_at|count|slice|join|repeat|unix_seconds|read_input)(?=\\s*\\()"
     },
     {
       "name": "entity.name.type.byg",

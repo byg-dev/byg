@@ -118,12 +118,12 @@ Add [`--loopback`](../examples/admission#try-a-real-admission-locally) to the te
 
 ## Compile a program with a compiler written in Byg
 
-The [Byg compiler](../compiler/services/emit) accepts one source string and writes LLVM IR. It collects signatures before checking bodies, checks every return path and rejects recursive calls. Run this from the repository root.
+The [Byg compiler](../compiler/services/emit) takes a source string or `-` to read standard input and writes LLVM IR. It collects signatures before checking bodies, checks every return path and rejects recursive calls. Run this from the repository root.
 
 ```sh
 byg build compiler/services/emit --release
 out=compiler/services/emit/.byg
-"$out/bin/main" "$(cat examples/tickets.byg)" > "$out/answer.ll"
+"$out/bin/main" - < examples/tickets.byg > "$out/answer.ll"
 clang -Wno-override-module -O3 "$out/answer.ll" -o "$out/answer"
 "$out/answer"
 ```
@@ -133,7 +133,7 @@ The ticket program prints `42`. Try the same commands with [ticket availability]
 The inventory example spans three files. They share one namespace and have no imports, so you can pass them together. The resulting program checks the conservation of seats and prints `42`.
 
 ```sh
-"$out/bin/main" "$(cat examples/inventory/*.byg)" > "$out/inventory.ll"
+cat examples/inventory/*.byg | "$out/bin/main" - > "$out/inventory.ll"
 clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 "$out/inventory"
 ```
@@ -152,7 +152,7 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 | Arrays | Nonempty homogeneous literals, `repeat`, `count`, indexed iteration, checked reads and writes, parameters and returns |
 | Bounds | 256 functions, 1,024 distinct caller–callee pairs, 64 functions per call chain, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
 
-Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. Imports must be resolved before handing the emitter a single source string.
+Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45), exhausted text storage (46) and invalid standard input (47). An uncaught declared failure uses its own exit code from 65 through 74. Resolve imports before handing the emitter one compilation unit.
 
 ### Rebuild the LLVM emitter with Byg
 
@@ -163,12 +163,14 @@ byg build compiler/services/emit --release
 out=compiler/services/emit/.byg
 work=$(mktemp -d)
 sh compiler/rebuild.sh "$out/bin/main" "$work/rebuild"
-"$work/rebuild/emitter" "$(cat examples/availability.byg)" > "$work/availability.ll"
+"$work/rebuild/emitter" - < examples/availability.byg > "$work/availability.ll"
 clang -Wno-override-module -O3 "$work/availability.ll" -o "$work/availability"
 "$work/availability"
 ```
 
-Expect `Sold out`. The `first/` and `second/` directories each contain `emitter.ll`, `emitter.o` and `emitter`. The script assembles a single source argument from the compiler, its two packages and three standard modules in a fixed order. It rejects unfamiliar imports. This step is specific to the emitter and subject to the host's command argument size limit. The workspace loader, CLI, incremental checks and reference interpreter still use Rust.
+Expect `Sold out`. The `first/` and `second/` directories each contain `emitter.ll`, `emitter.o` and `emitter`. The script assembles one source file from the compiler, its two packages and three standard modules in a fixed order. It rejects unfamiliar imports. Both passes read that file through standard input, avoiding the host's command argument size limit. The workspace loader, CLI, incremental checks and reference interpreter still use Rust.
+
+To reproduce the transition from an older Byg emitter, first rebuild [the 256-function compiler](https://github.com/byg-dev/byg/tree/9e9a5dba07330f0e41c4370b39225e93a60e7b62). Use that binary with the rebuild script from [the intermediate compiler](https://github.com/byg-dev/byg/tree/a21fa658d5ce9688afe1ba2d7ad9e30dcc0c85f3), which implements `read_input()` while still accepting source as an argument. For the first upgrade to this revision only, run `sh compiler/rebuild.sh "$intermediate" "$work/upgrade" --argument-seed`. The first pass then uses an argument, the second uses standard input, and all three byte comparisons still apply.
 
 The emitter uses `Array<FunctionSpan, 256>` to carry each function’s header, body and end positions from [declaration parsing](../compiler/services/emit/declarations.byg) to [LLVM generation](../compiler/services/emit/body.byg). The signature table and the layout and effect table share a function index. Each record stays within the 1,024-slot limit that applies to user programs.
 

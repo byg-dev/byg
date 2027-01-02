@@ -32,6 +32,13 @@ function acyclic(size as Integer, offsets as Array<Integer, 257>, edges as Array
     return true
 
 function main(source as Text) returns Text
+    needs input
+    fails InvalidInput
+    if source == "-"
+        return compile(read_input())
+    return compile(source)
+
+function compile(source as Text) returns Text
     fails InvalidInput
     variable spans = repeat(FunctionSpan(header = 0, body = 0, end = 0), 256)
     variable context = Context(layouts = empty_layouts(), failures = repeat("", 256), capabilities = repeat("", 256))
@@ -77,11 +84,11 @@ function main(source as Text) returns Text
 function test_precedence() returns Bool
     fails InvalidInput
     let source = "function main() returns Integer\n    return 10 + 3 * -2"
-    let ir = main(source)
+    let ir = compile(source)
     return byte_count(ir) > 0
 
 function test_invalid_input() returns Bool
-    match attempt main("function main() returns Integer\n    return 1 + true")
+    match attempt compile("function main() returns Integer\n    return 1 + true")
         Success(code)
             return false
         InvalidInput

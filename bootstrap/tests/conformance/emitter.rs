@@ -398,6 +398,26 @@ fn compiler_limits(emitter: &Path) {
     let ir = String::from_utf8(accepted.stdout).expect("LLVM IR");
     assert!(ir.contains("call i64 @byg.f255()"));
     assert!(ir.contains("define i64 @byg.f255()"));
+    // Send a complete 256-function unit beyond Linux's common per-argument
+    // limit. A trailing declaration must still be parsed and rejected.
+    let mut large = format!("{source}# {}\n", "ø".repeat(70_000));
+    let stream = |bytes: &[u8]| {
+        Command::new(emitter)
+            .arg("-")
+            .stdin(super::input_file(bytes))
+            .output()
+            .expect("emit from stdin")
+    };
+    let streamed = stream(large.as_bytes());
+    assert!(streamed.status.success(), "{}", streamed.status);
+    assert!(streamed.stdout == ir.as_bytes(), "streamed IR differs");
+    large.push_str("function f256() returns Integer\n    return 1");
+    let overflow = stream(large.as_bytes());
+    assert_eq!(overflow.status.code(), Some(65));
+    assert!(overflow.stdout.is_empty());
+    let invalid = stream(b"#\xff");
+    assert_eq!(invalid.status.code(), Some(47));
+    assert!(invalid.stdout.is_empty());
     reject_module(emitter, &source.replacen("return 42", "return f64()", 1));
     reject_module(emitter, &source.replacen("return 42", "return f1()", 1));
     reject_module(emitter, &source.replace("return f255()", "return f256()"));

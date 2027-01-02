@@ -42,6 +42,7 @@ async function verify() {
   check('return join(["A", "B"])', "join", "support.function");
   check("needs clock", "needs", "storage.modifier");
   check("return unix_seconds()", "unix_seconds", "support.function");
+  check("return read_input()", "read_input", "support.function");
   check("use standard.text", "standard.text", "entity.name.namespace");
   check("match attempt charge(take account)", "take", "storage.modifier");
   check('return "A # B" # note', "# B", "string.quoted.double");
