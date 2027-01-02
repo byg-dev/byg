@@ -1,6 +1,6 @@
 # Build and test the Byg bootstrap
 
-From the repository root, install Rust through rustup and make Clang available on PATH. The toolchain file selects Rust 1.95.0. Clang consumes the LLVM IR directly and links the host executable.
+From the repository root, install Rust through rustup and make Clang available on PATH. The toolchain file selects Rust 1.95.0. Clang consumes the LLVM IR directly and links the host executable. The macOS and Linux test suites also require curl with Unix socket support for an independent HTTP client check.
 
 ```sh
 cargo build --release --locked
@@ -259,7 +259,7 @@ Use `byg inspect` with `symbol`, `callers`, `dependencies`, `effects` or `affect
 
 ### Test a Get handler offline
 
-Byg can bind an HTTP path to a unary Connect request using local Protobuf descriptors. The [ticket fixture](tests/conformance/api.rs) models a `Ticket` whose only field is its resource name. Run the complete example and its rejection cases from the repository root with `cargo test --locked --test conformance api::`.
+Byg can bind an HTTP path to a unary Connect request using local Protobuf descriptors. The [ticket fixture](tests/fixtures/ticket.rs) models a `Ticket` whose only field is its resource name. Run the complete example and its rejection cases from the repository root with `cargo test --locked --test conformance api::`.
 
 For the fixture's schema, this is the whole handler in `handler.byg`. Byg supplies both records. `byg api request` exposes the generated declarations in `result.handler.records` and the expected function header in `result.handler.signature` with `--json`. A null handler means the wire request is available but the adapter cannot represent its types.
 
@@ -309,6 +309,8 @@ Each request runs the optimized native handler again. Byg compares the REST GET 
 With `--json`, read `result.transport.exchanges` on success or `diagnostics[0].transport.exchanges` for a verified handler failure. BYG5005 signals a disagreement. BYG9010 covers a failed exchange or timeout. The ten-second deadline covers the HTTP phase only.
 
 The test opens a temporary listener on `127.0.0.1`, checks that both socket endpoints match its own client and closes the listener before handling requests. It uses Hyper on Tokio for HTTP/1.1, the pinned ConnectRPC crates for protocol detection and errors, and prost-reflect for Protobuf JSON. It cannot serve external clients or authorize a service build.
+
+To check the handler without using Byg's client, run `cargo test --locked curl_observes` on macOS or Linux. The test uses curl over a private Unix socket, sends six requests and checks the status, media type, payload and error details against fixed expectations.
 
 ### Compare checked source
 

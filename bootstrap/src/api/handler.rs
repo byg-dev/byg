@@ -94,7 +94,7 @@ pub(super) fn preview(input: &MessageDescriptor, output: &MessageDescriptor) -> 
     }
 }
 
-fn program(
+pub(super) fn program(
     file: &Path,
     input: &MessageDescriptor,
     output: &MessageDescriptor,

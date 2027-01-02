@@ -1,6 +1,8 @@
 //! Closed-loop HTTP tests. There is no address option or long-running server.
 //! Bind locally, verify both ends of a single connection, then drop the listener
 //! before HTTP parsing or business logic. Only the test client can submit work.
+#[cfg(all(test, unix))]
+mod interop;
 mod wire;
 
 use super::{Method, Report, handler};
