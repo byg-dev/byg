@@ -16,7 +16,7 @@ function empty_layouts() returns Layouts
 function record_type(name as Text) returns Text
     fails InvalidInput
     require name != "" and uppercase(byte_at(name, 0)) otherwise InvalidInput
-    require name != "Text" and name != "Bool" and name != "Integer" and name != "Array" otherwise InvalidInput
+    require name != "Text" and name != "Bool" and name != "Integer" and name != "Array" and name != "List" otherwise InvalidInput
     variable index = 1
     while index < byte_count(name)
         let byte = byte_at(name, index)
@@ -109,6 +109,12 @@ function resolve_layouts(layouts as Layouts) returns Layouts
                         let array = shape(ty)
                         set ty = array.item
                         set length = parse_integer(array.length)
+                    if starts_with(ty, "{")
+                        let item = list_item(ty)
+                        if starts_with(item, "%record.")
+                            let dependency = layout_index(layouts, item)
+                            require dependency >= 0 otherwise InvalidInput
+                            set ready = sizes[dependency] > 0
                     if starts_with(ty, "%record.")
                         let child = layout_index(layouts, ty)
                         require child >= 0 otherwise InvalidInput
@@ -135,6 +141,8 @@ function fits_layout(layouts as Layouts, item as Text, length as Integer) return
 
 function valid_type(layouts as Layouts, ty as Text) returns Bool
     fails InvalidInput
+    if starts_with(ty, "{")
+        return fits_layout(layouts, list_item(ty), 1)
     if starts_with(ty, "[")
         let array = shape(ty)
         return fits_layout(layouts, array.item, parse_integer(array.length))

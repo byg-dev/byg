@@ -31,6 +31,7 @@ type Layouts = BTreeMap<String, Layout>;
 fn elements(ty: &Type) -> (&Type, usize) {
     match ty {
         Type::Array(item, len) => (item, *len),
+        Type::List(item) => (item, 1),
         _ => (ty, 1),
     }
 }
@@ -43,9 +44,9 @@ fn check_array(
     column: usize,
 ) -> Result<()> {
     match item {
-        Type::Array(..) => Err(Diagnostic::new(
+        Type::Array(..) | Type::List(_) => Err(Diagnostic::new(
             "BYG2001",
-            "directly nested arrays are unsupported",
+            "directly nested collections are unsupported",
         )
         .at(row, column)),
         Type::Record(name) if layouts[name].slots * length > 1024 => Err(Diagnostic::new(
@@ -80,6 +81,24 @@ fn infer(
     let child = |expr| infer(expr, vars, p, layouts, row);
     let error = |msg: String| Diagnostic::new("BYG2001", msg).at(row, e.column);
     match &e.kind {
+        Kind::EmptyList(ty) => Ok(ty.clone()),
+        Kind::Call(n, args) if n == "append" => {
+            let [list, value] = args.as_slice() else {
+                return Err(error("append expects a list and a value".into()));
+            };
+            let Type::List(item) = child(list)? else {
+                return Err(error("append expects a list as its first argument".into()));
+            };
+            let found = child(value)?;
+            if found != *item {
+                return Err(Diagnostic::new(
+                    "BYG2001",
+                    format!("list expects {item}, received {found}"),
+                )
+                .at(row, value.column));
+            }
+            Ok(Type::List(item))
+        }
         Kind::Array(items) => {
             let item = child(&items[0])?;
             check_array(&item, items.len(), layouts, row, e.column)?;
@@ -96,8 +115,8 @@ fn infer(
             Ok(Type::Array(Box::new(item), items.len()))
         }
         Kind::Index(array, index) => {
-            let Type::Array(item, _) = child(array)? else {
-                return Err(error("indexing requires an array".into()));
+            let (Type::Array(item, _) | Type::List(item)) = child(array)? else {
+                return Err(error("indexing requires an array or list".into()));
             };
             if child(index)? != Type::Integer {
                 return Err(error("array index must be Integer".into()));
@@ -133,15 +152,15 @@ fn infer(
         }
         Kind::Call(n, args) if n == "join" => {
             if args.len() != 1
-                || !matches!(child(&args[0])?, Type::Array(item, _) if *item == Type::Text)
+                || !matches!(child(&args[0])?, Type::Array(item, _) | Type::List(item) if *item == Type::Text)
             {
-                return Err(error("join expects one array of Text".into()));
+                return Err(error("join expects one array or list of Text".into()));
             }
             Ok(Type::Text)
         }
         Kind::Call(n, args) if n == "count" => {
-            if args.len() != 1 || !matches!(child(&args[0])?, Type::Array(..)) {
-                return Err(error("count expects one array".into()));
+            if args.len() != 1 || !matches!(child(&args[0])?, Type::Array(..) | Type::List(_)) {
+                return Err(error("count expects one array or list".into()));
             }
             Ok(Type::Integer)
         }
@@ -441,6 +460,9 @@ fn check_block(
                         |message| Diagnostic::new("BYG2005", message).at(s.line, step.column());
                     ty = match step {
                         Projection::Index(_) => {
+                            if matches!(ty, Type::List(_)) {
+                                return Err(invalid("list elements are immutable".into()));
+                            }
                             let Type::Array(item, _) = ty else {
                                 return Err(invalid(format!("{ty} is not an array")));
                             };
@@ -529,8 +551,8 @@ fn check_block(
                 Type::Bool
             }
             Action::For(index, n, body) => {
-                let Type::Array(item, _) = found else {
-                    return Err(Diagnostic::new("BYG2005", "for requires an array")
+                let (Type::Array(item, _) | Type::List(item)) = found else {
+                    return Err(Diagnostic::new("BYG2005", "for requires an array or list")
                         .at(s.line, s.expr.column));
                 };
                 let mut scope = vars.clone();
@@ -585,10 +607,15 @@ fn block_calls(body: &[Statement], names: &mut BTreeSet<String>, types: &mut BTr
 }
 fn calls(e: &Expr, names: &mut BTreeSet<String>, types: &mut BTreeSet<String>) {
     match &e.kind {
+        Kind::EmptyList(ty) => {
+            if let Type::Record(n) = elements(ty).0 {
+                types.insert(n.clone());
+            }
+        }
         Kind::Call(n, args) => {
             if !matches!(
                 n.as_str(),
-                "byte_count" | "byte_at" | "slice" | "count" | "join" | "repeat"
+                "byte_count" | "byte_at" | "slice" | "count" | "join" | "repeat" | "append"
             ) {
                 names.insert(n.clone());
             }
@@ -648,7 +675,11 @@ fn layouts(p: &Program, cache: &Cache) -> Result<Layouts> {
                     }
                     if let Some(child) = resolved.get(n) {
                         inputs.push(&child.digest);
-                        size += child.slots * count
+                        size += if matches!(ty, Type::List(_)) {
+                            1
+                        } else {
+                            child.slots * count
+                        };
                     } else {
                         complete = false
                     }

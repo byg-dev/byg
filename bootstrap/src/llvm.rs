@@ -134,11 +134,43 @@ impl Builder<'_> {
             operand: self.emit(format!("load {array}, {array}* {slot}")),
         }
     }
-    fn checked_index(&mut self, array: &Type, index: &Expr) -> String {
-        let Type::Array(_, len) = array else {
-            unreachable!("checked array")
-        };
+    fn append(&mut self, list: Value, value: Value) -> Value {
+        let item = value.ty.llvm();
+        let base = self.emit(format!("extractvalue {list}, 0"));
+        let len = self.emit(format!("extractvalue {list}, 1"));
+        let bytes = self.emit(format!("bitcast {item}* {base} to i8*"));
+        let width =
+            format!("ptrtoint ({item}* getelementptr ({item}, {item}* null, i64 1) to i64)");
+        let grown = self.emit(format!(
+            "call i8* @runtime.grow(i8* {bytes}, i64 {len}, i64 {width})"
+        ));
+        let data = self.emit(format!("bitcast i8* {grown} to {item}*"));
+        let slot = self.emit(format!("getelementptr {item}, {item}* {data}, i64 {len}"));
+        writeln!(self.text, "  store {value}, {item}* {slot}").expect("write string");
+        let next = self.emit(format!("add i64 {len}, 1"));
+        let ty = list.ty.llvm();
+        let head = self.emit(format!("insertvalue {ty} undef, {item}* {data}, 0"));
+        Value {
+            ty: list.ty,
+            operand: self.emit(format!("insertvalue {ty} {head}, i64 {next}, 1")),
+        }
+    }
+
+    fn length(&mut self, collection: &Value) -> String {
+        match &collection.ty {
+            Type::Array(_, len) => len.to_string(),
+            Type::List(_) => {
+                let ty = collection.ty.llvm();
+                let list = self.emit(format!("load {ty}, {ty}* {}", collection.operand));
+                self.emit(format!("extractvalue {ty} {list}, 1"))
+            }
+            _ => unreachable!("checked collection"),
+        }
+    }
+
+    fn checked_index(&mut self, collection: &Value, index: &Expr) -> String {
         let idx = self.expr(index);
+        let len = self.length(collection);
         let valid = self.emit(format!("icmp ult {idx}, {len}"));
         let cont = self.fresh();
         self.branch(&valid, &cont, "bounds");
@@ -154,6 +186,16 @@ impl Builder<'_> {
         }
     }
     fn element_address(&mut self, array: &Type, slot: &str, index: &str) -> Value {
+        if let Type::List(item) = array {
+            let ty = array.llvm();
+            let list = self.emit(format!("load {ty}, {ty}* {slot}"));
+            let data = self.emit(format!("extractvalue {ty} {list}, 0"));
+            let kind = item.llvm();
+            return Value {
+                ty: *item.clone(),
+                operand: self.emit(format!("getelementptr {kind}, {kind}* {data}, i64 {index}")),
+            };
+        }
         let Type::Array(item, _) = array else {
             unreachable!("checked array")
         };
@@ -177,7 +219,7 @@ impl Builder<'_> {
             }
             Kind::Index(base, index) => {
                 let base = self.address(base)?;
-                let idx = self.checked_index(&base.ty, index);
+                let idx = self.checked_index(&base, index);
                 Some(self.element_address(&base.ty, &base.operand, &idx))
             }
             _ => None,
@@ -242,6 +284,15 @@ impl Builder<'_> {
     }
     fn expr(&mut self, e: &Expr) -> Value {
         match &e.kind {
+            Kind::EmptyList(ty) => Value {
+                ty: ty.clone(),
+                operand: "zeroinitializer".into(),
+            },
+            Kind::Call(n, args) if n == "append" => {
+                let list = self.expr(&args[0]);
+                let value = self.expr(&args[1]);
+                self.append(list, value)
+            }
             Kind::Array(items) => {
                 let first = self.expr(&items[0]);
                 let ty = Type::Array(Box::new(first.ty.clone()), items.len());
@@ -254,7 +305,7 @@ impl Builder<'_> {
             }
             Kind::Index(array, index) => {
                 let slot = self.borrow(array);
-                let idx = self.checked_index(&slot.ty, index);
+                let idx = self.checked_index(&slot, index);
                 self.element(&slot.ty, &slot.operand, &idx)
             }
             Kind::Call(n, _) if n == "read_input" => Value {
@@ -290,12 +341,8 @@ impl Builder<'_> {
             }
             Kind::Call(n, args) if n == "join" => {
                 let array = self.borrow(&args[0]);
-                let Type::Array(_, len) = array.ty else {
-                    unreachable!("checked array")
-                };
-                let slot = array.operand;
-                let ty = array.ty.llvm();
-                let first = self.emit(format!("getelementptr {ty}, {ty}* {slot}, i64 0, i64 0"));
+                let len = self.length(&array);
+                let first = self.element_address(&array.ty, &array.operand, "0").operand;
                 Value {
                     ty: Type::Text,
                     operand: self.emit(format!(
@@ -304,15 +351,10 @@ impl Builder<'_> {
                 }
             }
             Kind::Call(n, args) if n == "count" => {
-                let array = self
-                    .address(&args[0])
-                    .unwrap_or_else(|| self.expr(&args[0]));
-                let Type::Array(_, len) = array.ty else {
-                    unreachable!("checked array")
-                };
+                let array = self.borrow(&args[0]);
                 Value {
                     ty: Type::Integer,
-                    operand: len.to_string(),
+                    operand: self.length(&array),
                 }
             }
             Kind::Text(text) => {
@@ -615,7 +657,7 @@ impl Builder<'_> {
                     slot = match step {
                         Projection::Field(field, _) => self.field_address(&slot, field),
                         Projection::Index(index) => {
-                            let idx = self.checked_index(&slot.ty, index);
+                            let idx = self.checked_index(&slot, index);
                             self.element_address(&slot.ty, &slot.operand, &idx)
                         }
                     };
@@ -685,8 +727,10 @@ impl Builder<'_> {
                     break;
                 }
                 Action::For(position, name, body) => {
-                    let Type::Array(_, len) = v.ty else {
-                        unreachable!("checked array")
+                    let len = match &v.ty {
+                        Type::Array(_, len) => len.to_string(),
+                        Type::List(_) => self.emit(format!("extractvalue {v}, 1")),
+                        _ => unreachable!("checked collection"),
                     };
                     let slot = self.snapshot(&v);
                     let from = self.block.clone();
@@ -991,10 +1035,17 @@ fn join_runtime(text: &mut String, separate: bool) -> Result<()> {
         .ok_or_else(|| Diagnostic::new("BYG9007", "cannot generate the Byg text runtime"))?;
     if separate {
         // Only the entry object owns storage for separately compiled calls.
-        text.push_str(&source.replace(
-            "define internal %byg.text @runtime.join",
-            "define hidden %byg.text @runtime.join",
-        ));
+        text.push_str(
+            &source
+                .replace(
+                    "define internal %byg.text @runtime.join",
+                    "define hidden %byg.text @runtime.join",
+                )
+                .replace(
+                    "define internal i8* @runtime.grow",
+                    "define hidden i8* @runtime.grow",
+                ),
+        );
     } else {
         text.push_str(source);
     }
@@ -1087,6 +1138,8 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
     let mut b = module_header(p)?;
     if separate && entry != "main" {
         b.text
+            .push_str("declare i8* @runtime.grow(i8*, i64, i64)\n");
+        b.text
             .push_str("declare %byg.text @runtime.join(%byg.text*, i64)\n");
         if f.needs_input {
             b.text.push_str("declare %byg.text @runtime.read_input()\n");
@@ -1158,7 +1211,7 @@ success:
                 .expect("write string");
             return Ok(b.text);
         }
-        Type::Array(..) | Type::Record(_) => unreachable!("checked main result"),
+        Type::Array(..) | Type::List(_) | Type::Record(_) => unreachable!("checked main result"),
         Type::Bool => "zext i1 %value to i64",
         Type::Integer => "add i64 %value, 0",
     };
@@ -1232,6 +1285,10 @@ pub fn execute_until(
         return Err(reason.diagnostic());
     }
     match status.code() {
+        Some(48) => Err(Diagnostic::new(
+            "BYG3012",
+            "list storage exceeded the bootstrap limit",
+        )),
         Some(47) => Err(Diagnostic::new(
             "BYG3009",
             "invalid or unavailable standard input",

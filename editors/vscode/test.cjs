@@ -43,6 +43,8 @@ async function verify() {
   check("needs clock", "needs", "storage.modifier");
   check("return unix_seconds()", "unix_seconds", "support.function");
   check("return read_input()", "read_input", "support.function");
+  check("let names = List<Text>()", "List", "support.type");
+  check("return append(names, name)", "append", "support.function");
   check("use standard.text", "standard.text", "entity.name.namespace");
   check("match attempt charge(take account)", "take", "storage.modifier");
   check('return "A # B" # note', "# B", "string.quoted.double");

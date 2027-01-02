@@ -7,8 +7,11 @@ seed=${1:?expected a seed-built Byg emitter}
 out=${2:?expected a new output directory}
 case $# in
     2) transport=stdin ;;
-    3) test "$3" = "--argument-seed" || exit 2
-       transport=argument ;;
+    3) case $3 in
+           --argument-seed) transport=argument ;;
+           --runtime-seed) transport=upgrade ;;
+           *) exit 2 ;;
+       esac ;;
     *) exit 2 ;;
 esac
 mkdir "$out"
@@ -37,6 +40,15 @@ build_emitter() (
     clang -Wno-override-module -O0 -c emitter.ll -o emitter.o
     clang emitter.o -o emitter
 )
+
+# An older backend still embeds its own runtime in the first compiler it
+# produces. Bootstrap the new backend once before the two identical passes.
+if [ "$transport" = upgrade ]; then
+    mkdir "$out/bridge"
+    "$seed" - < "$out/emitter.byg" > "$out/bridge/emitter.ll"
+    build_emitter "$out/bridge"
+    seed="$out/bridge/emitter"
+fi
 
 mkdir "$out/first" "$out/second"
 if [ "$transport" = argument ]; then

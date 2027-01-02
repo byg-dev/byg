@@ -34,6 +34,7 @@ Use `byg doctor --json` for the host, compiler version, workspace status and che
 | `byg run examples/greeting.byg -- Rasmus` | Join a name with text literals |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
 | `byg test examples/clock.byg --native` | Test an expiry deadline with a fixed clock |
+| `byg run examples/lists.byg` | Filter sensor readings into a variable-length list of labels |
 | `printf 'Byg' \| byg run examples/input.byg` | Read a UTF-8 stream and count its bytes |
 | `byg run examples/sort.byg` | Sort five integers with checked, in-place writes |
 | `byg run examples/ownership.byg` | Grant exclusive mutation and transfer a value |
@@ -64,7 +65,7 @@ failures    := "fails" reason ("," reason)* NEWLINE
 parameter   := ["change" | "take"] name "as" type
 scalar      := "Integer" | "Bool" | "Text"
 element     := scalar | TypeName
-type        := element | "Array" "<" element "," length ">"
+type        := element | "Array" "<" element "," length ">" | "List" "<" element ">"
 block       := INDENT statement+ DEDENT
 statement   := ("let" | "variable") name "=" expression NEWLINE
              | "set" name ("." name | "[" expression "]")* "=" expression NEWLINE
@@ -88,7 +89,7 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - Each record or array can contain at most 1,024 scalar fields after expansion. A two-field ticket fits 512 times. A 513th ticket exceeds the limit and produces BYG2011. A variant includes its tag and storage for every case.
 - `repeat(value, length)` evaluates the value once, then fills a fixed array with that value. The length must be a literal from 1 through 1024.
 - `set ticket.price = amount` changes one field. You can combine fields and indexes, as in `set rows[i].seats[j].price = amount`. The root must be a `variable` or a `change` parameter. Each index is evaluated and checked once, left to right, before the new value is evaluated. A failed check prevents the write. The assigned type must match exactly.
-- `for price in prices` evaluates the array once, then binds each element in order. Use `for index, price in prices` to get the zero-based `Integer` index too. Both names are immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
+- `for price in prices` evaluates the array or list once, then binds each element in order. Use `for index, price in prices` to get the zero-based `Integer` index too. Both names are immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
 - Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.
 - Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. `slice(text, start, end)` takes a half-open range of byte offsets. Both endpoints must be character boundaries, in order and in range. Invalid slices produce BYG3005. Native text values hold a pointer and a byte length. Slices borrow their storage from immutable literals, process arguments or joined text. Embedded NUL is unsupported.
@@ -97,6 +98,25 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. Both compiler stages use [the same Byg UTF-8 state machine](../runtime/utf8.byg). The seed lowers `utf8_step` directly. The Byg compiler imports `standard.utf8` and computes a lookup table at compile time. Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
 Both compilers use [the same Byg function](../compiler/packages/frontend/precedence.byg) to rank arithmetic, comparison and logical operators. The Rust seed needs only equality and conjunction to parse that module. It also reads the [character rules](../compiler/packages/frontend/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/packages/frontend/lexer.byg). The Rust parser consumes those tables for user code. The Byg implementation of `next_token` returns both the spelling and its byte range. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. The default CLI still uses Rust for parsing, type checking and most LLVM lowering. Both compilers use [the Byg text backend](../compiler/packages/backend/text.byg) for the Text layout, byte operations, comparisons and UTF-8 slice checks. They also share the [bounded join runtime](../compiler/packages/backend/join.byg). The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+
+The reference interpreter allows four million expression steps for an explicit `byg interpret` run and one million for embedded evaluations and tests. Exceeding the limit produces `BYG9002`. Native execution has no interpreter step counter.
+
+## Build a list at runtime
+
+```byg
+function positive(values as List<Integer>) returns List<Integer>
+    variable kept = List<Integer>()
+    for value in values
+        if value > 0
+            set kept = append(kept, value)
+    return kept
+```
+
+`List<Integer>()` starts empty. `append(kept, value)` returns a new list and leaves the original intact. Assign the result to keep building. `count`, zero-based indexing, and both forms of `for` work on lists. `join` accepts a `List<Text>`, including an empty one. The [readings example](../examples/lists.byg) shows how to filter a list of records.
+
+The type name `List` and function name `append` are reserved. Rename any existing declarations that use these names. Lists can contain integers, booleans, text, records or variants. They can be fields and case payloads. Directly nested collections and recursive layouts are unsupported. The element type must match exactly. For example, `append(List<Integer>(), true)` fails with `BYG2001`. Indexed assignment is limited to fixed arrays. An invalid read fails with `BYG3005`, even if a longer version shares the same storage.
+
+Each list stores a pointer and a length. Appending to the latest version uses spare capacity when available. Growth starts at four items and doubles capacity. Branching from an earlier prefix copies that prefix into a fresh buffer. Storage is retained until the program or test ends. The bootstrap has an independent 8 MiB list budget including headers, padding and old buffers. Exhausting it produces `BYG3012` (exit 48). Empty lists allocate no native buffer.
 
 ## Generate a PostgreSQL admission transaction
 
@@ -140,19 +160,22 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 
 | Feature | Byg-written emitter |
 | --- | --- |
-| Types | Integer, Bool, Text, fixed arrays, records and variants. Functions accept read-only, exclusive `change` and consuming `take` parameters |
+| Types | Integer, Bool, Text, fixed arrays, variable-length lists, records and variants. Functions accept read-only, exclusive `change` and consuming `take` parameters |
 | Entry point | `main` accepts positional Text arguments and returns a scalar. Invalid UTF-8 or wrong arity exits with code 2 |
 | Expressions | Signed literals, escaped UTF-8 text, arithmetic, comparisons, short-circuit logic, nested calls and forward references |
-| Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over an array snapshot, and `return` |
+| Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over an array or list snapshot, and `return` |
 | Effects | `needs clock`, `needs input` or `needs clock, input` with transitive checks and pure contracts |
 | Contracts and failures | `require`, `ensure`, `fails`, `fail`, `otherwise`, propagation and exhaustive `match attempt` |
 | Text operations | `byte_count`, `byte_at`, `slice`, `join` and equality |
 | Records | Named constructors in declaration order, nested field reads and writes, forward references and checked layout sizes |
 | Variants | Tagged cases with optional payloads, exhaustive `match`, and arm-local bindings |
 | Arrays | Nonempty homogeneous literals, `repeat`, `count`, indexed iteration, checked reads and writes, parameters and returns |
-| Bounds | 256 functions, 1,024 distinct caller–callee pairs, 64 functions per call chain, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
+| Lists | Typed empty construction, `append`, `count`, indexed iteration, checked reads, snapshot sharing, parameters and returns |
+| Bounds | 256 functions, 1,024 distinct caller–callee pairs, 64 functions per call chain, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text and list region limits |
 
-Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45), exhausted text storage (46) and invalid standard input (47). An uncaught declared failure uses its own exit code from 65 through 74. Resolve imports before handing the emitter one compilation unit.
+Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45), exhausted text storage (46), invalid standard input (47) and exhausted list storage (48). An uncaught declared failure uses its own exit code from 65 through 74. Resolve imports before handing the emitter one compilation unit.
+
+When upgrading an older compiler across a runtime change, use `sh compiler/rebuild.sh "$seed" "$work/rebuild" --runtime-seed`. This preserves a bridge compiled with the previous runtime in `bridge/` before comparing the next two passes byte for byte. The ordinary two-pass rebuild remains the default.
 
 ### Replay the first standard input upgrade
 

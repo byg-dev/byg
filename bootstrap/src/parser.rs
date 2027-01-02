@@ -47,7 +47,7 @@ pub fn identifier(name: &str) -> bool {
 pub(crate) fn type_name(n: &str) -> bool {
     n.starts_with(|c: char| c.is_ascii_uppercase())
         && n.bytes().all(|c| c.is_ascii_alphanumeric())
-        && !matches!(n, "Integer" | "Bool" | "Text" | "Array")
+        && !matches!(n, "Integer" | "Bool" | "Text" | "Array" | "List")
 }
 
 // Hashes inside quoted literals are data. Only an unquoted hash starts a comment.
@@ -261,12 +261,18 @@ impl<'src> Tokens<'src> {
         Ok(failure)
     }
     fn ty(&mut self) -> Result<Type> {
-        if self.eat("Array") {
+        if matches!(self.current().1, "Array" | "List") {
+            let list = self.current().1 == "List";
+            self.index += 1;
             self.expect("<")?;
-            if self.current().1 == "Array" {
-                return Err(self.error("directly nested arrays are unsupported"));
+            if matches!(self.current().1, "Array" | "List") {
+                return Err(self.error("directly nested collections are unsupported"));
             }
             let element = self.ty()?;
+            if list {
+                self.expect(">")?;
+                return Ok(Type::List(Box::new(element)));
+            }
             self.expect(",")?;
             let len = self
                 .current()
@@ -343,6 +349,11 @@ impl<'src> Tokens<'src> {
                 .map_err(|_| self.error("expected a signed 64-bit integer literal"))?;
             self.index += 1;
             Kind::Number(n)
+        } else if word == "List" {
+            let ty = self.ty()?;
+            self.expect("(")?;
+            self.expect(")")?;
+            Kind::EmptyList(ty)
         } else if type_name(word) {
             self.index += 1;
             if self.eat(".") {
@@ -471,6 +482,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
             | "repeat"
             | "unix_seconds"
             | "read_input"
+            | "append"
     ) {
         return Err(t.error("reserved built-in operation"));
     }
@@ -885,6 +897,7 @@ pub fn canonical(source: &str) -> Result<String> {
             let mut last = "";
             let mut negative = false;
             let mut array_type = false;
+            let mut closed_type = false;
             for (_, token) in tokens.tokens {
                 let end_value = identifier(last)
                     || matches!(last, ")" | "]")
@@ -895,18 +908,19 @@ pub fn canonical(source: &str) -> Result<String> {
                     || matches!(last, "(" | "[")
                     || token == "[" && end_value
                     || token == "]"
-                    || token == "<" && last == "Array"
+                    || token == "<" && matches!(last, "Array" | "List")
                     || array_type && (last == "<" || token == ">")
                     || last == "."
                     || token == "."
                     || matches!(token, ")" | ",")
-                    || token == "(" && (identifier(last) || type_name(last)))
+                    || token == "(" && (identifier(last) || type_name(last) || closed_type))
                 {
                     out.push(' ')
                 }
-                if last == "Array" && token == "<" {
+                if matches!(last, "Array" | "List") && token == "<" {
                     array_type = true;
                 }
+                closed_type = array_type && token == ">";
                 if token == ">" {
                     array_type = false;
                 }

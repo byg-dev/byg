@@ -1,8 +1,62 @@
-use crate::model::{Action, Diagnostic, Expr, Kind, Program, Projection, Result, Statement};
+use crate::model::{Action, Diagnostic, Expr, Kind, Program, Projection, Result, Statement, Type};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
+
+// Each list exposes an immutable prefix. Appending to the newest prefix may
+// fill unused space. Branching from an older prefix needs a fresh buffer.
+#[derive(Clone)]
+struct List {
+    items: Rc<RefCell<Vec<Value>>>,
+    length: usize,
+    capacity: usize,
+    stride: usize,
+}
+
+impl List {
+    fn append(&self, value: &Value, remaining: &mut usize) -> Result<Self> {
+        let mut next = self.clone();
+        if self.length == self.capacity || self.items.borrow().len() != self.length {
+            next.capacity = (2 * self.length).max(4);
+            let bytes = 16 + (next.capacity * self.stride).next_multiple_of(8);
+            *remaining = remaining.checked_sub(bytes).ok_or_else(|| {
+                Diagnostic::new("BYG3012", "list storage exceeded the bootstrap limit")
+            })?;
+            next.items = Rc::new(RefCell::new(self.items.borrow()[..self.length].to_vec()));
+        }
+        next.items.borrow_mut().push(value.clone());
+        next.length += 1;
+        Ok(next)
+    }
+}
+
+// Natural alignment of the bootstrap's LLVM fields on all three 64-bit targets.
+// Check the native allocation budget independently of the interpreter's Vec.
+fn layout(ty: &Type, program: &Program) -> (usize, usize) {
+    match ty {
+        Type::Bool => (1, 1),
+        Type::Integer => (8, 8),
+        Type::Text | Type::List(_) => (16, 8),
+        Type::Array(item, n) => {
+            let (size, alignment) = layout(item, program);
+            (size * n, alignment)
+        }
+        Type::Record(name) => {
+            let mut size = 0usize;
+            let mut alignment = 1;
+            for (_, field) in &program.records[name].fields {
+                let (width, align) = layout(field, program);
+                size = size.next_multiple_of(align) + width;
+                alignment = alignment.max(align);
+            }
+            (size.next_multiple_of(alignment), alignment)
+        }
+    }
+}
 
 #[derive(Clone)]
 enum Value {
+    List(List),
     Array(std::rc::Rc<[Value]>),
     Slot(std::rc::Rc<std::cell::RefCell<Value>>),
     Scalar(i64),
@@ -11,11 +65,28 @@ enum Value {
     Record(BTreeMap<String, Value>),
 }
 impl Value {
+    fn count(&self) -> usize {
+        match self {
+            Self::List(list) => list.length,
+            Self::Array(items) => items.len(),
+            _ => unreachable!("checked collection"),
+        }
+    }
+
+    fn item(&self, index: usize) -> Option<Self> {
+        match self {
+            Self::List(list) => (index < list.length).then(|| list.items.borrow()[index].clone()),
+            Self::Array(items) => items.get(index).cloned(),
+            _ => unreachable!("checked collection"),
+        }
+    }
+
     fn scalar(self) -> i64 {
         match self {
             Self::Scalar(n) => n,
             Self::Slot(_)
             | Self::Array(_)
+            | Self::List(_)
             | Self::Record(_)
             | Self::Text(_)
             | Self::Variant(..) => {
@@ -29,6 +100,7 @@ pub struct Interpreter<'a> {
     input: Option<std::rc::Rc<str>>,
     test_clock: bool,
     text_remaining: usize,
+    list_remaining: usize,
     fuel: u64,
     depth: usize,
 }
@@ -39,6 +111,7 @@ impl<'a> Interpreter<'a> {
             input: Some("".into()),
             test_clock: false,
             text_remaining: crate::TEXT_REGION_BYTES,
+            list_remaining: 8 * 1024 * 1024,
             fuel: 1_000_000,
             depth: 0,
         }
@@ -48,6 +121,9 @@ impl<'a> Interpreter<'a> {
     pub fn for_cli(program: &'a Program) -> Self {
         Self {
             input: None,
+            // Explicit runs also interpret the compiler on complete modules.
+            // Keep the smaller default for embedded programs and tests.
+            fuel: 4_000_000,
             ..Self::new(program)
         }
     }
@@ -103,7 +179,11 @@ impl<'a> Interpreter<'a> {
         match self.invoke("main", &values)? {
             Value::Text(s) => Ok(s.as_ref().into()),
             Value::Scalar(n) => Ok(n.into()),
-            Value::Slot(_) | Value::Array(_) | Value::Record(_) | Value::Variant(..) => {
+            Value::Slot(_)
+            | Value::Array(_)
+            | Value::List(_)
+            | Value::Record(_)
+            | Value::Variant(..) => {
                 unreachable!("checked main result")
             }
         }
@@ -327,14 +407,11 @@ impl<'a> Interpreter<'a> {
                     }
                 }
                 Action::For(index, n, body) => {
-                    let Value::Array(items) = value else {
-                        unreachable!("checked array")
-                    };
-                    for (position, item) in items.iter().enumerate() {
+                    for position in 0..value.count() {
                         if let Some(binding) = index {
                             vars.insert(binding.clone(), Value::Scalar(position as i64));
                         }
-                        vars.insert(n.clone(), item.clone());
+                        vars.insert(n.clone(), value.item(position).expect("loop bounds"));
                         if let Some(output) = self.block(body, vars)? {
                             return Ok(Some(output));
                         }
@@ -394,12 +471,23 @@ impl<'a> Interpreter<'a> {
         if self.fuel == 0 || crate::cancelled() {
             return Err(Diagnostic::new(
                 "BYG9002",
-                "evaluation interrupted or exceeded one million steps",
+                "evaluation interrupted or exceeded the step limit",
             )
             .at(line, e.column));
         }
         self.fuel -= 1;
         match &e.kind {
+            Kind::EmptyList(ty) => {
+                let Type::List(item) = ty else {
+                    unreachable!("list constructor")
+                };
+                Ok(Value::List(List {
+                    items: Rc::default(),
+                    length: 0,
+                    capacity: 0,
+                    stride: layout(item, self.program).0,
+                }))
+            }
             Kind::Array(items) => {
                 let values = items
                     .iter()
@@ -408,12 +496,10 @@ impl<'a> Interpreter<'a> {
                 Ok(Value::Array(values.into()))
             }
             Kind::Index(array, index) => {
-                let Value::Array(items) = self.eval(array, vars, line)? else {
-                    unreachable!("checked array")
-                };
+                let items = self.eval(array, vars, line)?;
                 let pos = self.eval(index, vars, line)?.scalar();
-                items.get(pos as usize).cloned().ok_or_else(|| {
-                    Diagnostic::new("BYG3005", "array index outside bounds").at(line, e.column)
+                items.item(pos as usize).ok_or_else(|| {
+                    Diagnostic::new("BYG3005", "index outside bounds").at(line, e.column)
                 })
             }
             Kind::Text(text) => Ok(Value::Text(text.as_str().into())),
@@ -465,11 +551,15 @@ impl<'a> Interpreter<'a> {
                     ("repeat", [value, Value::Scalar(len)]) => {
                         Ok(Value::Array(vec![value.clone(); *len as usize].into()))
                     }
-                    ("join", [Value::Array(items)]) => {
-                        let mut parts = Vec::with_capacity(items.len());
+                    ("append", [Value::List(list), value]) => list
+                        .append(value, &mut self.list_remaining)
+                        .map(Value::List)
+                        .map_err(|error| error.at(line, e.column)),
+                    ("join", [items]) => {
+                        let mut text = String::new();
                         let mut available = self.text_remaining;
-                        for item in items.iter() {
-                            let Value::Text(part) = item else {
+                        for i in 0..items.count() {
+                            let Some(Value::Text(part)) = items.item(i) else {
                                 unreachable!("checked Text array")
                             };
                             if part.len() >= available {
@@ -480,12 +570,15 @@ impl<'a> Interpreter<'a> {
                                 .at(line, e.column));
                             }
                             available -= part.len();
-                            parts.push(part.as_ref());
+                            text.push_str(&part);
                         }
-                        self.text_remaining = available - 1;
-                        Ok(Value::Text(parts.concat().into()))
+                        self.text_remaining = available.checked_sub(1).ok_or_else(|| {
+                            Diagnostic::new("BYG3008", "joined text exceeded the bootstrap limit")
+                                .at(line, e.column)
+                        })?;
+                        Ok(Value::Text(text.into()))
                     }
-                    ("count", [Value::Array(items)]) => Ok(Value::Scalar(items.len() as i64)),
+                    ("count", [items]) => Ok(Value::Scalar(items.count() as i64)),
                     ("slice", [Value::Text(s), Value::Scalar(start), Value::Scalar(end)]) => s
                         .get(*start as usize..*end as usize)
                         .map(|part| Value::Text(part.into()))

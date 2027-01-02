@@ -48,6 +48,7 @@ fn native_bootstrap_handoff() {
     compiler_precedence(&harness);
     text_modules(&harness);
     arrays(&harness);
+    lists(&harness);
     contracts(&harness);
     attempts(&harness);
     exclusive_access(&harness);
@@ -251,6 +252,9 @@ fn arithmetic_cases(harness: &Harness<'_>) {
 }
 
 fn rejected_inputs(emitter: &Path) {
+    for source in super::lists::INVALID {
+        reject_module(emitter, source);
+    }
     for source in super::INVALID_INPUT_EFFECTS {
         reject_module(emitter, source);
     }
@@ -1059,6 +1063,18 @@ function main() returns Text
         0,
         &format!("{}\n", super::admission::EXPECTED),
     );
+}
+
+fn lists(harness: &Harness<'_>) {
+    use super::lists;
+    harness.verify(lists::EXAMPLE, "", 0, "South\n");
+    harness.verify(lists::BRANCH, "", 0, "42\n");
+    harness.verify(lists::RECORDS, "", 0, "42\n");
+    harness.verify(lists::TEXT, "", 0, "1\n");
+    for source in lists::BOUNDS {
+        harness.verify(source, "", 43, "");
+    }
+    harness.verify(lists::EXHAUSTION, "", 48, "");
 }
 
 fn arrays(harness: &Harness<'_>) {

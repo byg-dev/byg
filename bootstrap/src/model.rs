@@ -102,12 +102,14 @@ pub enum Type {
     Bool,
     Text,
     Array(Box<Type>, usize),
+    List(Box<Type>),
     Record(String),
 }
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Array(item, len) => write!(f, "Array<{item}, {len}>"),
+            Self::List(item) => write!(f, "List<{item}>"),
             Self::Record(name) => f.write_str(name),
             _ => write!(f, "{self:?}"),
         }
@@ -123,6 +125,7 @@ impl Type {
             Self::Bool => "i1".into(),
             Self::Text => "%byg.text".into(),
             Self::Array(item, len) => format!("[{len} x {}]", item.llvm()),
+            Self::List(item) => format!("{{{}*, i64}}", item.llvm()),
             Self::Record(n) => format!("%record.{n}"),
         }
     }
@@ -216,6 +219,7 @@ pub struct Expr {
 }
 #[derive(Debug, Serialize)]
 pub enum Kind {
+    EmptyList(Type),
     Array(Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     Text(String),

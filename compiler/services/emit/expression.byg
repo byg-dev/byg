@@ -65,10 +65,10 @@ function combine(symbol as Text, offset as Integer, left as Text, right as Text,
     let instruction = join(["  ", name, " = call i64 ", operation(symbol), "(i64 ", left, ", i64 ", right, ")\n"])
     return Fragment(code = instruction, operand = name, kind = "i64")
 
-# The eight built-ins occupy slots immediately after the source functions.
+# The nine built-ins occupy slots immediately after the source functions.
 # Constructor targets follow the built-ins, then the payload-bearing cases.
 function record_base(function_count as Integer) returns Integer
-    return function_count + 8
+    return function_count + 9
 
 function callable(functions as Functions, name as Text) returns Integer
     if name == "byte_count"
@@ -87,6 +87,8 @@ function callable(functions as Functions, name as Text) returns Integer
         return functions.size + 6
     if name == "read_input"
         return functions.size + 7
+    if name == "append"
+        return functions.size + 8
     return find_function(functions, name)
 
 function call_instruction(functions as Functions, context as Context, caller as Integer, target as Integer, offset as Integer, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer, attempted as Bool, change slots as Text) returns Fragment
@@ -102,6 +104,9 @@ function call_instruction(functions as Functions, context as Context, caller as 
     if target == -3
         require end == first + 2 and types[first + 1] == "i64" otherwise InvalidInput
         return array_read(decimal(offset), types[first], values[first], values[first + 1], change slots)
+    if target == functions.size + 8
+        require end == first + 2 and list_item(types[first]) == types[first + 1] otherwise InvalidInput
+        return append_list(decimal(offset), types[first], values[first], types[first + 1], values[first + 1])
     if target == functions.size + 7
         require first == end otherwise InvalidInput
         let name = join(["%v", decimal(offset)])
@@ -198,7 +203,18 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     if required != ""
                         require contains_tags(context.capabilities[caller], required) and line.first.spelling != "ensure" and line.first.spelling != "require" otherwise InvalidInput
                     set index = index + 1
-            if uppercase(initial)
+            if symbol == "List"
+                let declared = declared_type(line.text, token.start)
+                let opening = next_token(line.text, declared.end)
+                let closing = next_token(line.text, opening.end)
+                require valid_type(context.layouts, declared.kind) and opening.spelling == "(" and closing.spelling == ")" otherwise InvalidInput
+                require size < count(values) otherwise InvalidInput
+                set types[size] = declared.kind
+                set values[size] = "zeroinitializer"
+                set size = size + 1
+                set index = closing.end
+                set target = -4
+            if uppercase(initial) and symbol != "List"
                 let layout = layout_index(context.layouts, record_type(symbol))
                 let opening = next_token(line.text, index)
                 require layout >= 0 otherwise InvalidInput

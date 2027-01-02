@@ -1886,6 +1886,9 @@ mod api;
 #[path = "conformance/emitter.rs"]
 mod emitter;
 
+#[path = "conformance/lists.rs"]
+mod lists;
+
 #[test]
 fn repeated_array_evaluates_once_with_checked_length() {
     compare(

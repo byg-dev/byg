@@ -2,13 +2,21 @@
 # the body assigns a new value to the original variable.
 function iteration(items as Fragment, id as Text, change slots as Text) returns Fragment
     fails InvalidInput
-    let info = shape(items.kind)
-    let storage = array_slot(id, items.kind, items.operand, change slots)
+    variable info = Shape(length = "", item = "")
+    variable storage = ""
+    variable address = ""
+    if starts_with(items.kind, "{")
+        set info = Shape(length = join(["%length", id]), item = list_item(items.kind))
+        set storage = list_parts(id, items.kind, items.operand)
+        set address = list_pointer(id, info.item, join(["%i", id]))
+    else
+        set info = shape(items.kind)
+        set storage = array_slot(id, items.kind, items.operand, change slots)
+        set address = array_pointer(id, items.kind, join(["%array", id]), join(["%i", id]))
     let begin = join(["  br label %start", id, "\nstart", id, ":\n  br label %test", id, "\n"])
     let step = join(["step", id, ":\n  %next", id, " = add i64 %i", id, ", 1\n  br label %test", id, "\n"])
     let index = join(["test", id, ":\n  %i", id, " = phi i64 [0, %start", id, "], [%next", id, ", %step", id, "]\n"])
     let check = join(["  %more", id, " = icmp ult i64 %i", id, ", ", info.length, "\n  br i1 %more", id, ", label %body", id, ", label %end", id, "\nbody", id, ":\n"])
-    let address = array_pointer(id, items.kind, join(["%array", id]), join(["%i", id]))
     let name = join(["%item", id])
     let load = join(["  ", name, " = load ", info.item, ", ", info.item, "* %ptr", id, "\n"])
     return Fragment(code = join([items.code, storage, begin, step, index, check, address, load]), operand = name, kind = info.item)

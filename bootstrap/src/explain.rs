@@ -71,6 +71,9 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         "BYG2023" => {
             "Declare needs clock on every caller. Pass a captured timestamp to pure calculations and contracts."
         }
+        "BYG3012" => {
+            "Limit list growth to 8 MiB per program or test. Appending to an older snapshot copies its prefix."
+        }
         "BYG3008" => {
             "Limit joined text to 8 MiB including one terminator per join. Combine fragments in one call."
         }

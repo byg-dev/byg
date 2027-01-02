@@ -203,7 +203,11 @@ fn visit<'a>(
             visit(a, row, p, uses)?;
             visit(b, row, p, uses)?;
         }
-        Kind::Number(_) | Kind::Boolean(_) | Kind::Text(_) | Kind::Variant(_, _, None) => {}
+        Kind::EmptyList(_)
+        | Kind::Number(_)
+        | Kind::Boolean(_)
+        | Kind::Text(_)
+        | Kind::Variant(_, _, None) => {}
     }
     Ok(())
 }

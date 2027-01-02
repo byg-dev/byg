@@ -74,7 +74,7 @@ function outcome_type(ty as Text, tags as Text) returns Text
 # Keep aggregate returns explicit across targets. Include the failure tag
 # in the same slot so a failed call cannot leave a previous result behind.
 function indirect_result(ty as Text) returns Bool
-    return starts_with(ty, "[") or starts_with(ty, "%record.") or starts_with(ty, "{i32, [") or starts_with(ty, "{i32, %record.")
+    return starts_with(ty, "[") or starts_with(ty, "%record.") or starts_with(ty, "{i32, [") or starts_with(ty, "{i32, %record.") or ends_with(ty, "*, i64}") or ends_with(ty, "*, i64}}")
 
 function with_result_slot(ty as Text, slot as Text, arguments as Text) returns Text
     if arguments == ""

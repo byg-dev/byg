@@ -84,7 +84,7 @@
     },
     {
       "name": "support.type.byg",
-      "match": "\\b(Integer|Bool|Text|Array)\\b"
+      "match": "\\b(Integer|Bool|Text|Array|List)\\b"
     },
     {
       "match": "\\b(for)\\s+(?:([a-z][a-z0-9_]*)\\s*(,)\\s*)?([a-z][a-z0-9_]*)\\s+(in)\\b",
@@ -121,7 +121,7 @@
     },
     {
       "name": "support.function.byg",
-      "match": "\\b(byte_count|byte_at|count|slice|join|repeat|unix_seconds|read_input)(?=\\s*\\()"
+      "match": "\\b(byte_count|byte_at|count|slice|join|repeat|append|unix_seconds|read_input)(?=\\s*\\()"
     },
     {
       "name": "entity.name.type.byg",

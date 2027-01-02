@@ -59,6 +59,8 @@ function checked_element(id as Text, ty as Text, slot as Text, index as Text) re
 
 function array_read(id as Text, ty as Text, value as Text, index as Text, change slots as Text) returns Fragment
     fails InvalidInput
+    if starts_with(ty, "{")
+        return list_read(id, ty, value, index)
     let storage = array_slot(id, ty, value, change slots)
     let element = checked_element(id, ty, join(["%array", id]), index)
     let name = join(["%v", id])
@@ -67,6 +69,14 @@ function array_read(id as Text, ty as Text, value as Text, index as Text, change
 
 function array_call(id as Text, ty as Text, value as Text, joining as Bool, change slots as Text) returns Fragment
     fails InvalidInput
+    if starts_with(ty, "{")
+        let parts = list_parts(id, ty, value)
+        if joining == false
+            return Fragment(code = parts, operand = join(["%length", id]), kind = "i64")
+        require list_item(ty) == "%byg.text" otherwise InvalidInput
+        let output_value = join(["%v", id])
+        let instruction = join(["  ", output_value, " = call %byg.text @runtime.join(%byg.text* %data", id, ", i64 %length", id, ")\n"])
+        return Fragment(code = join([parts, instruction]), operand = output_value, kind = "%byg.text")
     let info = shape(ty)
     if joining == false
         return Fragment(code = "", operand = info.length, kind = "i64")

@@ -1,0 +1,33 @@
+record Reading
+    label as Text
+    value as Integer
+
+function above(readings as List<Reading>, limit as Integer) returns List<Text>
+    variable labels = List<Text>()
+    for reading in readings
+        if reading.value > limit
+            set labels = append(labels, reading.label)
+    return labels
+
+function main() returns Text
+    variable readings = List<Reading>()
+    set readings = append(readings, Reading(label = "North", value = 12))
+    set readings = append(readings, Reading(label = "South", value = 18))
+    set readings = append(readings, Reading(label = "East", value = 10))
+    return join(above(readings, 15))
+
+function test_empty() returns Bool
+    let labels = above(List<Reading>(), 0)
+    return count(labels) == 0 and join(labels) == ""
+
+function test_snapshots() returns Bool
+    let first = append(List<Integer>(), 10)
+    let second = append(first, 20)
+    let other = append(first, 30)
+    return count(first) == 1 and second[1] == 20 and other[1] == 30
+
+function test_iteration() returns Bool
+    variable values = append(List<Integer>(), 1)
+    for index, value in values
+        set values = append(values, index + value + 1)
+    return count(values) == 2 and values[1] == 2
