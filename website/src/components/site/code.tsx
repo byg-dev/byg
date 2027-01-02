@@ -16,7 +16,7 @@ export function CodeWell({
   className?: string;
 }) {
   return (
-    <div className={cn("flex min-w-0 items-start gap-2 rounded-xl bg-muted", className)}>
+    <div className={cn("flex min-w-0 gap-2 rounded-xl bg-muted", className)}>
       <pre
         tabIndex={0}
         role="region"
@@ -25,7 +25,7 @@ export function CodeWell({
       >
         {children}
       </pre>
-      {action ? <div className="p-2 sm:p-3">{action}</div> : null}
+      {action ? <div className="self-start p-2 sm:p-3">{action}</div> : null}
     </div>
   );
 }

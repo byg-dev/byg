@@ -59,7 +59,7 @@ export async function homeMarkdown(locale: Locale): Promise<string> {
     `#### ${agents("terminal")}`,
     fence("text", `$ byg check tickets.byg\n${error.terminal}`),
     `#### ${agents("json")}`,
-    fence("sh", "byg check tickets.byg --json | jq .diagnostics"),
+    fence("sh", "byg check tickets.byg --json"),
     fence("json", error.json),
 
     `## ${edits("title")}`,

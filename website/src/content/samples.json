@@ -13,6 +13,6 @@
   },
   "error": {
     "terminal": "BYG2001 at tickets.byg:8:32  - expects two Integer operands, received Integer and Text\n  Check the binding, field or argument type. Use byg inspect symbol to read a declaration.",
-    "json": "[\n  {\n    \"column\": 32,\n    \"file\": \"tickets.byg\",\n    \"hint\": \"Check the binding, field or argument type. Use byg inspect symbol to read a declaration.\",\n    \"id\": \"BYG2001\",\n    \"line\": 8,\n    \"message\": \"- expects two Integer operands, received Integer and Text\"\n  }\n]"
+    "json": "{\n  \"command\": \"check\",\n  \"diagnostics\": [\n    {\n      \"column\": 32,\n      \"file\": \"tickets.byg\",\n      \"hint\": \"Check the binding, field or argument type. Use byg inspect symbol to read a declaration.\",\n      \"id\": \"BYG2001\",\n      \"line\": 8,\n      \"message\": \"- expects two Integer operands, received Integer and Text\"\n    }\n  ],\n  \"exitCode\": 1,\n  \"ok\": false,\n  \"result\": null,\n  \"schemaVersion\": 1,\n  \"scope\": \"bootstrap\"\n}"
   }
 }

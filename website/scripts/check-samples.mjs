@@ -43,7 +43,8 @@ try {
     },
     error: {
       terminal: run("broken", ["check", "tickets.byg"], 1),
-      json: JSON.stringify(json.diagnostics, null, 2),
+      // The whole answer. Only line breaks are added, for reading.
+      json: JSON.stringify(json, null, 2),
     },
   };
   const expected = `${JSON.stringify(samples, null, 2)}\n`;

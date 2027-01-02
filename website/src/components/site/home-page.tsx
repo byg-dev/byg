@@ -99,7 +99,7 @@ function Agents() {
         </TabsContent>
         <TabsContent value="json" forceMount tabIndex={-1} className={panelClass}>
           <CodeWell label={t("json")} className="h-full">
-            <Prompt>byg check tickets.byg --json | jq .diagnostics</Prompt>
+            <Prompt>byg check tickets.byg --json</Prompt>
             <span className="mt-2 block break-words whitespace-pre-wrap">{error.json}</span>
           </CodeWell>
         </TabsContent>
