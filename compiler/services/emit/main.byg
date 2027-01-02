@@ -26,12 +26,17 @@ function main(source as Text) returns Text
     let functions = declarations(source)
     variable calls = repeat(false, 1024)
     variable code = functions.layouts.code
+    variable needs_clock = false
     variable index = 0
     while index < functions.size
+        if functions.clocks[index]
+            set needs_clock = true
         let definition = lower_function(source, functions, index, change calls)
         set code = join([code, definition])
         set index = index + 1
     require acyclic(functions, calls) otherwise InvalidInput
+    if needs_clock
+        set code = join([clock_runtime(), code])
     if functions.entry >= 0
         return emit_module(code, functions.outputs[functions.entry], functions.failures[functions.entry], functions.arity)
     return emit_module(code, "", "", 0)

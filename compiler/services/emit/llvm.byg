@@ -21,6 +21,12 @@ function division() returns Text
     let check = "  %overflow = and i1 %minimum, %negative\n  %bad = or i1 %zero, %overflow\n  br i1 %bad, label %error, label %ok\n"
     return join([signature, zero, minimum_value, check, checked_result("  %value = sdiv i64 %a, %b\n")])
 
+function clock_runtime() returns Text
+    let entry = "declare i64 @time(i64*)\ndefine internal i64 @runtime.unix_seconds() {\n  %now = call i64 @time(i64* null)\n"
+    let check = "  %valid = icmp sge i64 %now, 0\n  br i1 %valid, label %ok, label %failure\n"
+    let finish = "failure:\n  call void @exit(i32 45)\n  unreachable\nok:\n  ret i64 %now\n}\n"
+    return join([entry, check, finish])
+
 function emit_module(code as Text, output as Text, tags as Text, arity as Integer) returns Text
     let external = join([text_runtime(), join_runtime(), "declare void @exit(i32) noreturn\ndeclare i32 @printf(i8*, ...)\n"])
     let format = "@fmt = private constant [6 x i8] c\"%lld\\0A\\00\"\n"

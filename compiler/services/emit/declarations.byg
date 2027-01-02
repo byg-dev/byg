@@ -159,6 +159,7 @@ record Functions
     starts as Array<Integer, 32>
     bodies as Array<Integer, 32>
     failures as Array<Text, 32>
+    clocks as Array<Bool, 32>
     size as Integer
     entry as Integer
     arity as Integer
@@ -195,6 +196,7 @@ function declarations(source as Text) returns Functions
     variable starts = repeat(0, 32)
     variable bodies = repeat(0, 32)
     variable failures = repeat("", 32)
+    variable clocks = repeat(false, 32)
     variable size = 0
     variable entry = -1
     variable arity = 0
@@ -224,7 +226,8 @@ function declarations(source as Text) returns Functions
                         else
                             require line.first.spelling == "function" and size < count(names) otherwise InvalidInput
                             set starts[size] = line.start
-                            let clause = failure_clause(source, line.next)
+                            let clause = effects(source, line.next)
+                            set clocks[size] = clause.clock
                             set failures[size] = clause.tags
                             set bodies[size] = clause.body
                             set size = size + 1
@@ -246,4 +249,4 @@ function declarations(source as Text) returns Functions
         set outputs[index] = signature.output
         set index = index + 1
     require named or entry >= 0 otherwise InvalidInput
-    return Functions(names = names, inputs = inputs, outputs = outputs, layouts = layouts, ends = ends, starts = starts, bodies = bodies, failures = failures, size = size, entry = entry, arity = arity)
+    return Functions(names = names, inputs = inputs, outputs = outputs, layouts = layouts, ends = ends, starts = starts, bodies = bodies, failures = failures, clocks = clocks, size = size, entry = entry, arity = arity)

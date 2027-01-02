@@ -21,19 +21,28 @@ function contains_tags(allowed as Text, requested as Text) returns Bool
         set index = index + 1
     return true
 
-record FailureClause
+record Effects
+    clock as Bool
     tags as Text
     body as Integer
 
-function failure_clause(source as Text, start as Integer) returns FailureClause
+function effects(source as Text, start as Integer) returns Effects
     fails InvalidInput
     variable index = start
+    variable clock = false
+    variable body = start
     while index < byte_count(source)
         let line = source_line(source, index)
         set index = line.next
-        if line.first.spelling != ""
+        if line.first.spelling == "needs"
+            require clock == false and line.first.start == 4 otherwise InvalidInput
+            let capability = next_token(line.text, line.first.end)
+            require capability.spelling == "clock" and next_token(line.text, capability.end).spelling == "" otherwise InvalidInput
+            set clock = true
+            set body = index
+        if line.first.spelling != "" and line.first.spelling != "needs"
             if line.first.spelling != "fails"
-                return FailureClause(tags = "", body = start)
+                return Effects(clock = clock, tags = "", body = body)
             require line.first.start == 4 otherwise InvalidInput
             variable tags = ""
             variable position = line.first.end
@@ -44,10 +53,10 @@ function failure_clause(source as Text, start as Integer) returns FailureClause
                 set tags = join([tags, tag])
                 let separator = next_token(line.text, name.end)
                 if separator.spelling == ""
-                    return FailureClause(tags = tags, body = index)
+                    return Effects(clock = clock, tags = tags, body = index)
                 require separator.spelling == "," otherwise InvalidInput
                 set position = separator.end
-    return FailureClause(tags = "", body = start)
+    return Effects(clock = clock, tags = "", body = body)
 
 function outcome_type(ty as Text, tags as Text) returns Text
     if tags == ""

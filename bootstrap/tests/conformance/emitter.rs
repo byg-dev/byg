@@ -48,6 +48,7 @@ fn native_bootstrap_handoff() {
     records(&harness);
     variants(&harness);
     process_arguments(&harness);
+    clock_effects(&harness);
     backend_fixed_point(&harness);
 }
 
@@ -371,6 +372,46 @@ fn text_modules(harness: &Harness<'_>) {
     ] {
         let program = format!("function main() returns Integer\n    return {statement}");
         harness.verify(&program, "", 43, "");
+    }
+}
+
+fn clock_effects(harness: &Harness<'_>) {
+    harness.verify_with(
+        include_str!("../../../examples/clock.byg"),
+        "",
+        |exe, opt| {
+            let now = || {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("system clock")
+                    .as_secs()
+            };
+            let start = now();
+            let result = Command::new(exe).output().expect("clock");
+            let end = now();
+            assert!(result.status.success());
+            let seconds = std::str::from_utf8(&result.stdout)
+                .expect("ASCII")
+                .trim()
+                .parse::<u64>()
+                .expect("timestamp");
+            assert!((start..=end).contains(&seconds), "{opt} {seconds}");
+        },
+    );
+    let helper = "function current() returns Integer\n    needs clock\n    fails Conflict\n    return unix_seconds()";
+    for body in [
+        "return unix_seconds()",
+        "fails Conflict\n    return current()",
+        "needs network\n    return 0",
+        "needs clock\n    needs clock\n    return 0",
+        "needs clock\n    require unix_seconds() > 0\n    return 0",
+        "needs clock\n    ensure result < unix_seconds()\n    return 0",
+        "needs clock\n    fails Conflict\n    require current() > 0\n    return 0",
+        "needs clock\n    return unix_seconds(1)",
+        "match attempt current()\n        Success(t)\n            return t\n        Conflict\n            return 0",
+    ] {
+        let source = format!("{helper}\nfunction main() returns Integer\n    {body}");
+        reject_module(harness.emitter, &source);
     }
 }
 

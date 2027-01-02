@@ -65,7 +65,11 @@ function combine(symbol as Text, offset as Integer, left as Text, right as Text,
     let instruction = join(["  ", name, " = call i64 ", operation(symbol), "(i64 ", left, ", i64 ", right, ")\n"])
     return Fragment(code = instruction, operand = name, kind = "i64")
 
-# Built-ins occupy slots immediately after the source function table.
+# The seven built-ins occupy slots immediately after the source functions.
+# Constructor targets follow the built-ins, then the payload-bearing cases.
+function record_base(function_count as Integer) returns Integer
+    return function_count + 7
+
 function callable(functions as Functions, name as Text) returns Integer
     if name == "byte_count"
         return functions.size
@@ -79,21 +83,28 @@ function callable(functions as Functions, name as Text) returns Integer
         return functions.size + 4
     if name == "repeat"
         return functions.size + 5
+    if name == "unix_seconds"
+        return functions.size + 6
     return find_function(functions, name)
 
 function call_instruction(functions as Functions, caller as Integer, target as Integer, offset as Integer, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer, attempted as Bool, change slots as Text) returns Fragment
     fails InvalidInput
     if target == -2
         return aggregate(functions.layouts, -1, decimal(offset), values, types, first, end)
-    let case_base = functions.size + 6 + count(functions.layouts.names)
+    let case_base = record_base(functions.size) + count(functions.layouts.names)
     if target >= case_base
         require end == first + 1 otherwise InvalidInput
         return variant_value(functions.layouts, target - case_base, decimal(offset), types[first], values[first])
-    if target >= functions.size + 6
-        return aggregate(functions.layouts, target - functions.size - 6, decimal(offset), values, types, first, end)
+    if target >= record_base(functions.size)
+        return aggregate(functions.layouts, target - record_base(functions.size), decimal(offset), values, types, first, end)
     if target == -3
         require end == first + 2 and types[first + 1] == "i64" otherwise InvalidInput
         return array_read(decimal(offset), types[first], values[first], values[first + 1], change slots)
+    if target == functions.size + 6
+        require first == end otherwise InvalidInput
+        let name = join(["%v", decimal(offset)])
+        let call = join(["  ", name, " = call i64 @runtime.unix_seconds()\n"])
+        return Fragment(code = call, operand = name, kind = "i64")
     if target == functions.size + 5
         require end == first + 2 and types[first + 1] == "i64" otherwise InvalidInput
         return repeated_array(decimal(offset), types[first], values[first], values[first + 1], change slots)
@@ -170,6 +181,8 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 if index < byte_count(line.text) and byte_at(line.text, index) == 40
                     set target = callable(functions, symbol)
                     require target >= 0 otherwise InvalidInput
+                    if target == functions.size + 6 or (target < functions.size and functions.clocks[target])
+                        require functions.clocks[caller] and line.first.spelling != "ensure" and line.first.spelling != "require" otherwise InvalidInput
                     set index = index + 1
             if uppercase(initial)
                 let layout = layout_index(functions.layouts, record_type(symbol))
@@ -191,11 +204,11 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     else
                         let left = next_token(line.text, name.end)
                         require left.spelling == "(" otherwise InvalidInput
-                        set target = functions.size + 6 + count(functions.layouts.names) + field
+                        set target = record_base(functions.size) + count(functions.layouts.names) + field
                         set index = left.end
                 else
                     require opening.spelling == "(" otherwise InvalidInput
-                    set target = functions.size + 6 + layout
+                    set target = record_base(functions.size) + layout
                     set index = field_start(functions.layouts, layout, 0, line.text, opening.end)
             if symbol == "["
                 set target = -2
@@ -303,8 +316,8 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                     let length = next_token(line.text, index)
                     require parse_integer(length.spelling) > 0 and next_token(line.text, length.end).spelling == ")" otherwise InvalidInput
                 set commas[top - 1] = commas[top - 1] + 1
-                if targets[top - 1] >= functions.size + 6
-                    let layout = targets[top - 1] - functions.size - 6
+                if targets[top - 1] >= record_base(functions.size)
+                    let layout = targets[top - 1] - record_base(functions.size)
                     require layout < functions.layouts.size otherwise InvalidInput
                     set index = field_start(functions.layouts, layout, commas[top - 1], line.text, index)
                 set expecting_value = true
