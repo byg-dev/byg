@@ -30,6 +30,14 @@ const FIRST: &str = "a1000000-0000-4000-8000-000000000001";
 const SECOND: &str = "b2000000-0000-4000-8000-000000000002";
 const COUNTS: &str = "SELECT (SELECT count(*) FROM gate.admission), (SELECT count(*) FROM gate.admission_audit), (SELECT count(*) FROM gate.admission_outbox)";
 
+fn fresh_plan(path: &str) -> crate::admission::Plan {
+    let (program, _) = cli::admission_program(path).expect("policy");
+    crate::check::analyze(&program, &crate::cache::Cache::disabled())
+        .expect("verify")
+        .admission
+        .expect("decisions")
+}
+
 fn database(input: &DynamicMessage, login: &str, function: &str) -> String {
     // All values are bound by psql as quoted literals. The test process waits
     // for the database session to finish before sending any HTTP success.
@@ -133,8 +141,7 @@ async fn handle(
         Ok(bound) => bound,
         Err(error) => return wire.diagnostic(&error).expect("typed error"),
     };
-    let (_, graph) = cli::admission_program("policy.byg").expect("policy");
-    let plan = graph.admission.expect("decisions");
+    let plan = fresh_plan("policy.byg");
     let function = admit::provider(&plan, rpc).expect("provider");
     let row = database(&input, login, &function);
     let (outcome, time) = row.split_once('|').expect("receipt");
@@ -333,8 +340,7 @@ fn postgres_admission_replicas() {
         include_str!("../../../../examples/admission/policy.byg"),
     )
     .expect("policy");
-    let (_, graph) = cli::admission_program(policy.to_str().expect("path")).expect("verify");
-    let plan = graph.admission.expect("decisions");
+    let plan = fresh_plan(policy.to_str().expect("path"));
     assert_eq!(plan.binding.resource, "Ticket");
     db.sql("admin", &plan.sql());
     db.sql(

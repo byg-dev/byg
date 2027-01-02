@@ -461,14 +461,17 @@ pub fn admission_request(
     let mut result = admit::preview(&report, rpc, &request, path, body.as_bytes())
         .map_err(|error| vec![error])?;
     if let Some(file) = policy {
-        let (program, graph) = crate::cli::admission_program(file)?;
+        // Only the policy is compiled. The descriptor, request and provider
+        // binding must be checked on every invocation, even on a warm build.
+        let (program, cache) = crate::cli::admission_program(file)?;
+        let graph = crate::check::analyze(&program, &cache)?;
         let plan = graph
             .admission
             .as_ref()
             .ok_or_else(|| vec![Diagnostic::new("BYG6001", "missing admission declaration")])?;
         let function = admit::provider(plan, rpc).map_err(|error| vec![error])?;
-        let builds =
-            handler::verify_admission(&program, &graph, plan).map_err(|error| vec![error])?;
+        let builds = handler::verify_admission(&program, &graph, plan, &cache)
+            .map_err(|error| vec![error])?;
         result["admission"] = json!(plan);
         result["postgresFunction"] = json!(function);
         result["builds"] = json!(builds);

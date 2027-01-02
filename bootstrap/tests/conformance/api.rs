@@ -941,6 +941,94 @@ fn api_reference_matches_the_checked_binding_preview_and_omits_untrusted_comment
 mod admission_contract;
 
 #[test]
+fn admission_reuses_native_policy_but_rebinds_every_request() {
+    let dir = fixture();
+    let d = dir.path();
+    let schema = admission_contract::contract(TICKETS);
+    let policy = super::admission::POLICY
+        .replace(
+            "AlreadyCompleted, Conflict",
+            "AlreadyCompleted, Conflict, NotAvailable",
+        )
+        .replace(
+            "return Admission.Admit",
+            "require gate_open() otherwise NotAvailable\n            return Admission.Admit",
+        )
+        + "\nfunction gate_open() returns Bool\n    return true\n";
+    fs::write(d.join(FILE), &schema).expect("contract");
+    fs::write(d.join("policy.byg"), &policy).expect("policy");
+    let verify = |path: &str| {
+        invoke(
+            d,
+            &[
+                "api",
+                "test",
+                "contracts",
+                "policy.byg",
+                path,
+                "--body",
+                r#"{"validateOnly":true}"#,
+            ],
+            0,
+        )["result"]
+            .clone()
+    };
+    let cold = verify("/v1/tickets/a:admit");
+    assert_eq!(cold["admission"]["reused"], false);
+    assert_eq!(cold["connect"]["bodyHex"], "0a097469636b6574732f611801");
+    // Unpublished candidate descriptor. A changed wire tag affects the
+    // transport, never the pure Byg policy or its compiled objects.
+    fs::write(
+        d.join(FILE),
+        schema.replace("validate_only = 3", "validate_only = 13"),
+    )
+    .expect("tag");
+    fs::write(
+        d.join("policy.byg"),
+        format!("{policy}\nfunction unrelated() returns Integer\n    return 42\n"),
+    )
+    .expect("unrelated");
+    let warm = verify("/v1/tickets/b:admit");
+    assert_ne!(cold["descriptorSha256"], warm["descriptorSha256"]);
+    assert_eq!(warm["connect"]["bodyHex"], "0a097469636b6574732f626801");
+    assert_eq!(warm["admission"]["reused"], true);
+    assert_eq!(
+        warm["admission"]["decisions"],
+        cold["admission"]["decisions"]
+    );
+    for build in warm["builds"].as_array().expect("builds") {
+        assert_eq!(build["codegen"]["compiled"], json!([]));
+        assert!(
+            build["codegen"]["reused"]
+                .as_array()
+                .expect("reused")
+                .contains(&json!("decide"))
+        );
+    }
+    // Keep the signature and change the rejection policy. Debug can retain
+    // callers. Release must rebuild the whole reachable program.
+    fs::write(
+        d.join("policy.byg"),
+        policy.replace("return true", "return false"),
+    )
+    .expect("policy edit");
+    let changed = verify("/v1/tickets/b:admit");
+    assert_eq!(changed["admission"]["reused"], false);
+    assert_eq!(
+        changed["admission"]["decisions"][0]["action"],
+        "NotAvailable"
+    );
+    assert_eq!(
+        changed["builds"][0]["codegen"]["compiled"],
+        json!(["gate_open"])
+    );
+    assert_eq!(changed["builds"][0]["profile"], "-O0");
+    assert_eq!(changed["builds"][1]["profile"], "-O3");
+    assert_eq!(changed["builds"][1]["codegen"]["reused"], json!([]));
+    assert_eq!(changed["databaseExecuted"], false);
+}
+
+#[test]
 fn admit_request_binds_only_the_resource_path_and_declared_body() {
     let dir = fixture();
     let d = dir.path();

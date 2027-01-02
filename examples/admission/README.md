@@ -54,6 +54,8 @@ The first command that invokes Byg binds `tickets/a` from the URL and checks bot
 
 The second Byg command checks the resource and collection against the policy, then compares the six checked decisions with the interpreter and native debug and release builds. The result names `gate.admit_ticket` and reports `databaseExecuted: false`. Use the live tests below to check persistence. API conformance remains [incomplete](../../docs/API_CONFORMANCE.md).
 
+Run the same command with `/v1/tickets/b:admit`. The request bytes change. With a warm cache, `result.builds[].codegen.compiled` is empty for both profiles. Byg always checks the current descriptor, binds the request, relinks and reruns the policy. A helper body edit recompiles the affected debug definitions and the optimized program. Set `BYG_NO_CACHE=1` for a clean comparison.
+
 ## Run the database tests
 
 Install the [bootstrap prerequisites](../../bootstrap/README.md) and PostgreSQL server tools. Run as an ordinary user on macOS or Linux. `pg_config --bindir` must point to a directory containing `initdb`, `pg_ctl`, `postgres` and `psql`. Set `BYG_PG_BIN` to an absolute directory to select a different installation.

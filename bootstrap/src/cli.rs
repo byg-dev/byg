@@ -739,11 +739,10 @@ fn selection(
 
 pub(crate) fn admission_program(
     path: &str,
-) -> std::result::Result<(Program, check::Graph), Vec<Diagnostic>> {
+) -> std::result::Result<(Program, Cache), Vec<Diagnostic>> {
     let (_, files, context) = selection(Some(path), "check")?;
     let program = Program::load(&files, "check", Mode::Check, &mut Modules::new(&context))?;
-    let graph = check::analyze(&program, &Cache::disabled())?;
-    Ok((program, graph))
+    Ok((program, Cache::new(context.lock)))
 }
 
 fn snapshot(path: &str) -> std::result::Result<crate::changes::Snapshot, Vec<Diagnostic>> {

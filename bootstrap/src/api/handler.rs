@@ -383,8 +383,9 @@ pub(super) fn verify_admission(
     p: &Program,
     graph: &check::Graph,
     plan: &crate::admission::Plan,
+    cache: &Cache,
 ) -> Result<Vec<Json>> {
-    let run = execute(p, graph, &Cache::disabled(), &[])?;
+    let run = execute(p, graph, cache, &[])?;
     let rows = plan
         .decisions
         .iter()
