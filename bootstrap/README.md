@@ -6,6 +6,7 @@ From the repository root, install Rust through rustup and make Clang available o
 cargo build --release --locked
 cargo test --locked
 cargo install --path bootstrap --locked
+byg doctor --json
 byg check examples/tickets.byg --json
 byg inspect affected remaining examples/tickets.byg --json
 byg test examples/tickets.byg
@@ -16,6 +17,12 @@ examples/.byg/bin/tickets
 ```
 
 All three executions should print 42. Run `byg ir examples/tickets.byg` to see the LLVM IR. The arithmetic examples model local decisions. Reservation APIs and distributed coordination are still design work.
+
+## Check an installation
+
+Run `byg doctor` from any directory. Inside a workspace it checks the manifest, tool pins and lock before testing the compiler. Outside a workspace it reports `standalone`. It runs a built-in UTF-8 program through the interpreter, native debug and native release, comparing each result with the expected greeting. It uses a temporary directory and leaves project code and caches untouched.
+
+Use `byg doctor --json` for the host, compiler version, workspace status and checks that passed. A stale lock returns `BYG4002` and exit 1. A missing Clang returns `BYG9003` and exit 3. Run `byg check` separately to verify your project.
 
 ## What you can write
 

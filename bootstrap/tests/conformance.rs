@@ -37,6 +37,55 @@ fn compare(src: &str, expected: std::result::Result<i64, &str>) {
     }
 }
 #[test]
+fn doctor_checks_the_installation_and_lock_without_running_project_code() {
+    let dir = case("this program should never be compiled");
+    let d = dir.path();
+    let result = invoke(d, &["doctor"], 0);
+    assert_eq!(result["command"], "doctor");
+    assert_eq!(result["result"]["workspace"], "standalone");
+    assert_eq!(result["result"]["host"]["os"], std::env::consts::OS);
+    assert_eq!(
+        result["result"]["passed"],
+        json!(["interpreter", "native-debug", "native-release"])
+    );
+    assert!(!d.join(".byg").exists());
+    assert!(!d.join(".cache/byg").exists());
+
+    let manifest = d.join("byg.toml");
+    fs::write(&manifest, "[project]\nname='sample'\nversion='1'\n").expect("manifest");
+    invoke(d, &["lock"], 0);
+    let lock = fs::read(d.join("byg.lock")).expect("read lock");
+    assert_eq!(invoke(d, &["doctor"], 0)["result"]["workspace"], "verified");
+    fs::write(manifest, "[project]\nname='sample'\nversion='2'\n").expect("edit");
+    let rejected = invoke(d, &["doctor"], 1);
+    assert_eq!(rejected["diagnostics"][0]["id"], "BYG4002");
+    assert_eq!(fs::read(d.join("byg.lock")).expect("same lock"), lock);
+    invoke(d, &["doctor", "main.byg"], 2);
+    invoke(d, &["doctor", "--native"], 2);
+    invoke(d, &["doctor", "--", "extra"], 2);
+}
+
+#[test]
+fn doctor_reports_missing_clang_without_printing_environment_details() {
+    let dir = tempfile::tempdir().expect("empty PATH");
+    let output = Command::new(env!("CARGO_BIN_EXE_byg"))
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .args(["doctor", "--json"])
+        .output()
+        .expect("start doctor");
+    assert_eq!(output.status.code(), Some(3));
+    assert!(output.stderr.is_empty());
+    let response: Value = serde_json::from_slice(&output.stdout).expect("one result");
+    assert_eq!(response["diagnostics"][0]["id"], "BYG9003");
+    assert!(
+        !response
+            .to_string()
+            .contains(dir.path().to_str().expect("test path"))
+    );
+}
+
+#[test]
 fn ticket_fixture() {
     compare(include_str!("../../examples/tickets.byg"), Ok(42))
 }

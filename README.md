@@ -28,6 +28,7 @@ With rustup and Clang installed, run these commands from the repository root.
 
 ```sh
 cargo install --path bootstrap --locked
+byg doctor
 byg run examples/hello.byg
 byg run examples/decision.byg --release
 byg test examples/inventory --native

@@ -2,6 +2,7 @@ mod cache;
 mod changes;
 mod check;
 mod cli;
+mod doctor;
 mod documentation;
 mod explain;
 mod failure;

@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const HELP: &str = "Byg · native bootstrap
+  byg doctor                          verify the workspace lock and native toolchain
   byg lock [--check]                  pin or verify project inputs and tool binaries
   byg init [--dry-run]                create a standalone program here
   byg check [FILE]                    verify types and contracts' shape
@@ -44,6 +45,16 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         .map(String::as_str)
         .filter(|a| *a != "--json")
         .collect();
+    if matches!(args.as_slice(), ["doctor", "--help"] | ["help", "doctor"]) {
+        const DOCTOR_HELP: &str = "byg doctor [--json]
+Verify the enclosing workspace lock, then compile and run an embedded UTF-8 check
+in a temporary directory. Project code stays untouched.
+
+    byg doctor --json
+
+Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
+        return Ok(json!({"text": DOCTOR_HELP}));
+    }
     if args.contains(&"--help") || args.is_empty() || args == ["help"] {
         return Ok(json!({"text":HELP}));
     }
@@ -56,6 +67,12 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         return Err(vec![usage("program arguments require run or interpret")]);
     }
     let inputs = inputs.unwrap_or_default();
+    if cmd == "doctor" {
+        if args != ["doctor"] {
+            return Err(vec![usage("expected doctor with no arguments")]);
+        }
+        return crate::doctor::run().map_err(|e| vec![e]);
+    }
     if cmd == "explain" {
         let ["explain", id] = args.as_slice() else {
             return Err(vec![usage("expected explain CODE")]);
