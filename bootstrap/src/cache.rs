@@ -1,14 +1,22 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
+use std::rc::Rc;
+
+type PassIndex = BTreeMap<(&'static str, String), Rc<BTreeSet<String>>>;
 
 // Only trust the invoking user's cache. Never read pass markers from a checkout.
 pub struct Cache {
     dir: Option<PathBuf>,
     context: String,
     read_only: bool,
+    // Snapshot each checked shard only on demand. A command may verify the
+    // same package in many services. Never share uncommitted pass keys.
+    published: RefCell<PassIndex>,
 }
 impl Cache {
     pub fn disabled() -> Self {
@@ -16,6 +24,7 @@ impl Cache {
             dir: None,
             context: String::new(),
             read_only: true,
+            published: RefCell::default(),
         }
     }
     pub fn new(context: String) -> Self {
@@ -31,6 +40,7 @@ impl Cache {
             dir,
             context,
             read_only: false,
+            published: RefCell::default(),
         }
     }
     pub fn preview(mut self) -> Self {
@@ -104,25 +114,32 @@ impl Cache {
 // Parallel writers can evict each other's keys. A lost key causes a miss only.
 #[derive(Default)]
 struct Shard {
-    previous: std::collections::BTreeSet<String>,
-    current: std::collections::BTreeSet<String>,
+    previous: Rc<BTreeSet<String>>,
+    current: BTreeSet<String>,
 }
 
 pub struct Passes<'a> {
     cache: &'a Cache,
     kind: &'static str,
-    shards: std::collections::BTreeMap<String, Shard>,
+    shards: BTreeMap<String, Shard>,
 }
 impl Passes<'_> {
     // Tentatively collect the requested keys. Publish only after all checks pass.
     pub fn probe(&mut self, key: &str) -> bool {
         let prefix = &key[..1];
         let shard = self.shards.entry(prefix.into()).or_insert_with(|| {
-            let previous = self
-                .cache
-                .read_blob(self.kind, prefix)
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default();
+            let mut index = self.cache.published.borrow_mut();
+            let previous = index
+                .entry((self.kind, prefix.to_owned()))
+                .or_insert_with(|| {
+                    let keys = self
+                        .cache
+                        .read_blob(self.kind, prefix)
+                        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                        .unwrap_or_default();
+                    Rc::new(keys)
+                })
+                .clone();
             Shard {
                 previous,
                 ..Default::default()
@@ -132,16 +149,57 @@ impl Passes<'_> {
         shard.previous.contains(key)
     }
     pub fn publish(self) {
+        if self.cache.read_only || self.cache.dir.is_none() {
+            return;
+        }
         for (prefix, mut shard) in self.shards {
             if shard.current.is_subset(&shard.previous) {
                 continue;
             }
             if shard.current.len() + shard.previous.len() <= 4096 {
-                shard.current.append(&mut shard.previous);
+                shard.current.extend(shard.previous.iter().cloned());
             }
             if let Ok(data) = serde_json::to_vec(&shard.current) {
                 self.cache.record_blob(self.kind, &prefix, &data);
+                self.cache
+                    .published
+                    .borrow_mut()
+                    .insert((self.kind, prefix), Rc::new(shard.current));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_successful_passes_can_be_reused_across_groups() {
+        let home = tempfile::tempdir().expect("cache directory");
+        let mut cache = Cache::new("workspace".into());
+        cache.dir = Some(home.path().to_owned());
+        let key = cache.digest(&"fee");
+        let mut rejected = cache.passes("type");
+        assert!(!rejected.probe(&key));
+        drop(rejected);
+        let mut checked = cache.passes("type");
+        assert!(!checked.probe(&key));
+        checked.publish();
+        assert!(cache.passes("type").probe(&key));
+        assert!(!cache.passes("test").probe(&key));
+
+        // The current command can still use its verified snapshot after
+        // eviction. The next invocation must check again.
+        std::fs::remove_file(cache.path("type", &key[..1]).expect("shard")).expect("evict");
+        assert!(cache.passes("type").probe(&key));
+        let mut next = Cache::new("workspace".into());
+        next.dir = cache.dir.clone();
+        assert!(!next.passes("type").probe(&key));
+        let preview = next.preview();
+        let mut tentative = preview.passes("type");
+        assert!(!tentative.probe(&key));
+        tentative.publish();
+        assert!(!preview.passes("type").probe(&key));
     }
 }
