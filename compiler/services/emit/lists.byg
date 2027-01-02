@@ -1,3 +1,16 @@
+# Take the final two tokens so a field, variable or string can contain "to".
+function addition_target(line as Line) returns Token
+    fails InvalidInput
+    variable separator = line.first
+    variable name = line.first
+    variable next = next_token(line.text, name.end)
+    while next.spelling != ""
+        set separator = name
+        set name = next
+        set next = next_token(line.text, next.end)
+    require separator.spelling == "to" and binding_name(name.spelling) otherwise InvalidInput
+    return Token(spelling = name.spelling, start = separator.start, end = name.end)
+
 # A list is an immutable prefix of typed storage. Use the actual LLVM stride,
 # including any padding in records, for growth and prefix copies.
 function list_item(ty as Text) returns Text

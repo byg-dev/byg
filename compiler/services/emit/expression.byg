@@ -3,6 +3,28 @@ record Fragment
     operand as Text
     kind as Text
 
+# Recognize phrases only in operator position. Keep the original byte offsets
+# for diagnostics, logical branches and precedence handling.
+function comparison_token(text as Text, word as Token) returns Token
+    fails InvalidInput
+    if word.spelling == "equals"
+        return Token(spelling = "==", start = word.start, end = word.end)
+    let next = next_token(text, word.end)
+    if word.spelling == "does"
+        let last = next_token(text, next.end)
+        require next.spelling == "not" and last.spelling == "equal" otherwise InvalidInput
+        return Token(spelling = "!=", start = word.start, end = last.end)
+    if next.spelling == "above"
+        return Token(spelling = ">", start = word.start, end = next.end)
+    if next.spelling == "below"
+        return Token(spelling = "<", start = word.start, end = next.end)
+    require next.spelling == "at" otherwise InvalidInput
+    let bound = next_token(text, next.end)
+    if bound.spelling == "least"
+        return Token(spelling = ">=", start = word.start, end = bound.end)
+    require bound.spelling == "most" otherwise InvalidInput
+    return Token(spelling = "<=", start = word.start, end = bound.end)
+
 function operation(symbol as Text) returns Text
     fails InvalidInput
     if symbol == "+"
@@ -177,7 +199,9 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
     variable expecting_value = true
     variable code = ""
     while true
-        let token = next_token(line.text, index)
+        variable token = next_token(line.text, index)
+        if expecting_value == false and (token.spelling == "is" or token.spelling == "equals" or token.spelling == "does")
+            set token = comparison_token(line.text, token)
         let symbol = token.spelling
         set index = token.end
         if (expecting_value and symbol != ")") or symbol == "[" or symbol == "."
@@ -204,6 +228,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                         require contains_tags(context.capabilities[caller], required) and line.first.spelling != "ensure" and line.first.spelling != "require" otherwise InvalidInput
                     set index = index + 1
             if symbol == "List"
+                require next_token(line.text, token.end).spelling == "<" otherwise InvalidInput
                 let declared = declared_type(line.text, token.start)
                 let opening = next_token(line.text, declared.end)
                 let closing = next_token(line.text, opening.end)
@@ -213,6 +238,18 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 set values[size] = "zeroinitializer"
                 set size = size + 1
                 set index = closing.end
+                set target = -4
+            if symbol == "empty" and next_token(line.text, token.end).spelling == "list"
+                let list = next_token(line.text, token.end)
+                let of = next_token(line.text, list.end)
+                let item = next_token(line.text, of.end)
+                require of.spelling == "of" and size < count(values) otherwise InvalidInput
+                let kind = join(["{", element_type(item.spelling), "*, i64}"])
+                require valid_type(context.layouts, kind) otherwise InvalidInput
+                set types[size] = kind
+                set values[size] = "zeroinitializer"
+                set size = size + 1
+                set index = item.end
                 set target = -4
             if uppercase(initial) and symbol != "List"
                 let layout = layout_index(context.layouts, record_type(symbol))

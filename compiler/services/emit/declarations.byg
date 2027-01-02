@@ -46,18 +46,27 @@ function declared_type(text as Text, start as Integer) returns ParsedType
     if name.spelling != "Array" and name.spelling != "List"
         return ParsedType(kind = element_type(name.spelling), end = name.end)
     let opening = next_token(text, name.end)
+    require opening.spelling == "of" or opening.spelling == "<" otherwise InvalidInput
     let item = next_token(text, opening.end)
-    let comma = next_token(text, item.end)
     if name.spelling == "List"
-        require opening.spelling == "<" and comma.spelling == ">" otherwise InvalidInput
         let kind = join(["{", element_type(item.spelling), "*, i64}"])
-        return ParsedType(kind = kind, end = comma.end)
-    let length = next_token(text, comma.end)
-    let closing = next_token(text, length.end)
-    require opening.spelling == "<" and comma.spelling == "," and closing.spelling == ">" otherwise InvalidInput
+        if opening.spelling == "of"
+            return ParsedType(kind = kind, end = item.end)
+        let closing = next_token(text, item.end)
+        require closing.spelling == ">" otherwise InvalidInput
+        return ParsedType(kind = kind, end = closing.end)
+    let separator = next_token(text, item.end)
+    let length = next_token(text, separator.end)
+    variable end = length.end
+    if opening.spelling == "of"
+        require separator.spelling == "length" otherwise InvalidInput
+    else
+        let closing = next_token(text, length.end)
+        require separator.spelling == "," and closing.spelling == ">" otherwise InvalidInput
+        set end = closing.end
     let size = parse_integer(length.spelling)
     require size >= 1 and size <= 1024 otherwise InvalidInput
-    return ParsedType(kind = array_type(decimal(size), element_type(item.spelling)), end = closing.end)
+    return ParsedType(kind = array_type(decimal(size), element_type(item.spelling)), end = end)
 
 record Bindings
     names as Array<Text, 64>

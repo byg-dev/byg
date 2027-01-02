@@ -240,6 +240,16 @@ function lower_function(source as Text, functions as Functions, context as Conte
                     if action == "while"
                         set code = join([code, "  br label %step", id, "\nstep", id, ":\n"])
                     variable statement = line
+                    if action == "add"
+                        let name = addition_target(line)
+                        let position = lookup(bindings, name.spelling)
+                        require position >= 0 and mutable[position] otherwise InvalidInput
+                        require moved == "" or contains_tags(moved, move_id(position)) == false otherwise InvalidInput
+                        set access[position] = 1
+                        set binding = name.spelling
+                        set expected = types[position]
+                        set destination = values[position]
+                        set statement = Line(text = slice(line.text, 0, name.start), start = line.start, next = line.next, first = line.first)
                     variable failure = "  call void @exit(i32 41)\n  unreachable\n"
                     if action == "require"
                         let otherwise_word = otherwise_token(line)
@@ -249,6 +259,12 @@ function lower_function(source as Text, functions as Functions, context as Conte
                     let item = expression(statement, start, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                     set code = join([code, item.code])
                     let ty = item.kind
+                    if action == "add"
+                        require list_item(expected) == ty otherwise InvalidInput
+                        let before = join(["%before", id])
+                        let load = join(["  ", before, " = load ", expected, ", ", expected, "* ", destination, "\n"])
+                        let result_list = append_list(id, expected, before, ty, item.operand)
+                        set code = join([code, load, result_list.code, store_value(result_list, destination)])
                     if action == "let" or action == "variable"
                         require size < count(names) and lookup(bindings, binding) == -1 otherwise InvalidInput
                         set names[size] = binding

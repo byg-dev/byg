@@ -260,20 +260,29 @@ impl<'src> Tokens<'src> {
         self.index += 1;
         Ok(failure)
     }
+    fn element_type(&mut self) -> Result<Type> {
+        if matches!(self.current().1, "Array" | "List") {
+            return Err(self.error("directly nested collections are unsupported"));
+        }
+        self.ty()
+    }
+
     fn ty(&mut self) -> Result<Type> {
         if matches!(self.current().1, "Array" | "List") {
             let list = self.current().1 == "List";
             self.index += 1;
-            self.expect("<")?;
-            if matches!(self.current().1, "Array" | "List") {
-                return Err(self.error("directly nested collections are unsupported"));
+            let legacy = self.eat("<");
+            if !legacy {
+                self.expect("of")?;
             }
-            let element = self.ty()?;
+            let element = self.element_type()?;
             if list {
-                self.expect(">")?;
+                if legacy {
+                    self.expect(">")?;
+                }
                 return Ok(Type::List(Box::new(element)));
             }
-            self.expect(",")?;
+            self.expect(if legacy { "," } else { "length" })?;
             let len = self
                 .current()
                 .1
@@ -282,7 +291,9 @@ impl<'src> Tokens<'src> {
                 .filter(|n| (1..=1024).contains(n))
                 .ok_or_else(|| self.error("expected an array length from 1 to 1024"))?;
             self.index += 1;
-            self.expect(">")?;
+            if legacy {
+                self.expect(">")?;
+            }
             Ok(Type::Array(Box::new(element), len))
         } else if self.eat("Text") {
             Ok(Type::Text)
@@ -349,7 +360,21 @@ impl<'src> Tokens<'src> {
                 .map_err(|_| self.error("expected a signed 64-bit integer literal"))?;
             self.index += 1;
             Kind::Number(n)
+        } else if word == "empty"
+            && self
+                .tokens
+                .get(self.index + 1)
+                .is_some_and(|t| t.1 == "list")
+        {
+            self.index += 2;
+            self.expect("of")?;
+            Kind::EmptyList(Type::List(Box::new(self.element_type()?)))
         } else if word == "List" {
+            if !self.tokens.get(self.index + 1).is_some_and(|t| t.1 == "<") {
+                return Err(
+                    self.error("start a list with 'empty list of Integer' or another element type")
+                );
+            }
             let ty = self.ty()?;
             self.expect("(")?;
             self.expect(")")?;
@@ -422,12 +447,22 @@ impl<'src> Tokens<'src> {
             left = Expr { column, kind };
         }
         loop {
-            let (column, op) = self.current();
+            let (column, word) = self.current();
+            // Only recognize phrases between operands. Their words remain legal names.
+            let (op, width) = match &self.tokens[self.index..] {
+                [(_, "equals"), ..] => ("==", 1),
+                [(_, "does"), (_, "not"), (_, "equal"), ..] => ("!=", 3),
+                [(_, "is"), (_, "above"), ..] => (">", 2),
+                [(_, "is"), (_, "below"), ..] => ("<", 2),
+                [(_, "is"), (_, "at"), (_, "least"), ..] => (">=", 3),
+                [(_, "is"), (_, "at"), (_, "most"), ..] => ("<=", 3),
+                _ => (word, 1),
+            };
             let precedence = crate::precedence::lookup(op);
             if precedence < min {
                 break;
             }
-            self.index += 1;
+            self.index += width;
             let right = self.expr(precedence + 1, depth + 1)?;
             left = Expr {
                 column,
@@ -633,6 +668,25 @@ fn block(
             continue;
         }
         let expr = t.expr(1, 0)?;
+        if keyword == "add" {
+            t.expect("to")?;
+            let column = t.current().0;
+            let name = t.name()?;
+            t.finish()?;
+            let list = Expr {
+                column,
+                kind: Kind::Name(name.clone()),
+            };
+            body.push(Statement {
+                line: row,
+                action: Action::Set(name, Vec::new()),
+                expr: Expr {
+                    column: indent + 1,
+                    kind: Kind::Call("append".to_owned(), vec![list, expr]),
+                },
+            });
+            continue;
+        }
         let reason = if keyword == "require" && t.eat("otherwise") {
             Some(t.failure()?)
         } else {
@@ -882,6 +936,72 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
     }
 }
 
+// Operate on complete tokens so text literals, comments and comparisons survive.
+// The workspace formatter also reparses and compares both syntax trees.
+fn readable_collections<'a>(mut tokens: &[&'a str]) -> Vec<&'a str> {
+    let mut result = Vec::with_capacity(tokens.len());
+    while let Some(&word) = tokens.first() {
+        match tokens {
+            ["List", "<", item, ">", "(", ")", rest @ ..] => {
+                result.extend(["empty", "list", "of", item]);
+                tokens = rest;
+            }
+            ["List", "<", item, ">", rest @ ..] => {
+                result.extend(["List", "of", item]);
+                tokens = rest;
+            }
+            ["Array", "<", item, ",", length, ">", rest @ ..] => {
+                result.extend(["Array", "of", item, "length", length]);
+                tokens = rest;
+            }
+            _ => {
+                result.push(word);
+                tokens = &tokens[1..];
+            }
+        }
+    }
+    // Only collapse an entire assignment back to the same simple binding.
+    if let [
+        "set",
+        target,
+        "=",
+        "append",
+        "(",
+        source,
+        ",",
+        value @ ..,
+        ")",
+    ] = result.as_slice()
+        && target == source
+        && balanced_parentheses(value)
+    {
+        let mut addition = vec!["add"];
+        addition.extend_from_slice(value);
+        addition.extend(["to", target]);
+        return addition;
+    }
+    result
+}
+
+fn balanced_parentheses(tokens: &[&str]) -> bool {
+    let mut depth = 0;
+    for token in tokens {
+        match *token {
+            "(" => depth += 1,
+            ")" if depth == 0 => return false,
+            ")" => depth -= 1,
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+fn ends_value(token: &str) -> bool {
+    identifier(token)
+        || matches!(token, ")" | "]" | "true" | "false")
+        || token.starts_with(|c: char| c == '"' || c.is_ascii_digit())
+}
+
 /// Format token boundaries while preserving grouping, comments and block structure.
 pub fn canonical(source: &str) -> Result<String> {
     let mut formatted = String::new();
@@ -896,33 +1016,28 @@ pub fn canonical(source: &str) -> Result<String> {
             out.push_str(&code[..code.len() - code.trim_start_matches(' ').len()]);
             let mut last = "";
             let mut negative = false;
-            let mut array_type = false;
-            let mut closed_type = false;
-            for (_, token) in tokens.tokens {
-                let end_value = identifier(last)
-                    || matches!(last, ")" | "]")
-                    || matches!(last, "true" | "false")
-                    || last.starts_with(|c: char| c.is_ascii_digit());
+            let raw: Vec<_> = tokens.tokens.into_iter().map(|(_, word)| word).collect();
+            let words = readable_collections(&raw);
+            for (i, &token) in words.iter().enumerate() {
+                let phrase = matches!(
+                    &words[..i],
+                    [.., "is", "above" | "below"]
+                        | [.., "is", "at", "least" | "most"]
+                        | [.., "does", "not", "equal"]
+                        | ["add"]
+                ) || last == "equals" && i >= 2 && ends_value(words[i - 2]);
+                let end_value = !phrase && ends_value(last);
                 if !(last.is_empty()
                     || negative
                     || matches!(last, "(" | "[")
                     || token == "[" && end_value
                     || token == "]"
-                    || token == "<" && matches!(last, "Array" | "List")
-                    || array_type && (last == "<" || token == ">")
                     || last == "."
                     || token == "."
                     || matches!(token, ")" | ",")
-                    || token == "(" && (identifier(last) || type_name(last) || closed_type))
+                    || token == "(" && !phrase && (identifier(last) || type_name(last)))
                 {
                     out.push(' ')
-                }
-                if matches!(last, "Array" | "List") && token == "<" {
-                    array_type = true;
-                }
-                closed_type = array_type && token == ">";
-                if token == ">" {
-                    array_type = false;
                 }
                 negative = token == "-" && !end_value;
                 out.push_str(token);
