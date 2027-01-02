@@ -5,14 +5,10 @@ mod contract;
 #[path = "../../../tests/fixtures/postgres.rs"]
 mod postgres;
 
-use super::{MAX_REQUEST, Wire, interop::ticket, read};
-use crate::api::{Report, admit, inspect};
-use crate::failure::Failure;
+use super::{Wire, interop::ticket, worker::Worker};
+use crate::api::inspect;
 use crate::{cli, precedence};
-use http_body_util::Full;
-use hyper::body::{Bytes, Incoming};
 use hyper::service::service_fn;
-use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use postgres::{Cluster, success};
 use prost_reflect::DynamicMessage;
@@ -38,134 +34,6 @@ fn fresh_plan(path: &str) -> crate::admission::Plan {
         .expect("decisions")
 }
 
-fn database(input: &DynamicMessage, login: &str, function: &str) -> String {
-    // All values are bound by psql as quoted literals. The test process waits
-    // for the database session to finish before sending any HTTP success.
-    let mut child = Command::new("./psql-bin/psql")
-        .args([
-            "-XAtqw",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-h",
-            std::env::current_dir()
-                .expect("private directory")
-                .to_str()
-                .expect("path"),
-            "-U",
-            login,
-            "-d",
-            "postgres",
-        ])
-        .arg("-v")
-        .arg(format!(
-            "operation={}",
-            function.strip_prefix("gate.").expect("checked function")
-        ))
-        .arg("-v")
-        .arg(format!("ticket={}", crate::api::string(input, "name")))
-        .arg("-v")
-        .arg(format!("id={}", crate::api::string(input, "request_id")))
-        .arg("-v")
-        .arg(format!(
-            "validate={}",
-            input
-                .get_field_by_name("validate_only")
-                .expect("field")
-                .as_bool()
-                .expect("bool")
-        ))
-        .env("PGAPPNAME", "replica")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("database");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(
-            br#"
-        SELECT outcome, to_char(admit_time AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
-        FROM gate.:"operation"(:'ticket', nullif(:'id',''), :'validate'::boolean);
-    "#,
-        )
-        .expect("query");
-    success(child.wait_with_output().expect("query result"))
-}
-
-async fn handle(
-    report: &Report,
-    req: Request<Incoming>,
-    grant: &str,
-    login: &str,
-    lose: bool,
-) -> Response<Full<Bytes>> {
-    let path = req.uri().to_string();
-    let media = req
-        .headers()
-        .get("content-type")
-        .and_then(|h| h.to_str().ok());
-    let wire = match (path.as_str(), media) {
-        (RPC, Some("application/proto")) => Wire::ConnectProto,
-        (RPC, _) => Wire::ConnectJson,
-        _ => Wire::Rest,
-    };
-    let fail = |reason| wire.failure(reason).expect("error body");
-    let Some(token) = req.headers().get("authorization") else {
-        return fail(Failure::NotAuthenticated);
-    };
-    if token != grant || req.headers().get_all("authorization").iter().count() != 1 {
-        return fail(Failure::NotAuthorized);
-    }
-    if req.method() != hyper::Method::POST
-        || req.headers().contains_key("content-encoding")
-        || (wire != Wire::Rest
-            && req
-                .headers()
-                .get("connect-protocol-version")
-                .is_none_or(|v| v != "1"))
-        || (wire != Wire::ConnectProto && media != Some("application/json"))
-    {
-        return fail(Failure::InvalidInput);
-    }
-    let Ok(bytes) = read(req.into_body(), MAX_REQUEST).await else {
-        return fail(Failure::InvalidInput);
-    };
-    let binding = if wire == Wire::Rest {
-        admit::bind(report, &path, &bytes)
-    } else {
-        admit::connect(report, &path, &bytes, wire == Wire::ConnectProto)
-    };
-    let (rpc, input) = match binding {
-        Ok(bound) => bound,
-        Err(error) => return wire.diagnostic(&error).expect("typed error"),
-    };
-    let plan = fresh_plan("policy.byg");
-    let function = admit::provider(&plan, rpc).expect("provider");
-    let row = database(&input, login, &function);
-    let (outcome, time) = row.split_once('|').expect("receipt");
-    if outcome != "Admit" {
-        return fail(Failure::from_name(outcome).expect("typed rejection"));
-    }
-    if lose && !time.is_empty() {
-        // This is a dedicated child. Terminate after commit, before writing
-        // response headers, so a retry must recover from the shared database.
-        std::process::exit(42);
-    }
-    let body = if time.is_empty() {
-        json!({})
-    } else {
-        json!({"admitTime":time})
-    };
-    let desc = report
-        .pool
-        .get_message_by_name(&rpc.output)
-        .expect("receipt type");
-    let receipt = DynamicMessage::deserialize(desc, body).expect("receipt");
-    wire.success(&receipt).expect("response")
-}
-
 async fn serve(socket: &str) {
     let config: Value = serde_json::from_reader(std::io::stdin()).expect("test grant");
     let grant = config["grant"].as_str().expect("grant");
@@ -174,10 +42,30 @@ async fn serve(socket: &str) {
     let lose = config["lose"] == true;
     let report = inspect(Path::new("contracts")).expect("contract");
     assert!(report.findings.is_empty());
+    let rpc = report
+        .methods
+        .iter()
+        .find(|m| m.connect_path == RPC)
+        .expect("AdmitTicket");
+    let worker = Worker::open(
+        &report,
+        rpc,
+        &std::env::current_dir().expect("private socket"),
+        login,
+        grant.to_owned(),
+        &fresh_plan("policy.byg"),
+    )
+    .await
+    .expect("native scanner");
     let listener = UnixListener::bind(socket).expect("private socket");
     let (stream, _) = listener.accept().await.expect("accept");
     let service = service_fn(|request| async {
-        Ok::<_, std::convert::Infallible>(handle(&report, request, grant, login, lose).await)
+        let response = worker.post(request).await.expect("request");
+        if lose && response.status().is_success() {
+            // Dedicated child. Commit has completed, but no HTTP headers have been sent.
+            std::process::exit(42);
+        }
+        Ok::<_, std::convert::Infallible>(response)
     });
     hyper::server::conn::http1::Builder::new()
         .keep_alive(false)
@@ -326,7 +214,6 @@ fn postgres_admission_replicas() {
     }
     let db = Cluster::start();
     let home = db.home.path();
-    std::os::unix::fs::symlink(&db.bin, home.join("psql-bin")).expect("tools");
     let contracts = home.join("contracts/byg/tickets/v1");
     fs::create_dir_all(&contracts).expect("contract");
     fs::write(
@@ -463,4 +350,24 @@ fn postgres_admission_replicas() {
         "INVALID_ARGUMENT"
     );
     assert_eq!(db.sql("admin", COUNTS), "1|1|1");
+    // A failure at COMMIT must not become an HTTP success. The error sent
+    // to the caller must not include the database's internal message.
+    db.sql(
+        "admin",
+        "CREATE FUNCTION gate.reject_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'fixture-only internal failure'; END $$;
+        CREATE CONSTRAINT TRIGGER reject_commit AFTER INSERT ON gate.admission_outbox
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION gate.reject_commit();",
+    );
+    let failed = post(&db, "south", Wire::Rest, REST, b"{}", 503);
+    assert_eq!(failed["error"]["status"], "UNAVAILABLE");
+    assert!(!failed.to_string().contains("fixture-only"));
+    assert_eq!(db.sql("admin", COUNTS), "1|1|1");
+    db.sql(
+        "admin",
+        "DROP TRIGGER reject_commit ON gate.admission_outbox;",
+    );
+    let succeeded = post(&db, "south", Wire::Rest, REST, b"{}", 200);
+    assert!(succeeded["admitTime"].is_string());
+    assert_eq!(db.sql("admin", COUNTS), "2|2|2");
 }

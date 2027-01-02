@@ -14,7 +14,7 @@ const HELP: &str = "Byg · native bootstrap
   byg api request DIR PATH            preview a Get or List request offline
   byg api request DIR PATH --body JSON  preview an Admit POST offline
   byg api test DIR FILE PATH [--loopback]  compare a Get or List across three engines
-  byg api test DIR FILE PATH --body JSON  verify an Admit binding and its policy offline
+  byg api test DIR FILE PATH --body JSON [--loopback]  verify an Admit policy
   byg api changes BEFORE AFTER        compare two Protobuf source directories
   byg api check DIR [--against BASE]  report API violations and missing evidence
   byg api docs DIR [--check]          generate or verify a Markdown API reference
@@ -64,6 +64,9 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
       Preview a POST and its Connect encoding without making a request.
   byg api test contracts policy.byg /v1/tickets/a:admit --body '{}'
       Verify the binding and all six decisions in three engines. No live database.
+  byg api test contracts policy.byg /v1/tickets/a:admit --body '{}' --loopback
+      Exercise three HTTP requests on a private disposable PostgreSQL cluster.
+      Requires local server tools. Set BYG_PG_BIN to select their directory.
   byg api test contracts get.byg /v1/tickets/seat-4
       Run a trusted Get handler in the interpreter and two temporary native builds.
   byg api test contracts tickets.byg '/v1/tickets?pageSize=2' --loopback
@@ -120,17 +123,6 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
             }
             return crate::api::compare(Path::new(before), Path::new(after), args[1] == "check");
         }
-        if let ["api", "test", root, file, path, "--body", body] = args.as_slice() {
-            if root.starts_with('-')
-                || root.is_empty()
-                || file.starts_with('-')
-                || file.is_empty()
-                || !path.starts_with('/')
-            {
-                return Err(vec![usage("expected api test DIR POLICY PATH --body JSON")]);
-            }
-            return crate::api::admission_request(Path::new(root), path, body, Some(file));
-        }
         if let ["api", "test", rest @ ..] = args.as_slice() {
             let mode = if rest.contains(&"--loopback") {
                 crate::api::TestMode::Loopback
@@ -142,6 +134,25 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
                 .copied()
                 .filter(|arg| *arg != "--loopback")
                 .collect::<Vec<_>>();
+            if let [root, file, path, "--body", body] = positional.as_slice() {
+                if rest.len() > 6
+                    || root.starts_with('-')
+                    || root.is_empty()
+                    || file.starts_with('-')
+                    || file.is_empty()
+                    || !path.starts_with('/')
+                {
+                    return Err(vec![usage(
+                        "expected api test DIR POLICY PATH --body JSON [--loopback]",
+                    )]);
+                }
+                return crate::api::admission_request(
+                    Path::new(root),
+                    path,
+                    body,
+                    Some((file, mode)),
+                );
+            }
             let [root, file, path] = positional.as_slice() else {
                 return Err(vec![usage(
                     "expected api test DIR HANDLER.byg PATH [--loopback]",

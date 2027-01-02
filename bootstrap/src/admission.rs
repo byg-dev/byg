@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 pub const HELP: &str = "byg postgres FILE [--check | --dry-run] [--json]
 Generate a PostgreSQL admission script under .byg/postgres for a fresh test cluster.
-Accept a .byg file or a directory. No command connects to PostgreSQL.
+Accept a .byg file or a directory. This command never connects to PostgreSQL.
     byg postgres examples/admission --dry-run   preview decisions and file changes
     byg postgres examples/admission             write the script atomically
     byg postgres examples/admission --check     reject missing or stale SQL

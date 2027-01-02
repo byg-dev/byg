@@ -1160,3 +1160,133 @@ fn admit_request_binds_only_the_resource_path_and_declared_body() {
             .any(|c| c["aspect"] == "format" && c["breaking"] == true)
     );
 }
+
+#[test]
+fn admission_loopback_requires_explicit_opt_in_and_checked_inputs() {
+    let dir = fixture();
+    let d = dir.path();
+    fs::write(d.join(FILE), admission_contract::contract(TICKETS)).expect("contract");
+    fs::write(d.join("policy.byg"), super::admission::POLICY).expect("policy");
+    let run = |body: &str, extra: &[&str], expected: i32| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_byg"))
+            .current_dir(d)
+            .env("HOME", d)
+            .env("BYG_PG_BIN", d.join("missing"))
+            .args([
+                "api",
+                "test",
+                "contracts",
+                "policy.byg",
+                "/v1/tickets/a:admit",
+                "--body",
+                body,
+                "--json",
+            ])
+            .args(extra)
+            .output()
+            .expect("run byg");
+        assert!(output.stderr.is_empty());
+        assert_eq!(output.status.code(), Some(expected));
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).expect("one structured result")
+    };
+    assert_eq!(run("{}", &[], 0)["result"]["databaseExecuted"], false);
+    assert_eq!(
+        run("{}", &["--loopback"], 3)["diagnostics"][0]["id"],
+        "BYG9012"
+    );
+    assert_eq!(
+        run("{}", &["--loopback", "--loopback"], 2)["diagnostics"][0]["id"],
+        "BYG0001"
+    );
+    assert_eq!(
+        run(r#"{"scanner":"admin"}"#, &["--loopback"], 1)["diagnostics"][0]["id"],
+        "BYG5006"
+    );
+    fs::write(
+        d.join("policy.byg"),
+        super::admission::POLICY.replace("require used == false", "require true"),
+    )
+    .expect("bad policy");
+    assert_eq!(
+        run("{}", &["--loopback"], 1)["diagnostics"][0]["id"],
+        "BYG6003"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requires local PostgreSQL server tools and an unprivileged user"]
+fn postgres_admission_cli_checks_writes_replays_validation_and_rejections() {
+    let dir = fixture();
+    let d = dir.path();
+    fs::write(d.join(FILE), admission_contract::contract(TICKETS)).expect("contract");
+    fs::write(d.join("policy.byg"), super::admission::POLICY).expect("policy");
+    let run = |body: &str, exit: i32| {
+        invoke(
+            d,
+            &[
+                "api",
+                "test",
+                "contracts",
+                "policy.byg",
+                "/v1/tickets/door-4:admit",
+                "--body",
+                body,
+                "--loopback",
+            ],
+            exit,
+        )
+    };
+    for (body, expected, count) in [
+        (
+            r#"{"requestId":"A1000000-0000-4000-8000-000000000001"}"#,
+            ["Admit", "Replay", "Replay"],
+            1,
+        ),
+        (r#"{"validateOnly":true}"#, ["Validate"; 3], 0),
+        ("{}", ["Admit", "AlreadyCompleted", "AlreadyCompleted"], 1),
+    ] {
+        let evidence = run(body, 0);
+        let result = &evidence["result"];
+        assert_eq!(result["databaseExecuted"], true);
+        assert_eq!(result["conformance"], "incomplete");
+        assert_eq!(
+            result["transport"]["postgres"],
+            json!({
+                "disposable":true,"receipts":count,"auditRecords":count,"outboxEvents":count
+            })
+        );
+        for (index, action) in expected.iter().enumerate() {
+            let exchange = &result["transport"]["exchanges"][index];
+            assert_eq!(exchange["action"], *action);
+            assert_eq!(
+                exchange["httpStatus"],
+                if *action == "AlreadyCompleted" {
+                    400
+                } else {
+                    200
+                }
+            );
+            assert_eq!(
+                exchange["protocol"],
+                ["rest", "connect-json", "connect-proto"][index]
+            );
+        }
+        assert!(!evidence.to_string().contains("Bearer "));
+    }
+    let closed = super::admission::POLICY
+        .replace("AlreadyCompleted", "NotAvailable")
+        .replace("require used == false", "require false");
+    fs::write(d.join("policy.byg"), closed).expect("closed policy");
+    let rejected = run("{}", 1);
+    let error = &rejected["diagnostics"][0];
+    assert_eq!(error["status"]["details"][0]["reason"], "NOT_AVAILABLE");
+    assert_eq!(error["transport"]["postgres"]["receipts"], 0);
+    for exchange in error["transport"]["exchanges"]
+        .as_array()
+        .expect("transport")
+    {
+        assert_eq!(exchange["action"], "NotAvailable");
+        assert_eq!(exchange["httpStatus"], 400);
+    }
+}

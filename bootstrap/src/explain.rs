@@ -135,6 +135,9 @@ pub fn guidance(id: &str) -> Option<&'static str> {
             "Declare an optional boolean validate_only for admission validation (AIP-163)."
         }
         "BYG9011" => "Check output permissions and available space, then retry the command.",
+        "BYG9012" => {
+            "Run as an ordinary user on macOS or Linux. Set BYG_PG_BIN to an absolute directory containing initdb, postgres and pg_ctl. Only a fresh private cluster is supported."
+        }
         "BYG9010" => {
             "Check that local TCP sockets are available and the native test can finish within the time limit."
         }

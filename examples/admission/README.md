@@ -34,7 +34,7 @@ A matching receipt for an unused ticket would indicate inconsistent inputs. A mi
 
 The compiler caches the six decisions after they all pass. It keys them by compiler, workspace, declaration and the policy's full dependency graph. A change to an unrelated function can reuse the table. A change to a helper the policy calls forces evaluation. Byg checks every cached action against its allowed outcomes. Run `byg cache status examples/admission --json` to see `result.admission.reused` without warming the cache. Live ticket state always comes from PostgreSQL.
 
-`byg postgres` writes `examples/admission/.byg/postgres/main.sql` locally. The script installs the schema, roles, decision rows and functions in one transaction on a **fresh disposable cluster only**. It is an installation script with cluster-wide role creation, unsuitable for an existing database or upgrades. The CLI never connects to a server. Use `--dry-run` to preview the decisions without writing and `--check` to reject missing or stale SQL. Add `--json` for the decision table under `result.admission`.
+`byg postgres` writes `examples/admission/.byg/postgres/main.sql` locally. The script installs the schema, roles, decision rows and functions in one transaction on a **fresh disposable cluster only**. It is an installation script with cluster-wide role creation, unsuitable for an existing database or upgrades. Generation stays offline. Use `--dry-run` to preview the decisions without writing and `--check` to reject missing or stale SQL. Add `--json` for the decision table under `result.admission`.
 
 `byg docs examples/admission` renders the same checked decisions in Markdown. `byg changes BEFORE AFTER` flags changes to the binding or decisions for compatibility review.
 
@@ -55,6 +55,25 @@ The first command that invokes Byg binds `tickets/a` from the URL and checks bot
 The second Byg command checks the resource and collection against the policy, then compares the six checked decisions with the interpreter and native debug and release builds. The result names `gate.admit_ticket` and reports `databaseExecuted: false`. Use the live tests below to check persistence. API conformance remains [incomplete](../../docs/API_CONFORMANCE.md).
 
 Run the same command with `/v1/tickets/b:admit`. The request bytes change. With a warm cache, `result.builds[].codegen.compiled` is empty for both profiles. Byg always checks the current descriptor, binds the request, relinks and reruns the policy. A helper body edit recompiles the affected debug definitions and the optimized program. Set `BYG_NO_CACHE=1` for a clean comparison.
+
+## Try a real admission locally
+
+Use the contract from the previous section. Run as an ordinary user on macOS or Linux with PostgreSQL server tools installed. Byg locates them with `pg_config --bindir` or the absolute directory in `BYG_PG_BIN`.
+
+```sh
+byg api test "$contracts" examples/admission /v1/tickets/a:admit \
+    --body '{"requestId":"a1000000-0000-4000-8000-000000000001"}' --loopback
+```
+
+Byg starts a fresh PostgreSQL cluster in a private temporary directory. It installs the checked policy, creates one unused ticket and gives the worker a test scanner identity. Each invocation sends the same request over REST, Connect JSON and Connect Protobuf in that order. The worker uses one prepared statement and one transaction per request. A separate observer checks committed state and compares each response with the stored timestamp. Byg shuts down the cluster and removes its data after the test.
+
+| Body | Expected actions for this policy | Receipts, audit records, outbox events |
+| --- | --- | --- |
+| A valid `requestId` | Admit, Replay, Replay | 1, 1, 1 |
+| `{}` | Admit, AlreadyCompleted, AlreadyCompleted | 1, 1, 1 |
+| `{"validateOnly":true}` | Validate, Validate, Validate | 0, 0, 0 |
+
+With no request ID the second and third requests are independent attempts. Their expected HTTP 400 responses count as successful verification of the duplicate rule. A policy denying the first admission returns exit 1. Add `--json` to inspect `result.transport.exchanges` and `result.transport.postgres`, or `diagnostics[0].transport` for a policy rejection. Missing server tools return `BYG9012`. The command accepts no database address or credentials.
 
 ## Run the database tests
 
@@ -81,4 +100,4 @@ The database login identifies a scanner in exactly one tenant. Every call checks
 
 The adapter requires read committed isolation. A ticket row lock orders checks on one ticket. A unique constraint arbitrates requests racing for different tickets with the same ID. The receipt is the authoritative admission state. It commits with the audit record and the event. A successful response may be sent only after commit.
 
-This reference application uses one PostgreSQL primary. The HTTP workers use a Rust test harness, synthetic grants and `psql` with bound parameters. They run only in the test suite. A deployable Byg service, production identity, audit retention, broker delivery and failover remain open work.
+The [native adapter](../../bootstrap/src/api/loopback/postgres.rs) uses the pinned `tokio-postgres` client over a private Unix socket. It binds the resource, request ID and validation flag as parameters. It acknowledges success only after commit and never automatically retries an ambiguous transaction. The independent SQL tests also use `psql`. These tests use one primary and synthetic grants. A deployable Byg service, production identity, audit retention, broker delivery and failover remain open work.

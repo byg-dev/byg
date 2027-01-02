@@ -12,6 +12,9 @@ pub(crate) fn transport_summary(data: &Value) -> Option<String> {
             exchange["httpStatus"].as_u64()?
         )
         .ok()?;
+        if let Some(action) = exchange["action"].as_str() {
+            write!(line, " {action}").ok()?;
+        }
     }
     Some(line)
 }
@@ -74,9 +77,26 @@ pub(crate) fn render(data: &Value) -> Option<String> {
         )
         .ok()?;
         if let Some(body) = data["http"].get("body") {
-            writeln!(text, "\nOffline preview · JSON body {body}").ok()?;
+            let live = data["databaseExecuted"] == true;
+            let mode = if live {
+                "Local test"
+            } else {
+                "Offline preview"
+            };
+            writeln!(text, "\n{mode} · JSON body {body}").ok()?;
             if let Some(function) = data["postgresFunction"].as_str() {
-                writeln!(text,"{} · six decisions agree in the interpreter, native debug and native release. No database calls.", function).ok()?;
+                writeln!(text,"{function} · six decisions agree in the interpreter, native debug and native release.").ok()?;
+                if live {
+                    let db = &data["transport"]["postgres"];
+                    writeln!(
+                        text,
+                        "Disposable PostgreSQL · receipts {} · audit records {} · outbox events {}",
+                        db["receipts"], db["auditRecords"], db["outboxEvents"]
+                    )
+                    .ok()?;
+                } else {
+                    writeln!(text, "No database calls.").ok()?;
+                }
             }
         } else if let Some(signature) = data["handler"]["signature"].as_str() {
             writeln!(

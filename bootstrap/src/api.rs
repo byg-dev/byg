@@ -450,7 +450,7 @@ pub fn admission_request(
     root: &Path,
     path: &str,
     body: &str,
-    policy: Option<&str>,
+    policy: Option<(&str, TestMode)>,
 ) -> std::result::Result<serde_json::Value, Vec<Diagnostic>> {
     let report = inspect(root).map_err(|error| vec![error])?;
     if !report.findings.is_empty() {
@@ -460,7 +460,7 @@ pub fn admission_request(
         admit::bind(&report, path, body.as_bytes()).map_err(|error| vec![error])?;
     let mut result = admit::preview(&report, rpc, &request, path, body.as_bytes())
         .map_err(|error| vec![error])?;
-    if let Some(file) = policy {
+    if let Some((file, mode)) = policy {
         // Only the policy is compiled. The descriptor, request and provider
         // binding must be checked on every invocation, even on a warm build.
         let (program, cache) = crate::cli::admission_program(file)?;
@@ -476,6 +476,26 @@ pub fn admission_request(
         result["postgresFunction"] = json!(function);
         result["builds"] = json!(builds);
         result["databaseExecuted"] = json!(false);
+        if mode == TestMode::Loopback {
+            #[cfg(unix)]
+            {
+                let case = loopback::Admission {
+                    report: &report,
+                    rpc,
+                    input: &request,
+                    path,
+                    body,
+                    plan,
+                };
+                result["transport"] = case.verify().map_err(|error| vec![error])?;
+                result["databaseExecuted"] = json!(true);
+            }
+            #[cfg(not(unix))]
+            return Err(vec![Diagnostic::new(
+                "BYG9012",
+                "admission loopback requires Unix sockets",
+            )]);
+        }
     }
     Ok(result)
 }

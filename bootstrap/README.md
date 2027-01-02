@@ -107,11 +107,13 @@ Declare one admission per executable source group. Use a single capitalized ASCI
 
 The [Byg binding generator](../compiler/packages/bindings/admission.byg) supplies `Request` (Fresh, Retry, Changed), `Admission` (Admit, Replay), `outcome`, `admission_rows` and `main`. These names cannot be redeclared. The Rust driver expands the declaration before type checking and evaluates the six inputs before accepting a program. The standalone Byg emitter accepts the expanded program. It cannot yet parse the declaration directly.
 
-`byg postgres FILE` writes `.byg/postgres/<stem>.sql` beside the input. Selecting a directory uses `main.sql`. The [template](src/admission/postgres.sql.in) receives checked identifiers and decision labels. Neither the CLI nor the native program opens a database connection. See `byg postgres --help` for preview and drift checks.
+`byg postgres FILE` writes `.byg/postgres/<stem>.sql` beside the input. Selecting a directory uses `main.sql`. The [template](src/admission/postgres.sql.in) receives checked identifiers and decision labels. This command works offline. See `byg postgres --help` for preview and drift checks.
 
 ### Verify an admission contract
 
-Use [the ticket example](../examples/admission#check-the-api-binding-offline) to produce a local contract. Run `byg api request DIR /v1/tickets/a:admit --body '{}'` to preview a REST POST and its Connect encoding. Run `byg api test DIR POLICY /v1/tickets/a:admit --body '{}'` to verify the resource, collection and policy with the reference interpreter and two native builds. A resource mismatch returns `BYG6004`. Both commands are offline. The separate HTTP conformance test exercises PostgreSQL.
+Use [the ticket example](../examples/admission#check-the-api-binding-offline) to produce a local contract. Run `byg api request DIR /v1/tickets/a:admit --body '{}'` to preview a REST POST and its Connect encoding. Run `byg api test DIR POLICY /v1/tickets/a:admit --body '{}'` to verify the resource, collection and policy with the reference interpreter and two native builds. A resource mismatch returns `BYG6004`. Both commands are offline by default.
+
+Add [`--loopback`](../examples/admission#try-a-real-admission-locally) to the test command to exercise the native driver in a disposable PostgreSQL cluster on macOS or Linux. Byg checks the receipt, audit record and outbox after each HTTP request. This requires local `postgres`, `initdb` and `pg_ctl` binaries. The worker has no access to the setup session. The scanner can call the checked function and cannot read the underlying tables.
 
 ## Compile a program with a compiler written in Byg
 

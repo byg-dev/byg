@@ -1,11 +1,21 @@
 //! Closed-loop HTTP tests. There is no address option or long-running server.
 //! Bind locally, verify both ends of a single connection, then drop the listener
 //! before HTTP parsing or business logic. Only the test client can submit work.
+#[cfg(unix)]
+mod cluster;
 #[cfg(all(test, unix))]
 mod interop;
+#[cfg(unix)]
+mod live;
+#[cfg(unix)]
+pub(super) use live::Admission;
+#[cfg(unix)]
+mod postgres;
 #[cfg(all(test, unix))]
 mod replica;
 mod wire;
+#[cfg(unix)]
+mod worker;
 
 use super::{Method, Report, handler};
 use crate::model::{Diagnostic, Result, Type};
@@ -36,6 +46,20 @@ fn mismatch() -> Diagnostic {
 
 fn unavailable() -> Diagnostic {
     Diagnostic::new("BYG9010", "could not complete the local HTTP test")
+}
+
+// Drop the listener before dispatch. Both peers must belong to this exact
+// connection, even if another local client races to the ephemeral port.
+async fn pair() -> Result<(TcpStream, TcpStream, String)> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let addr = listener.local_addr()?;
+    let client = TcpStream::connect(addr).await?;
+    let (server, peer) = listener.accept().await?;
+    drop(listener);
+    if peer != client.local_addr()? || client.peer_addr()? != server.local_addr()? {
+        return Err(unavailable());
+    }
+    Ok((server, client, addr.to_string()))
 }
 
 async fn read(body: Incoming, max: usize) -> Result<Bytes> {
@@ -69,14 +93,7 @@ impl Case<'_> {
 
     async fn exchange(&self, expected: &Result<DynamicMessage>) -> Result<Json> {
         let deadline = Instant::now() + TIME_LIMIT;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        let addr = listener.local_addr()?;
-        let client = TcpStream::connect(addr).await?;
-        let (server, peer) = listener.accept().await?;
-        drop(listener);
-        if peer != client.local_addr()? || client.peer_addr()? != server.local_addr()? {
-            return Err(unavailable());
-        }
+        let (server, client, addr) = pair().await?;
 
         let failure = OnceCell::new();
         let service = service_fn(|request| async {
@@ -98,7 +115,7 @@ impl Case<'_> {
         let send = async move {
             let mut exchanges = Vec::new();
             for wire in [Wire::Rest, Wire::ConnectJson, Wire::ConnectProto] {
-                let request = wire.request(self, &addr.to_string())?;
+                let request = wire.request(self, &addr)?;
                 let response = sender
                     .send_request(request)
                     .await

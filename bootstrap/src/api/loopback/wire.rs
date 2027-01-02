@@ -1,4 +1,4 @@
-//! Unary Connect and HTTP/JSON encodings for a single isolated read.
+//! Unary Connect and HTTP/JSON encodings for isolated HTTP tests.
 use super::{Case, mismatch};
 use crate::api::request;
 use crate::failure::Failure;

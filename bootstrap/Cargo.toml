@@ -23,4 +23,5 @@ connectrpc-types = { version = "=0.10.0", default-features = false }
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.1", features = ["http1", "client", "server"] }
 hyper-util = { version = "=0.1.22", features = ["tokio"] }
-tokio = { version = "=1.55.0", features = ["net", "rt", "time", "macros"] }
+tokio = { version = "=1.55.0", features = ["net", "rt", "time", "macros", "sync"] }
+tokio-postgres = "=0.7.19"

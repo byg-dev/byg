@@ -76,6 +76,7 @@
       "required": ["protocol", "httpStatus", "contentType"],
       "properties": {
         "protocol": {"type": "string"},
+        "action": {"enum": ["Admit", "Validate", "Replay", "AlreadyCompleted", "NotAvailable"]},
         "httpStatus": {"type": "integer", "minimum": 100, "maximum": 599},
         "contentType": {"enum": ["application/json", "application/proto"]},
         "body": {"type": "object"}
@@ -87,6 +88,16 @@
       "properties": {
         "mode": {"const": "loopback"},
         "version": {"const": "HTTP/1.1"},
+        "postgres": {
+          "type": "object",
+          "required": ["disposable", "receipts", "auditRecords", "outboxEvents"],
+          "properties": {
+            "disposable": {"const": true},
+            "receipts": {"enum": [0, 1]},
+            "auditRecords": {"enum": [0, 1]},
+            "outboxEvents": {"enum": [0, 1]}
+          }
+        },
         "exchanges": {
           "type": "array",
           "minItems": 3,
