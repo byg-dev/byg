@@ -6,6 +6,8 @@ For a readability review, give someone the rule and the sequence of events. Ask 
 
 ## Concurrent ticket service
 
+The [admission example](../examples/admission) exercises this rule with a compiled Byg policy, a handwritten PostgreSQL adapter and independent database clients. The network service and replica deployment remain open.
+
 **Rule.** An authorized scanner may admit a ticket once. A repeat of the same authorized request returns the original receipt. A different request for a used ticket fails with `AlreadyCompleted`.
 
 **Sequence.** Two scanners submit distinct requests to different replicas. Scanner A's request commits first, but the replica stops before sending a response. Scanner B reaches the same ticket. A retries through a third replica.

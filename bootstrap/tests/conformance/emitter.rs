@@ -929,6 +929,12 @@ function unavailable() returns Bool
 }
 
 fn arrays(harness: &Harness<'_>) {
+    harness.verify(
+        super::admission::POLICY,
+        "",
+        0,
+        &format!("{}\n", super::admission::EXPECTED),
+    );
     harness.verify(super::NESTED_WRITES, "", 0, "42\n");
     harness.verify(super::FIELD_FAILURE, "", 0, "42\n");
     harness.verify(super::FIELD_BOUNDS, "", 43, "");

@@ -38,6 +38,7 @@ Use `byg doctor --json` for the host, compiler version, workspace status and che
 | `byg run examples/ownership.byg` | Grant exclusive mutation and transfer a value |
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
 | `byg run examples/check_in.byg` | Find a ticket by name and update its receipt in place |
+| `byg run examples/admission --release` | Compile the six decisions for the [PostgreSQL check-in tests](../examples/admission) |
 | `byg run examples/box_office.byg` | Total the prices of three ticket records in an order |
 | `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |

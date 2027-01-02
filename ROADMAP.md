@@ -46,6 +46,8 @@ The [ticket service, ledger and data pipeline](docs/APPLICATIONS.md) exercise di
 
 ### Check in a ticket once
 
+The [PostgreSQL reference tests](examples/admission) cover competing sessions, request replay after a crash, required audit and outbox writes, and duplicate delivery. The next boundary is independent service processes with authenticated requests going through the generated transport.
+
 Two scanners present different requests for one unused ticket. Run them first in a single process, then across replicas against the same transactional database. Kill the winner after commit and before response. Retry its request on another replica.
 
 | Test | Required observation |

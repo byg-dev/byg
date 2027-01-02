@@ -1793,6 +1793,9 @@ fn joined_text_is_bounded_per_execution_and_per_native_test() {
     invoke(d.path(), &["test", "--native"], 0);
 }
 
+#[path = "conformance/admission.rs"]
+mod admission;
+
 #[path = "conformance/api.rs"]
 mod api;
 

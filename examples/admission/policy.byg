@@ -1,0 +1,52 @@
+# The provider compares the request with the original scanner and ticket.
+variant Request
+    Fresh
+    Retry
+    Changed
+
+variant Admission
+    Admit
+    Replay
+
+function decide(used as Bool, request as Request) returns Admission
+    fails InvalidInput, AlreadyCompleted, Conflict
+    match request
+        Changed
+            fail InvalidInput
+        Retry
+            require used otherwise Conflict
+            return Admission.Replay
+        Fresh
+            require used == false otherwise AlreadyCompleted
+            return Admission.Admit
+
+function outcome(used as Bool, request as Request) returns Text
+    match attempt decide(used, request)
+        Success(action)
+            match action
+                Admit
+                    return "Admit"
+                Replay
+                    return "Replay"
+        InvalidInput
+            return "InvalidInput"
+        AlreadyCompleted
+            return "AlreadyCompleted"
+        Conflict
+            return "Conflict"
+
+# Compile the complete set of decisions to CSV before taking any locks.
+function rows(used as Bool, flag as Text) returns Text
+    return join([flag, ",Fresh,", outcome(used, Request.Fresh), "\n", flag, ",Retry,", outcome(used, Request.Retry), "\n", flag, ",Changed,", outcome(used, Request.Changed)])
+
+function main() returns Text
+    return join([rows(false, "false"), "\n", rows(true, "true")])
+
+function test_retry() returns Bool
+    return outcome(true, Request.Retry) == "Replay" and outcome(false, Request.Retry) == "Conflict"
+
+function test_competing_scanner() returns Bool
+    return outcome(false, Request.Fresh) == "Admit" and outcome(true, Request.Fresh) == "AlreadyCompleted"
+
+function test_changed_intent() returns Bool
+    return outcome(false, Request.Changed) == "InvalidInput" and outcome(true, Request.Changed) == "InvalidInput"
