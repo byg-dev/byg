@@ -768,7 +768,7 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
         if rest[0].1.starts_with("record ") || rest[0].1.starts_with("variant ") {
             match record(&rest[..end]) {
                 Ok((name, r)) => {
-                    if program.records.insert(name.clone(), r).is_some() {
+                    if program.records.insert(name.clone(), r.into()).is_some() {
                         errors.push(
                             Diagnostic::new("BYG1004", format!("duplicate record {name}"))
                                 .at(rest[0].0, 8),
@@ -783,7 +783,7 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
         match function(&rest[..end]) {
             Ok((name, f)) => {
                 let line = f.line;
-                if program.functions.insert(name.clone(), f).is_some() {
+                if program.functions.insert(name.clone(), f.into()).is_some() {
                     errors.push(
                         Diagnostic::new("BYG1004", format!("duplicate function {name}"))
                             .at(line, 10),
@@ -876,7 +876,7 @@ mod tests {
 
     #[test]
     fn generated_lexer_matches_seed_for_every_ascii_pair() {
-        crate::precedence::initialize().expect("compiler tables");
+        crate::precedence::initialize_for_tests();
         for (rank, operators) in [
             (0, &["", "=", "!", "(", "xor", "≤"][..]),
             (1, &["or"]),

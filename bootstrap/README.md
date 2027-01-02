@@ -175,7 +175,7 @@ byg cache status
 byg test --json
 ```
 
-The example calculates the price of three tickets. The qualified query shows a path to the pricing test and another through checkout. Changing the rate invalidates those two tests. The inventory test stays reusable. A plain `byg test` at the workspace root runs all groups with cache reuse. Selecting one directory runs only that directory's tests. The bootstrap still parses dependencies again for each consuming group.
+The example calculates the price of three tickets. The qualified query shows a path to the pricing test and another through checkout. Changing the rate invalidates those two tests. The inventory test stays reusable. A plain `byg test` at the workspace root runs all groups with cache reuse. Selecting one directory runs only that directory's tests. A workspace check, test, documentation run or impact query parses a shared package once per invocation. Each consumer gets its own view of the same immutable definitions. Private package tests stay with their owner. Formatting and linting still read each selected root directly.
 
 ## Passing values
 
@@ -311,4 +311,6 @@ The local object cache checks for corruption. It requires a trusted home directo
 
 Run `cargo test --release --locked --test measure -- --ignored --nocapture` from a clean checkout. The fixture starts with an empty private cache, 500 functions and 500 tests. The program measures fresh process invocations with JSON output. Each warm check must reuse all definitions. Each distinct logic edit must recheck exactly one definition or rerun one affected test. The test measurement uses an independent edit and includes type checking. Timings exclude writing source files.
 
-The second fixture compiles an optimized integer sum and times the resulting executable separately, including process startup and output. Every run must print 50000005000000. Both measurements are synthetic. Record hardware, background load and the emitted JSON when comparing runs.
+The `shared_pricing_package` fixture uses 32 services importing a 200-function pricing package and the standard number library. It measures 20 warm runs and edits one function. Exactly one service must rerun its test. The other 31 must reuse theirs.
+
+The runtime fixture compiles an optimized integer sum and times the resulting executable separately, including process startup and output. Every run must print 50000005000000. Both measurements are synthetic. Record hardware, background load and the emitted JSON when comparing runs.

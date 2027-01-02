@@ -1,6 +1,7 @@
 use crate::failure::Failure;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 #[derive(Debug, Serialize)]
 pub struct Diagnostic {
@@ -48,7 +49,7 @@ impl From<std::io::Error> for Diagnostic {
     }
 }
 pub type Result<T> = std::result::Result<T, Diagnostic>;
-#[derive(Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct Program {
     #[serde(skip)]
     pub origins: BTreeMap<String, std::path::PathBuf>,
@@ -57,8 +58,8 @@ pub struct Program {
     pub owners: BTreeMap<String, String>,
     #[serde(skip)]
     pub dependencies: BTreeMap<String, std::collections::BTreeSet<String>>,
-    pub functions: BTreeMap<String, Function>,
-    pub records: BTreeMap<String, Record>,
+    pub functions: BTreeMap<String, Rc<Function>>,
+    pub records: BTreeMap<String, Rc<Record>>,
 }
 #[derive(Debug, Serialize)]
 pub struct Record {

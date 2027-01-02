@@ -104,3 +104,84 @@ fn edit_and_runtime() {
         })
     );
 }
+
+#[test]
+#[ignore = "run explicitly with cargo test --release --test measure -- --ignored --nocapture"]
+fn shared_pricing_package() {
+    const SERVICES: usize = 32;
+    const FUNCTIONS: usize = 200;
+    let tmp = tempfile::tempdir().expect("workspace");
+    let dir = tmp.path();
+    let invoke = |command: &str| {
+        let start = Instant::now();
+        let out = Command::new(env!("CARGO_BIN_EXE_byg"))
+            .current_dir(dir)
+            .env("HOME", dir)
+            .env_remove("BYG_NO_CACHE")
+            .args([command, "--json"])
+            .output()
+            .expect("Byg");
+        let elapsed = start.elapsed().as_micros();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let result: Value = serde_json::from_slice(&out.stdout).expect("result");
+        (elapsed, result)
+    };
+    fs::write(
+        dir.join("byg.toml"),
+        "[project]\nname=\"fanout\"\nversion=\"1\"\n",
+    )
+    .expect("manifest");
+    invoke("lock");
+    fs::create_dir_all(dir.join("packages/pricing")).expect("pricing directory");
+    let mut pricing = String::new();
+    for i in 1..=FUNCTIONS {
+        writeln!(pricing,"function fee_{i}(n as Integer) returns Integer\n    require n >= 0\n    return n + {i}\n").expect("function");
+    }
+    let file = dir.join("packages/pricing/fees.byg");
+    fs::write(&file, &pricing).expect("pricing");
+    for i in 1..=SERVICES {
+        let service = dir.join(format!("services/shop_{i}"));
+        fs::create_dir_all(&service).expect("service");
+        fs::write(service.join("check.byg"),format!("use packages.pricing\nuse standard.numbers\n\nfunction test_shop_{i}() returns Bool\n    return maximum(fee_{i}(0), 0) == {i}\n")).expect("test");
+    }
+    let run = |expected: usize| {
+        let (elapsed, report) = invoke("test");
+        let groups = report["result"]["groups"]
+            .as_object()
+            .expect("tests by service");
+        assert_eq!(groups.len(), SERVICES);
+        let count = |key: &str| {
+            groups
+                .values()
+                .map(|g| g[key].as_array().expect("test list").len())
+                .sum::<usize>()
+        };
+        assert_eq!(count("passed"), expected);
+        assert_eq!(count("reused"), SERVICES - expected);
+        if expected == 1 {
+            assert_eq!(groups["services/shop_1"]["passed"], json!(["test_shop_1"]));
+        }
+        elapsed
+    };
+    let cold = run(SERVICES);
+    let warm = (0..20).map(|_| run(0)).collect();
+    fs::write(
+        &file,
+        pricing.replacen("return n + 1\n", "return 1 + n\n", 1),
+    )
+    .expect("edit");
+    let changed = run(1);
+    println!(
+        "{}",
+        json!({
+            "revision":version("git",&["rev-parse","HEAD"]),
+            "rust":version("rustc",&["--version"]),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
+            "services":SERVICES,"sharedFunctions":FUNCTIONS,"coldTestUs":cold,
+            "warmTest":summary(warm),"singleEditTestUs":changed
+        })
+    );
+}

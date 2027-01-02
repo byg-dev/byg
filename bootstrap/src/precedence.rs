@@ -20,6 +20,12 @@ pub fn lookup(operator: &str) -> u8 {
     }
 }
 
+#[cfg(test)]
+pub fn initialize_for_tests() {
+    static INITIALIZE: std::sync::Once = std::sync::Once::new();
+    INITIALIZE.call_once(|| initialize().expect("compiler tables"));
+}
+
 pub fn initialize() -> Result<(), Vec<Diagnostic>> {
     let p = parser::parse(include_str!(
         "../../compiler/packages/frontend/precedence.byg"

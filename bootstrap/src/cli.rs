@@ -2,6 +2,7 @@ use crate::cache::Cache;
 use crate::check;
 use crate::interpreter::Interpreter;
 use crate::model::{Diagnostic, Program, Result};
+use crate::modules::Modules;
 use crate::{llvm, parser, workspace};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -234,7 +235,7 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
     }
     let (target, files, context) = selection(file, cmd)?;
     let path = target.as_path();
-    let program = Program::load(&files, cmd, mode, &context)?;
+    let program = Program::load(&files, cmd, mode, &mut Modules::new(&context))?;
     if cmd == "fmt" {
         return Ok(json!({"files":files}));
     }
@@ -420,11 +421,16 @@ impl Program {
         files: &[PathBuf],
         cmd: &str,
         mode: Mode,
-        context: &workspace::Verified,
+        modules: &mut Modules<'_>,
     ) -> std::result::Result<Self, Vec<Diagnostic>> {
-        let mut program = Self::directory(files, cmd, mode)?;
+        // Formatting must check each root's actual source even on an import hit.
+        let mut program = if matches!(cmd, "fmt" | "lint") {
+            Self::directory(files, cmd, mode)?
+        } else {
+            modules.directory(files, |paths| Self::directory(paths, cmd, mode))?
+        };
         if cmd != "fmt" && !program.imports.is_empty() {
-            program.resolve_modules(context, files, |paths| {
+            program.resolve_modules(modules, files, |paths| {
                 Self::directory(paths, "check", Mode::Check)
             })?;
         }
@@ -488,8 +494,9 @@ fn workspace_impact(symbol: &str) -> std::result::Result<Value, Vec<Diagnostic>>
     let cache = Cache::new(context.lock.clone());
     let mut paths = BTreeMap::new();
     let mut file = None;
+    let mut modules = Modules::new(&context);
     for (dir, files) in &context.groups {
-        let program = Program::load(files, "inspect", Mode::Check, &context)?;
+        let program = Program::load(files, "inspect", Mode::Check, &mut modules)?;
         if dir == owner {
             if !program.functions.contains_key(name) || program.owners.contains_key(name) {
                 return Err(unknown());
@@ -546,8 +553,9 @@ fn verify_workspace(
     let mut result = BTreeMap::new();
     let mut checked = Vec::new();
     let mut reused = Vec::new();
+    let mut modules = Modules::new(&context);
     for (dir, files) in &context.groups {
-        let program = Program::load(files, cmd, mode, &context)?;
+        let program = Program::load(files, cmd, mode, &mut modules)?;
         if cmd == "fmt" {
             result.insert(dir, json!({"files":files}));
             continue;
@@ -638,7 +646,7 @@ fn selection(
 
 fn snapshot(path: &str) -> std::result::Result<crate::changes::Snapshot, Vec<Diagnostic>> {
     let (_, files, context) = selection(Some(path), "changes")?;
-    let program = Program::load(&files, "changes", Mode::Check, &context)?;
+    let program = Program::load(&files, "changes", Mode::Check, &mut Modules::new(&context))?;
     let cache = Cache::new(context.lock);
     let graph = check::analyze(&program, &cache)?;
     Ok(crate::changes::Snapshot {

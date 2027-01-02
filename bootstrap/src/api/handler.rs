@@ -143,9 +143,11 @@ fn program(
         p.origins.insert(key.clone(), file.into());
     }
     p.imports.insert("standard.numbers".into());
-    p.resolve_modules(&workspace::Verified::default(), &[file.to_owned()], |_| {
-        Err(vec![invalid("only standard modules are available")])
-    })?;
+    p.resolve_modules(
+        &mut crate::modules::Modules::new(&workspace::Verified::default()),
+        &[file.to_owned()],
+        |_| Err(vec![invalid("only standard modules are available")]),
+    )?;
     Ok(p)
 }
 
