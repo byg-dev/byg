@@ -10,7 +10,7 @@ function failure_tag(name as Text) returns Text
         set index = index + 1
     fail InvalidInput
 
-function includes_failures(allowed as Text, requested as Text) returns Bool
+function contains_tags(allowed as Text, requested as Text) returns Bool
     variable index = 0
     while index < byte_count(requested)
         variable offset = 0
@@ -40,7 +40,7 @@ function failure_clause(source as Text, start as Integer) returns FailureClause
             while true
                 let name = next_token(line.text, position)
                 let tag = failure_tag(name.spelling)
-                require includes_failures(tags, tag) == false otherwise InvalidInput
+                require contains_tags(tags, tag) == false otherwise InvalidInput
                 set tags = join([tags, tag])
                 let separator = next_token(line.text, name.end)
                 if separator.spelling == ""
@@ -69,7 +69,7 @@ function fail_statement(line as Line, start as Integer, allowed as Text, output 
     fails InvalidInput
     let name = next_token(line.text, start)
     let tag = failure_tag(name.spelling)
-    require includes_failures(allowed, tag) and next_token(line.text, name.end).spelling == "" otherwise InvalidInput
+    require contains_tags(allowed, tag) and next_token(line.text, name.end).spelling == "" otherwise InvalidInput
     return failure_return(decimal(line.start), output, decimal(byte_at(tag, 0)))
 
 function propagate(id as Text, callee as Text, arguments as Text, output as Text, caller_type as Text) returns Fragment

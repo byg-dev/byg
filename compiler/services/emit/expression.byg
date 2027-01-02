@@ -106,7 +106,11 @@ function call_instruction(functions as Functions, caller as Integer, target as I
     while index < end
         if index > first
             set arguments = join([arguments, ", "])
-        set arguments = join([arguments, types[index], " ", values[index]])
+        # A take marker participates in signature checking only.
+        variable ty = types[index]
+        if byte_at(ty, 0) == 33
+            set ty = slice(ty, 1, byte_count(ty))
+        set arguments = join([arguments, ty, " ", values[index]])
         set inputs = join([inputs, types[index]])
         set index = index + 1
     let name = join(["%v", decimal(offset)])
@@ -120,7 +124,7 @@ function call_instruction(functions as Functions, caller as Integer, target as I
             set kind = outcome_type(kind, functions.failures[target])
         if attempted == false and functions.failures[target] != ""
             let allowed = functions.failures[caller]
-            require includes_failures(allowed, functions.failures[target]) otherwise InvalidInput
+            require contains_tags(allowed, functions.failures[target]) otherwise InvalidInput
             return propagate(decimal(offset), callee, arguments, kind, outcome_type(functions.outputs[caller], allowed))
     else
         let builtin = target - functions.size
@@ -133,7 +137,7 @@ function call_instruction(functions as Functions, caller as Integer, target as I
 # Use the operator's byte offset as its unique LLVM name. An open parenthesis
 # records how many slots belonged to the surrounding expression. Negative
 # targets mark a group (-1), an array literal (-2) or a subscript (-3).
-function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>, change globals as Text, change slots as Text, change access as Array<Integer, 64>) returns Fragment
+function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>, change globals as Text, change slots as Text, change access as Array<Integer, 64>, change moved as Text) returns Fragment
     fails InvalidInput
     require byte_count(line.text) <= 256 or token_count(line.text) <= 256 otherwise InvalidInput
     variable operators = repeat("", 64)
@@ -223,16 +227,21 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 else
                     require size < count(values) otherwise InvalidInput
                     variable binding = lookup(bindings, symbol)
-                    if symbol == "change"
+                    if symbol == "change" or symbol == "take"
                         require line.first.spelling != "require" and line.first.spelling != "ensure" otherwise InvalidInput
                         require top > 0 and operators[top - 1] == "(" and targets[top - 1] >= 0 and targets[top - 1] < functions.size otherwise InvalidInput
                         let name = next_token(line.text, index)
                         let separator = next_token(line.text, name.end)
                         require separator.spelling == "," or separator.spelling == ")" otherwise InvalidInput
                         set binding = lookup(bindings, name.spelling)
-                        require binding >= 0 and bindings.mutable[binding] and access[binding] == 0 otherwise InvalidInput
+                        require binding >= 0 and access[binding] == 0 otherwise InvalidInput
+                        if symbol == "change"
+                            require bindings.mutable[binding] otherwise InvalidInput
+                        else
+                            require bindings.owned[binding] and line.first.spelling != "while" otherwise InvalidInput
                         set index = name.end
                     if binding >= 0
+                        require moved == "" or contains_tags(moved, move_id(binding)) == false otherwise InvalidInput
                         let ty = bindings.types[binding]
                         let value = bindings.values[binding]
                         set types[size] = ty
@@ -243,6 +252,9 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                         else
                             require access[binding] != 2 otherwise InvalidInput
                             set access[binding] = 1
+                            if symbol == "take"
+                                set moved = join([moved, move_id(binding)])
+                                set types[size] = join(["!", ty])
                             if bindings.mutable[binding]
                                 let loaded = join(["%load", decimal(line.start + token.start)])
                                 set code = join([code, "  ", loaded, " = load ", ty, ", ", ty, "* ", value, "\n"])

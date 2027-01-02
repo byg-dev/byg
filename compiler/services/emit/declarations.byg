@@ -62,6 +62,7 @@ record Bindings
     values as Array<Text, 64>
     types as Array<Text, 64>
     mutable as Array<Bool, 64>
+    owned as Array<Bool, 64>
     size as Integer
 
 function lookup(bindings as Bindings, name as Text) returns Integer
@@ -93,14 +94,16 @@ function header(line as Line, layouts as Layouts) returns Header
     variable types = repeat("", 64)
     variable values = repeat("", 64)
     variable mutable = repeat(false, 64)
+    variable owned = repeat(false, 64)
     variable size = 0
     variable definition = ""
     variable inputs = ""
     variable token = next_token(line.text, opening.end)
     while token.spelling != ")"
         require size < count(names) otherwise InvalidInput
-        if token.spelling == "change"
-            set mutable[size] = true
+        if token.spelling == "change" or token.spelling == "take"
+            set mutable[size] = token.spelling == "change"
+            set owned[size] = token.spelling == "take"
             set token = next_token(line.text, token.end)
         require binding_name(token.spelling) otherwise InvalidInput
         variable previous = 0
@@ -119,6 +122,8 @@ function header(line as Line, layouts as Layouts) returns Header
         variable parameter = ty
         if mutable[size]
             set parameter = join([ty, "*"])
+        if owned[size]
+            set inputs = join([inputs, "!"])
         set inputs = join([inputs, parameter])
         set definition = join([definition, parameter, " ", value])
         set size = size + 1
@@ -138,11 +143,11 @@ function header(line as Line, layouts as Layouts) returns Header
         require output == "i64" or output == "i1" or output == "%byg.text" otherwise InvalidInput
         variable parameter = 0
         while parameter < size
-            require types[parameter] == "%byg.text" and mutable[parameter] == false otherwise InvalidInput
+            require types[parameter] == "%byg.text" and mutable[parameter] == false and owned[parameter] == false otherwise InvalidInput
             set parameter = parameter + 1
     if starts_with(name.spelling, "test_")
         require output == "i1" and size == 0 otherwise InvalidInput
-    let parameters = Bindings(names = names, values = values, types = types, mutable = mutable, size = size)
+    let parameters = Bindings(names = names, values = values, types = types, mutable = mutable, owned = owned, size = size)
     return Header(name = name.spelling, parameters = parameters, inputs = inputs, output = output, definition = definition)
 
 record Functions

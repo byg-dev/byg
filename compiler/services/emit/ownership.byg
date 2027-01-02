@@ -1,0 +1,38 @@
+# A move set is a short string of distinct binding IDs. Snapshots can be
+# shared across branches. IDs follow slot order, so shrinking a lexical
+# scope drops its locals even if those slots are later reused.
+function move_id(slot as Integer) returns Text
+    return slice("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz{}", slot, slot + 1)
+
+function restore_binding(moved as Text, slot as Integer) returns Text
+    if moved == ""
+        return ""
+    let id = byte_at(move_id(slot), 0)
+    variable index = 0
+    while index < byte_count(moved)
+        if byte_at(moved, index) == id
+            return join([slice(moved, 0, index), slice(moved, index + 1, byte_count(moved))])
+        set index = index + 1
+    return moved
+
+function outer_moves(moved as Text, size as Integer) returns Text
+    if moved == "" or size == 64
+        return moved
+    let boundary = byte_at(move_id(size), 0)
+    variable retained = ""
+    variable index = 0
+    while index < byte_count(moved)
+        if byte_at(moved, index) < boundary
+            set retained = join([retained, slice(moved, index, index + 1)])
+        set index = index + 1
+    return retained
+
+function merge_moves(left as Text, right as Text) returns Text
+    variable merged = left
+    variable index = 0
+    while index < byte_count(right)
+        let id = slice(right, index, index + 1)
+        if contains_tags(left, id) == false
+            set merged = join([merged, id])
+        set index = index + 1
+    return merged

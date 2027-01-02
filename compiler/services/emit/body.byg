@@ -8,6 +8,10 @@ function lower_function(source as Text, functions as Functions, caller as Intege
     variable values = signature.parameters.values
     variable types = signature.parameters.types
     variable mutable = signature.parameters.mutable
+    variable owned = signature.parameters.owned
+    variable moved = ""
+    variable entry_moves = repeat("", 40)
+    variable branch_moves = repeat("", 40)
     variable size = signature.parameters.size
     variable blocks = repeat("", 40)
     variable labels = repeat("", 40)
@@ -44,7 +48,14 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                 set depth = depth - 1
                 set size = scopes[depth]
                 let id = labels[depth]
+                set moved = outer_moves(moved, size)
                 if blocks[depth] == "if"
+                    # Only paths reaching the join contribute moves.
+                    if terminated
+                        set moved = branch_moves[depth]
+                    else
+                        if returned[depth] == false
+                            set moved = merge_moves(moved, branch_moves[depth])
                     if terminated == false
                         set code = join([code, "  br label %end", id, "\n"])
                     if alternative[depth] == false
@@ -55,7 +66,10 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                 else
                     if blocks[depth] == "match" or blocks[depth] == "@case"
                         require terminated otherwise InvalidInput
+                        set moved = entry_moves[depth]
                     else
+                        require terminated or contains_tags(entry_moves[depth], moved) otherwise InvalidInput
+                        set moved = entry_moves[depth]
                         if terminated == false
                             set code = join([code, "  br label %step", id, "\n"])
                         set code = join([code, "end", id, ":\n"])
@@ -69,6 +83,8 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                 set alternative[level] = true
                 set returned[level] = terminated
                 set size = scopes[level]
+                set branch_moves[level] = outer_moves(moved, size)
+                set moved = entry_moves[level]
                 if terminated == false
                     set code = join([code, "  br label %end", labels[level], "\n"])
                 set code = join([code, "else", labels[level], ":\n"])
@@ -79,7 +95,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                 set empty = false
                 let id = decimal(line.start)
                 variable access = repeat(0, 64)
-                let bindings = Bindings(names = names, values = values, types = types, mutable = mutable, size = size)
+                let bindings = Bindings(names = names, values = values, types = types, mutable = mutable, owned = owned, size = size)
                 if action == "if" or action == "while" or action == "for" or action == "match" or action == "@case"
                     require depth < count(labels) otherwise InvalidInput
                     set labels[depth] = id
@@ -99,13 +115,13 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                             let target = find_function(functions, name.spelling)
                             require target >= 0 and functions.failures[target] != "" otherwise InvalidInput
                             require next_token(line.text, name.end).spelling == "(" otherwise InvalidInput
-                            let pair = expression(line, name.start, bindings, functions, caller, change calls, change globals, change slots, change access)
+                            let pair = expression(line, name.start, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
                             set payloads[level] = functions.outputs[target]
                             set matched[level] = join([pair.kind, " ", pair.operand])
                             set layouts[level] = -1
                             set code = join([code, dispatch(source, line, functions.failures[target], pair, functions.layouts, -1)])
                         else
-                            let item = expression(line, line.first.end, bindings, functions, caller, change calls, change globals, change slots, change access)
+                            let item = expression(line, line.first.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
                             let layout = layout_index(functions.layouts, item.kind)
                             require layout >= 0 otherwise InvalidInput
                             set matched[level] = join([item.kind, " ", item.operand])
@@ -132,6 +148,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                             set values[size] = name
                             set types[size] = ty
                             set mutable[size] = false
+                            set owned[size] = true
                             set size = size + 1
                     if action == "fail"
                         set code = join([code, fail_statement(line, line.first.end, tags, output)])
@@ -142,9 +159,14 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         set values[size] = "%result"
                         set types[size] = signature.output
                         set mutable[size] = false
-                        let scope = Bindings(names = names, values = values, types = types, mutable = mutable, size = size + 1)
-                        let check = expression(line, line.first.end, scope, functions, caller, change calls, change globals, change slots, change access)
+                        let scope = Bindings(names = names, values = values, types = types, mutable = mutable, owned = owned, size = size + 1)
+                        let check = expression(line, line.first.end, scope, functions, caller, change calls, change globals, change slots, change access, change moved)
                         require check.kind == "i1" otherwise InvalidInput
+                        variable parameter = 0
+                        while parameter < size
+                            if access[parameter] != 0
+                                set owned[parameter] = false
+                            set parameter = parameter + 1
                         let failure = "  call void @exit(i32 44)\n  unreachable\n"
                         set post = join([post, check.code, contract_check(id, check.operand, failure)])
                     if action == "for"
@@ -152,12 +174,13 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         let keyword = next_token(line.text, name.end)
                         require binding_name(name.spelling) and keyword.spelling == "in" otherwise InvalidInput
                         require size < count(names) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
-                        let items = expression(line, keyword.end, bindings, functions, caller, change calls, change globals, change slots, change access)
+                        let items = expression(line, keyword.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
                         let loop = iteration(items, id, change slots)
                         set names[size] = name.spelling
                         set values[size] = loop.operand
                         set types[size] = loop.kind
                         set mutable[size] = false
+                        set owned[size] = false
                         set size = size + 1
                         set code = join([code, loop.code])
                 else
@@ -175,9 +198,10 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                             set destination = values[position]
                             set expected = types[position]
                             if equals.spelling == "["
+                                require moved == "" or contains_tags(moved, move_id(position)) == false otherwise InvalidInput
                                 set access[position] = 1
                                 let part = index_line(line, equals.end)
-                                let index_value = expression(part, equals.end, bindings, functions, caller, change calls, change globals, change slots, change access)
+                                let index_value = expression(part, equals.end, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
                                 require index_value.kind == "i64" otherwise InvalidInput
                                 let element = checked_element(id, expected, destination, index_value.operand)
                                 set code = join([code, index_value.code, element.code])
@@ -196,13 +220,14 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         if otherwise_word.spelling != ""
                             set failure = fail_statement(line, otherwise_word.end, tags, output)
                             set statement = Line(text = slice(line.text, 0, otherwise_word.start), start = line.start, next = line.next, first = line.first)
-                    let item = expression(statement, start, bindings, functions, caller, change calls, change globals, change slots, change access)
+                    let item = expression(statement, start, bindings, functions, caller, change calls, change globals, change slots, change access, change moved)
                     set code = join([code, item.code])
                     let ty = item.kind
                     if action == "let" or action == "variable"
                         require size < count(names) and lookup(bindings, binding) == -1 otherwise InvalidInput
                         set names[size] = binding
                         set types[size] = ty
+                        set owned[size] = true
                         set mutable[size] = action == "variable"
                         if action == "variable"
                             let slot = join(["%slot", id])
@@ -214,6 +239,8 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         set size = size + 1
                     if action == "set"
                         require expected == ty otherwise InvalidInput
+                        if moved != ""
+                            set moved = restore_binding(moved, lookup(bindings, binding))
                         set code = join([code, store_value(item, destination)])
                     if action == "return"
                         require ty == signature.output otherwise InvalidInput
@@ -232,6 +259,9 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                         require ty == "i1" otherwise InvalidInput
                         set code = join([code, contract_check(id, item.operand, failure)])
                     require binding != "" or action == "return" or action == "if" or action == "while" or action == "require" otherwise InvalidInput
+                if depth > level
+                    set entry_moves[level] = moved
+                    set branch_moves[level] = moved
     require terminated otherwise InvalidInput
     while depth > 0
         set depth = depth - 1

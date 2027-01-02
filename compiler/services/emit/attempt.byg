@@ -26,7 +26,7 @@ function dispatch(source as Text, line as Line, tags as Text, pair as Fragment, 
                 else
                     if arm.first.spelling != "Success"
                         let tag = failure_tag(arm.first.spelling)
-                        require includes_failures(tags, tag) otherwise InvalidInput
+                        require contains_tags(tags, tag) otherwise InvalidInput
                         set value = byte_at(tag, 0)
                 require seen[value] == false otherwise InvalidInput
                 set seen[value] = true

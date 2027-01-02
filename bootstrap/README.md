@@ -98,7 +98,7 @@ The ticket program prints `42`. To try command-line inputs, compile [arguments.b
 
 | Feature | Byg-written emitter |
 | --- | --- |
-| Types | Integer, Bool, Text, fixed arrays, records and variants. Functions accept read-only and exclusive `change` parameters |
+| Types | Integer, Bool, Text, fixed arrays, records and variants. Functions accept read-only, exclusive `change` and consuming `take` parameters |
 | Entry point | `main` accepts positional Text arguments and returns a scalar. Invalid UTF-8 or wrong arity exits with code 2 |
 | Expressions | Signed literals, escaped UTF-8 text, arithmetic, comparisons, short-circuit logic, nested calls and forward references |
 | Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over an array snapshot, and `return` |
@@ -109,7 +109,7 @@ The ticket program prints `42`. To try command-line inputs, compile [arguments.b
 | Arrays | Nonempty homogeneous literals, `repeat`, `count`, checked reads and writes, parameters and returns |
 | Bounds | 32 functions, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
 
-Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. The emitter still needs the Rust compiler to build itself. It cannot yet compile imports or `take` parameters.
+Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. The emitter still needs the Rust compiler to build itself. Imports still need to be resolved before handing the emitter a single source string. The emitter also needs a larger function table and a way to handle compiler-sized inputs.
 
 Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted and native emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs both standard library modules and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 

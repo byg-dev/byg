@@ -44,6 +44,7 @@ fn native_bootstrap_handoff() {
     contracts(&harness);
     attempts(&harness);
     exclusive_access(&harness);
+    ownership(&harness);
     records(&harness);
     variants(&harness);
     process_arguments(&harness);
@@ -532,6 +533,45 @@ fn reject_module(emitter: &Path, source: &str) {
         .expect("reject invalid module");
     assert_eq!(rejected.status.code(), Some(65), "{source}");
     assert!(rejected.stdout.is_empty());
+}
+
+fn ownership(harness: &Harness<'_>) {
+    harness.verify(
+        include_str!("../../../examples/ownership.byg"),
+        "",
+        0,
+        "42\n",
+    );
+    let consume = "function consume(take value as Integer) returns Integer\n    return value";
+    let main = |body: &str| format!("{consume}\nfunction main() returns Integer\n    {body}");
+    for body in [
+        "variable x = 1\n    let y = consume(take x)\n    return x",
+        "variable x = 1\n    return consume(take x) + x",
+        "variable x = 1\n    return x + consume(take x)",
+        "variable x = 1\n    return consume(x)",
+        "variable x = 1\n    if false\n        let y = consume(take x)\n    return x",
+        "variable x = 1\n    if true\n        let y = 0\n    else\n        let z = consume(take x)\n    return x",
+        "variable x = 1\n    for n in [1, 2]\n        let y = consume(take x)\n    return 0",
+        "variable x = 1\n    while consume(take x) > 0\n        return 2\n    return 0",
+        "for n in [1, 2]\n        return consume(take n)\n    return 0",
+        "variable x = 1\n    require consume(take x) == 1\n    return 0",
+        "return 0\nfunction bad(x as Integer) returns Integer\n    return consume(take x)",
+        "return 0\nfunction bad(take x as Integer) returns Integer\n    ensure x > 0\n    return consume(take x)",
+    ] {
+        reject_module(harness.emitter, &main(body));
+    }
+    harness.verify(
+        &main("variable x = 40\n    for n in [1, 2]\n        let y = consume(take x)\n        set x = y + 1\n    if x < 42\n        return consume(take x)\n    return x"),
+        "",
+        0,
+        "42\n",
+    );
+    harness.verify(
+        &main("variable x = 1\n    let y = consume(take x)\n    if true\n        set x = 42\n    else\n        set x = 0\n    return consume(take x)"),
+        "",
+        0,
+        "42\n",
+    );
 }
 
 fn exclusive_access(harness: &Harness<'_>) {
