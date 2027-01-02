@@ -65,10 +65,10 @@ function combine(symbol as Text, offset as Integer, left as Text, right as Text,
     let instruction = join(["  ", name, " = call i64 ", operation(symbol), "(i64 ", left, ", i64 ", right, ")\n"])
     return Fragment(code = instruction, operand = name, kind = "i64")
 
-# The seven built-ins occupy slots immediately after the source functions.
+# The eight built-ins occupy slots immediately after the source functions.
 # Constructor targets follow the built-ins, then the payload-bearing cases.
 function record_base(function_count as Integer) returns Integer
-    return function_count + 7
+    return function_count + 8
 
 function callable(functions as Functions, name as Text) returns Integer
     if name == "byte_count"
@@ -85,6 +85,8 @@ function callable(functions as Functions, name as Text) returns Integer
         return functions.size + 5
     if name == "unix_seconds"
         return functions.size + 6
+    if name == "read_input"
+        return functions.size + 7
     return find_function(functions, name)
 
 function call_instruction(functions as Functions, context as Context, caller as Integer, target as Integer, offset as Integer, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer, attempted as Bool, change slots as Text) returns Fragment
@@ -100,6 +102,11 @@ function call_instruction(functions as Functions, context as Context, caller as 
     if target == -3
         require end == first + 2 and types[first + 1] == "i64" otherwise InvalidInput
         return array_read(decimal(offset), types[first], values[first], values[first + 1], change slots)
+    if target == functions.size + 7
+        require first == end otherwise InvalidInput
+        let name = join(["%v", decimal(offset)])
+        let call = join(["  ", name, " = call %byg.text @runtime.read_input()\n"])
+        return Fragment(code = call, operand = name, kind = "%byg.text")
     if target == functions.size + 6
         require first == end otherwise InvalidInput
         let name = join(["%v", decimal(offset)])
@@ -181,8 +188,15 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                 if index < byte_count(line.text) and byte_at(line.text, index) == 40
                     set target = callable(functions, symbol)
                     require target >= 0 otherwise InvalidInput
-                    if target == functions.size + 6 or (target < functions.size and context.clocks[target])
-                        require context.clocks[caller] and line.first.spelling != "ensure" and line.first.spelling != "require" otherwise InvalidInput
+                    variable required = ""
+                    if target < functions.size
+                        set required = context.capabilities[target]
+                    if target == functions.size + 6
+                        set required = "c"
+                    if target == functions.size + 7
+                        set required = "i"
+                    if required != ""
+                        require contains_tags(context.capabilities[caller], required) and line.first.spelling != "ensure" and line.first.spelling != "require" otherwise InvalidInput
                     set index = index + 1
             if uppercase(initial)
                 let layout = layout_index(context.layouts, record_type(symbol))

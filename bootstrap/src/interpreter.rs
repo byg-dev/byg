@@ -26,6 +26,7 @@ impl Value {
 }
 pub struct Interpreter<'a> {
     program: &'a Program,
+    input: Option<std::rc::Rc<str>>,
     test_clock: bool,
     text_remaining: usize,
     fuel: u64,
@@ -35,10 +36,19 @@ impl<'a> Interpreter<'a> {
     pub fn new(program: &'a Program) -> Self {
         Self {
             program,
+            input: Some("".into()),
             test_clock: false,
             text_remaining: crate::TEXT_REGION_BYTES,
             fuel: 1_000_000,
             depth: 0,
+        }
+    }
+    // Only the explicit interpret command may read from the user's stream.
+    // Embedded generators, request handlers and test suites never inherit it.
+    pub fn for_cli(program: &'a Program) -> Self {
+        Self {
+            input: None,
+            ..Self::new(program)
         }
     }
     pub fn for_test(program: &'a Program) -> Self {
@@ -46,6 +56,44 @@ impl<'a> Interpreter<'a> {
             test_clock: true,
             ..Self::new(program)
         }
+    }
+    fn read_input(&mut self) -> Result<Value> {
+        use std::io::Read;
+        use std::sync::mpsc::{self, RecvTimeoutError};
+        use std::time::Duration;
+        const LIMIT: usize = 1024 * 1024;
+        if let Some(text) = &self.input {
+            return Ok(Value::Text(text.clone()));
+        }
+        let invalid = || Diagnostic::new("BYG3009", "invalid or unavailable standard input");
+        // A pipe can remain open indefinitely. Keep the one-shot CLI able
+        // to report cancellation even when the OS restarts a blocking read.
+        let (sender, receiver) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("byg-input".into())
+            .spawn(move || {
+                let mut text = String::new();
+                let result = std::io::stdin()
+                    .lock()
+                    .take((LIMIT + 1) as u64)
+                    .read_to_string(&mut text);
+                let _ = sender.send(result.map(|_| text));
+            })?;
+        let text = loop {
+            if crate::cancelled() {
+                return Err(Diagnostic::new("BYG9006", "cancelled"));
+            }
+            match receiver.recv_timeout(Duration::from_millis(20)) {
+                Ok(Ok(text)) => break text,
+                Err(RecvTimeoutError::Timeout) => continue,
+                _ => return Err(invalid()),
+            }
+        };
+        if text.len() > LIMIT || text.contains('\0') {
+            return Err(invalid());
+        }
+        let value = self.input.insert(text.into());
+        Ok(Value::Text(value.clone()))
     }
     pub fn main_value(&mut self, inputs: &[String]) -> Result<serde_json::Value> {
         let values = inputs
@@ -76,7 +124,7 @@ impl<'a> Interpreter<'a> {
             || f.params
                 .iter()
                 .any(|(name, ty)| *ty != Type::Text || f.access.get(name) != Some(&Access::Read))
-            || f.needs_clock
+            || f.has_effects()
             || !f.fails.is_empty()
             || f.result != crate::model::Type::Text
         {
@@ -402,6 +450,7 @@ impl<'a> Interpreter<'a> {
                     values.push(self.eval(arg, vars, line)?)
                 }
                 match (n.as_str(), values.as_slice()) {
+                    ("read_input", []) => self.read_input().map_err(|d| d.at(line, e.column)),
                     ("unix_seconds", []) => {
                         if self.test_clock {
                             return Ok(Value::Scalar(crate::TEST_EPOCH));

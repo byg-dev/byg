@@ -463,7 +463,14 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let name = t.name()?;
     if matches!(
         name.as_str(),
-        "byte_count" | "byte_at" | "slice" | "count" | "join" | "repeat" | "unix_seconds"
+        "byte_count"
+            | "byte_at"
+            | "slice"
+            | "count"
+            | "join"
+            | "repeat"
+            | "unix_seconds"
+            | "read_input"
     ) {
         return Err(t.error("reserved built-in operation"));
     }
@@ -491,12 +498,16 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     t.finish()?;
     let mut index = 1;
     let mut needs_clock = false;
+    let mut needs_input = false;
     if let Some(&(row, text)) = lines.get(index) {
         let mut declaration = Tokens::new(row, text)?;
         if declaration.current().0 == 5 && declaration.eat("needs") {
-            declaration.expect("clock")?;
+            needs_clock = declaration.eat("clock");
+            if !needs_clock || declaration.eat(",") {
+                declaration.expect("input")?;
+                needs_input = true;
+            }
             declaration.finish()?;
-            needs_clock = true;
             index += 1;
         }
     }
@@ -531,6 +542,7 @@ fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
             params,
             access,
             needs_clock,
+            needs_input,
             fails,
             result,
             body,

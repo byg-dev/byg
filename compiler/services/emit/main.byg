@@ -1,3 +1,5 @@
+use packages.backend
+
 # Store only actual call edges. A function's callees occupy the half-open
 # range between adjacent offsets. Resolve leaves before their callers and
 # bound the longest chain with the same limit as the Rust seed.
@@ -32,7 +34,7 @@ function acyclic(size as Integer, offsets as Array<Integer, 257>, edges as Array
 function main(source as Text) returns Text
     fails InvalidInput
     variable spans = repeat(FunctionSpan(header = 0, body = 0, end = 0), 256)
-    variable context = Context(layouts = empty_layouts(), failures = repeat("", 256), clocks = repeat(false, 256))
+    variable context = Context(layouts = empty_layouts(), failures = repeat("", 256), capabilities = repeat("", 256))
     let functions = declarations(source, change spans, change context)
     variable offsets = repeat(0, 257)
     variable edges = repeat(0, 1024)
@@ -41,10 +43,13 @@ function main(source as Text) returns Text
     # module only needs to be assembled once.
     variable definitions = repeat("", 259)
     variable needs_clock = false
+    variable needs_input = false
     variable index = 0
     while index < functions.size
-        if context.clocks[index]
+        if contains_tags(context.capabilities[index], "c")
             set needs_clock = true
+        if contains_tags(context.capabilities[index], "i")
+            set needs_input = true
         variable calls = repeat(false, 256)
         set definitions[index + 2] = lower_function(source, functions, context, index, spans[index], change calls)
         variable target = 0
@@ -59,6 +64,11 @@ function main(source as Text) returns Text
     require acyclic(functions.size, offsets, edges) otherwise InvalidInput
     if needs_clock
         set definitions[1] = clock_runtime()
+    if needs_input
+        # Text arguments already include the validator when arity is positive.
+        if functions.arity == 0
+            set definitions[1] = join([definitions[1], utf8_validator()])
+        set definitions[1] = join([definitions[1], input_runtime()])
     set definitions[1] = join([definitions[1], context.layouts.code])
     if functions.entry >= 0
         return emit_module(change definitions, functions.outputs[functions.entry], context.failures[functions.entry], functions.arity)

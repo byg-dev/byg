@@ -56,6 +56,7 @@ fn native_bootstrap_handoff() {
     variants(&harness);
     process_arguments(&harness);
     clock_effects(&harness);
+    input_effects(&harness);
     backend_fixed_point(&harness);
 }
 
@@ -250,6 +251,9 @@ fn arithmetic_cases(harness: &Harness<'_>) {
 }
 
 fn rejected_inputs(emitter: &Path) {
+    for source in super::INVALID_INPUT_EFFECTS {
+        reject_module(emitter, source);
+    }
     for (statement, _) in super::BAD_WRITES {
         reject_module(emitter, &super::invalid_write(statement));
     }
@@ -539,6 +543,40 @@ fn text_modules(harness: &Harness<'_>) {
         let program = format!("function main() returns Integer\n    return {statement}");
         harness.verify(&program, "", 43, "");
     }
+}
+
+fn input_effects(harness: &Harness<'_>) {
+    let program = include_str!("../../../examples/input.byg");
+    harness.verify_with(program, "", |exe, opt| {
+        for (bytes, exit, expected) in [
+            (&b""[..], 0, "0\n"),
+            ("æøå\n".as_bytes(), 0, "7\n"),
+            (&vec![b'x'; 1 << 20], 0, "1048576\n"),
+            (&vec![b'x'; (1 << 20) + 1], 47, ""),
+            (b"a\0b", 47, ""),
+            (b"\xf0\x90", 47, ""),
+        ] {
+            let result = Command::new(exe)
+                .stdin(super::input_file(bytes))
+                .output()
+                .expect("run with input");
+            assert_eq!(result.status.code(), Some(exit), "{opt}");
+            assert_eq!(result.stdout, expected.as_bytes(), "{opt}");
+        }
+    });
+    harness.verify_with(
+        "function main(prefix as Text) returns Text\n    needs clock, input\n    let now = unix_seconds()\n    require now >= 0\n    return join([prefix, read_input()])",
+        "",
+        |exe, opt| {
+            let result = Command::new(exe)
+                .arg("byg ")
+                .stdin(super::input_file("blå".as_bytes()))
+                .output()
+                .expect("argument and input");
+            assert!(result.status.success(), "{opt}");
+            assert_eq!(result.stdout, "byg blå\n".as_bytes(), "{opt}");
+        },
+    );
 }
 
 fn clock_effects(harness: &Harness<'_>) {

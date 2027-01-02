@@ -257,6 +257,10 @@ impl Builder<'_> {
                 let idx = self.checked_index(&slot.ty, index);
                 self.element(&slot.ty, &slot.operand, &idx)
             }
+            Kind::Call(n, _) if n == "read_input" => Value {
+                ty: Type::Text,
+                operand: self.emit("call %byg.text @runtime.read_input()".into()),
+            },
             Kind::Call(n, _) if n == "unix_seconds" => {
                 let operand = if self.test_clock {
                     crate::TEST_EPOCH.to_string()
@@ -857,8 +861,8 @@ fn builder(p: &Program) -> Builder<'_> {
     }
 }
 
-fn arguments(text: &mut String, count: usize) -> Result<String> {
-    if count > 0 {
+fn arguments(text: &mut String, count: usize, needs_input: bool) -> Result<String> {
+    if count > 0 || needs_input {
         let runtime = crate::parser::parse(include_str!("../../runtime/utf8.byg"))
             .map_err(|_| Diagnostic::new("BYG9007", "cannot parse the Byg runtime"))?;
         crate::check::analyze(&runtime, &crate::cache::Cache::disabled())
@@ -997,6 +1001,28 @@ fn join_runtime(text: &mut String, separate: bool) -> Result<()> {
     Ok(())
 }
 
+fn input_runtime(text: &mut String, separate: bool) -> Result<()> {
+    static SOURCE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let source = SOURCE
+        .get_or_init(|| {
+            runtime_source(
+                include_str!("../../compiler/packages/backend/input.byg"),
+                "input_runtime",
+            )
+        })
+        .as_deref()
+        .ok_or_else(|| Diagnostic::new("BYG9007", "cannot generate the Byg input runtime"))?;
+    if separate {
+        text.push_str(&source.replace(
+            "define internal %byg.text @runtime.read_input",
+            "define hidden %byg.text @runtime.read_input",
+        ));
+    } else {
+        text.push_str(source);
+    }
+    Ok(())
+}
+
 // All bootstrap tests are deterministic and have no external state. Compile
 // the union of their dependencies once per profile. Output zero on success or
 // the one-based index of the first unexpected native result.
@@ -1007,6 +1033,12 @@ pub fn suite(p: &Program, graph: &Graph, names: &[&String]) -> Result<String> {
     let mut reachable = std::collections::BTreeSet::new();
     for name in names {
         reachable.extend(graph.reachable(name));
+    }
+    if names.iter().any(|name| p.functions[*name].needs_input) {
+        b.text.push_str(
+            "@empty.input = private constant i8 0\n\
+             define internal %byg.text @runtime.read_input() {\n  ret %byg.text { i8* @empty.input, i64 0 }\n}\n",
+        );
     }
     for name in reachable {
         b.function(name, "internal");
@@ -1056,8 +1088,14 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
     if separate && entry != "main" {
         b.text
             .push_str("declare %byg.text @runtime.join(%byg.text*, i64)\n");
+        if f.needs_input {
+            b.text.push_str("declare %byg.text @runtime.read_input()\n");
+        }
     } else {
         join_runtime(&mut b.text, separate)?;
+        if f.needs_input {
+            input_runtime(&mut b.text, separate)?;
+        }
     }
     if separate {
         for name in &graph.calls[entry] {
@@ -1085,7 +1123,7 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
     if separate && entry != "main" {
         return Ok(b.text);
     }
-    let args = arguments(&mut b.text, f.params.len())?;
+    let args = arguments(&mut b.text, f.params.len(), f.needs_input)?;
     if f.fails.is_empty() {
         writeln!(
             b.text,
@@ -1194,6 +1232,10 @@ pub fn execute_until(
         return Err(reason.diagnostic());
     }
     match status.code() {
+        Some(47) => Err(Diagnostic::new(
+            "BYG3009",
+            "invalid or unavailable standard input",
+        )),
         Some(46) => Err(Diagnostic::new(
             "BYG3008",
             "joined text exceeded the bootstrap limit",

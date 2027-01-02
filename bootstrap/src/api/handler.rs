@@ -76,7 +76,7 @@ impl Provider {
                 .functions
                 .get(name)
                 .filter(|f| {
-                    !f.needs_clock
+                    !f.has_effects()
                         && f.access.values().all(|a| *a == Access::Read)
                         && f.params.iter().map(|(_, ty)| ty).eq(inputs)
                 })
@@ -289,7 +289,7 @@ pub(super) fn program(
         let f = parsed.functions.get(&binding.name).ok_or_else(signature)?;
         if !matches!(f.params.as_slice(), [(_,Type::Record(n))] if n==input.name())
             || f.result != Type::Record(output.name().into())
-            || f.needs_clock
+            || f.has_effects()
         {
             return Err(signature());
         }

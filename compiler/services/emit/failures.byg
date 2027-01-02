@@ -22,27 +22,35 @@ function contains_tags(allowed as Text, requested as Text) returns Bool
     return true
 
 record Effects
-    clock as Bool
+    capabilities as Text
     tags as Text
     body as Integer
 
 function effects(source as Text, start as Integer) returns Effects
     fails InvalidInput
     variable index = start
-    variable clock = false
+    variable capabilities = ""
     variable body = start
     while index < byte_count(source)
         let line = source_line(source, index)
         set index = line.next
         if line.first.spelling == "needs"
-            require clock == false and line.first.start == 4 otherwise InvalidInput
+            require capabilities == "" and line.first.start == 4 otherwise InvalidInput
             let capability = next_token(line.text, line.first.end)
-            require capability.spelling == "clock" and next_token(line.text, capability.end).spelling == "" otherwise InvalidInput
-            set clock = true
+            let separator = next_token(line.text, capability.end)
+            if capability.spelling == "clock"
+                set capabilities = "c"
+                if separator.spelling != ""
+                    let second = next_token(line.text, separator.end)
+                    require separator.spelling == "," and second.spelling == "input" and next_token(line.text, second.end).spelling == "" otherwise InvalidInput
+                    set capabilities = "ci"
+            else
+                require capability.spelling == "input" and separator.spelling == "" otherwise InvalidInput
+                set capabilities = "i"
             set body = index
         if line.first.spelling != "" and line.first.spelling != "needs"
             if line.first.spelling != "fails"
-                return Effects(clock = clock, tags = "", body = body)
+                return Effects(capabilities = capabilities, tags = "", body = body)
             require line.first.start == 4 otherwise InvalidInput
             variable tags = ""
             variable position = line.first.end
@@ -53,10 +61,10 @@ function effects(source as Text, start as Integer) returns Effects
                 set tags = join([tags, tag])
                 let separator = next_token(line.text, name.end)
                 if separator.spelling == ""
-                    return Effects(clock = clock, tags = tags, body = index)
+                    return Effects(capabilities = capabilities, tags = tags, body = index)
                 require separator.spelling == "," otherwise InvalidInput
                 set position = separator.end
-    return Effects(clock = clock, tags = "", body = body)
+    return Effects(capabilities = capabilities, tags = "", body = body)
 
 function outcome_type(ty as Text, tags as Text) returns Text
     if tags == ""

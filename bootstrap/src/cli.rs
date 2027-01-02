@@ -361,7 +361,7 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
         "docs" => workspace::docs(path, &program, &graph, args.contains(&"--check")),
         "interpret" => {
             if program.functions.contains_key("main") {
-                Interpreter::new(&program)
+                Interpreter::for_cli(&program)
                     .main_value(inputs)
                     .map(|v| json!({"value":v}))
             } else {
@@ -409,7 +409,7 @@ fn tests(
             continue;
         }
         let key = &graph.behavior[name];
-        if !f.needs_clock && passes.probe(key) && engine == Engine::Reference {
+        if !f.has_effects() && passes.probe(key) && engine == Engine::Reference {
             reused.push(name);
             continue;
         }

@@ -62,6 +62,12 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         "BYG2025" => {
             "Import the defining package directly. Keep main and test_ functions local to their own directory."
         }
+        "BYG2026" => {
+            "Declare needs input on every caller, or needs clock, input for both. Capture the input outside contracts."
+        }
+        "BYG3009" => {
+            "Supply up to 1 MiB of UTF-8 text without NUL bytes on standard input and close the stream."
+        }
         "BYG2023" => {
             "Declare needs clock on every caller. Pass a captured timestamp to pure calculations and contracts."
         }

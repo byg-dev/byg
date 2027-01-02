@@ -148,6 +148,7 @@ pub struct Function {
     #[serde(skip)]
     pub line: usize,
     pub needs_clock: bool,
+    pub needs_input: bool,
     pub fails: std::collections::BTreeSet<Failure>,
     pub access: BTreeMap<String, Access>,
     pub params: Vec<(String, Type)>,
@@ -229,6 +230,21 @@ pub enum Kind {
     Binary(String, Box<Expr>, Box<Expr>),
 }
 impl Function {
+    pub fn has_effects(&self) -> bool {
+        self.needs_clock || self.needs_input
+    }
+
+    pub fn capabilities(&self) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        if self.needs_clock {
+            names.push("clock");
+        }
+        if self.needs_input {
+            names.push("input");
+        }
+        names
+    }
+
     pub fn signature(&self, name: &str) -> String {
         let params = self
             .params
@@ -237,8 +253,9 @@ impl Function {
             .collect::<Vec<_>>()
             .join(", ");
         let mut text = format!("function {name}({params}) returns {}", self.result);
-        if self.needs_clock {
-            text.push_str("\n    needs clock");
+        if self.has_effects() {
+            text.push_str("\n    needs ");
+            text.push_str(&self.capabilities().join(", "));
         }
         if !self.fails.is_empty() {
             let names = self

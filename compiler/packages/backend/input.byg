@@ -1,0 +1,17 @@
+module compiler.input
+
+# Read lazily and once. The single-threaded bootstrap keeps this snapshot
+# alive until process exit. The extra byte detects oversized input and is
+# the zero sentinel for every accepted length, including exactly 1 MiB.
+function input_runtime() returns Text
+    let storage = "@input.bytes = internal global [1048577 x i8] zeroinitializer\n@input.size = internal global i64 -1\ndeclare i64 @read(i32, i8*, i64)\n"
+    let entry = "define internal %byg.text @runtime.read_input() {\nentry:\n  %data = getelementptr [1048577 x i8], [1048577 x i8]* @input.bytes, i64 0, i64 0\n"
+    let prior = "  %prior = load i64, i64* @input.size\n  %ready = icmp sge i64 %prior, 0\n  br i1 %ready, label %done, label %scan\n"
+    let scan = "scan:\n  %used = phi i64 [0, %entry], [%next, %more]\n  %ptr = getelementptr i8, i8* %data, i64 %used\n  %left = sub i64 1048577, %used\n"
+    let receive = "  %n = call i64 @read(i32 0, i8* %ptr, i64 %left)\n  %eof = icmp eq i64 %n, 0\n  br i1 %eof, label %check, label %more\n"
+    let more = "more:\n  %next = add i64 %used, %n\n  %fits = icmp ult i64 %n, %left\n  br i1 %fits, label %scan, label %bad\n"
+    let check = "check:\n  %length = call i64 @strlen(i8* %data)\n  %whole = icmp eq i64 %length, %used\n  %utf8 = call i1 @runtime.valid(i8* %data)\n"
+    let valid = "  %ok = and i1 %whole, %utf8\n  br i1 %ok, label %save, label %bad\nbad:\n  call void @exit(i32 47)\n  unreachable\n"
+    let save = "save:\n  store i64 %used, i64* @input.size\n  br label %done\ndone:\n  %size = phi i64 [%prior, %entry], [%used, %save]\n"
+    let value = "  %base = insertvalue %byg.text undef, i8* %data, 0\n  %value = insertvalue %byg.text %base, i64 %size, 1\n  ret %byg.text %value\n}\n"
+    return join([storage, entry, prior, scan, receive, more, check, valid, save, value])

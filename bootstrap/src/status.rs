@@ -43,7 +43,9 @@ pub fn report(cache: &Cache, files: &[PathBuf], p: &Program, graph: &Graph) -> V
         if !name.starts_with("test_") {
             continue;
         }
-        let reason = if f.needs_clock {
+        let reason = if f.needs_input {
+            "INPUT_REQUIRED"
+        } else if f.needs_clock {
             "CLOCK_REQUIRED"
         } else if !available {
             "CACHE_UNAVAILABLE"
@@ -75,6 +77,7 @@ pub fn report(cache: &Cache, files: &[PathBuf], p: &Program, graph: &Graph) -> V
     for (name, reason) in &run {
         let detail = match reason["reason"].as_str() {
             Some("CLOCK_REQUIRED") => "reads the clock",
+            Some("INPUT_REQUIRED") => "reads standard input",
             Some("CACHE_UNAVAILABLE") => "cache unavailable",
             _ => "no matching pass",
         };

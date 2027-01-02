@@ -34,6 +34,7 @@ Use `byg doctor --json` for the host, compiler version, workspace status and che
 | `byg run examples/greeting.byg -- Rasmus` | Join a name with text literals |
 | `byg run examples/hello.byg` | UTF-8 text and equality |
 | `byg test examples/clock.byg --native` | Test an expiry deadline with a fixed clock |
+| `printf 'Byg' \| byg run examples/input.byg` | Read a UTF-8 stream and count its bytes |
 | `byg run examples/sort.byg` | Sort five integers with checked, in-place writes |
 | `byg run examples/ownership.byg` | Grant exclusive mutation and transfer a value |
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
@@ -58,7 +59,7 @@ admission   := "admit" TypeName "from" collection "once" "using" name NEWLINE
 record      := "record" TypeName NEWLINE INDENT (name "as" type NEWLINE)+ DEDENT
 variant     := "variant" TypeName NEWLINE INDENT (Case ["as" type] NEWLINE)+ DEDENT
 function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE INDENT [capability] [failures] statement+ DEDENT
-capability  := "needs" "clock" NEWLINE
+capability  := "needs" ("input" | "clock" ["," "input"]) NEWLINE
 failures    := "fails" reason ("," reason)* NEWLINE
 parameter   := ["change" | "take"] name "as" type
 scalar      := "Integer" | "Bool" | "Text"
@@ -143,7 +144,7 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 | Entry point | `main` accepts positional Text arguments and returns a scalar. Invalid UTF-8 or wrong arity exits with code 2 |
 | Expressions | Signed literals, escaped UTF-8 text, arithmetic, comparisons, short-circuit logic, nested calls and forward references |
 | Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over an array snapshot, and `return` |
-| Effects | `needs clock` and `unix_seconds()` with transitive checks and no clock calls in contracts |
+| Effects | `needs clock`, `needs input` or `needs clock, input` with transitive checks and pure contracts |
 | Contracts and failures | `require`, `ensure`, `fails`, `fail`, `otherwise`, propagation and exhaustive `match attempt` |
 | Text operations | `byte_count`, `byte_at`, `slice`, `join` and equality |
 | Records | Named constructors in declaration order, nested field reads and writes, forward references and checked layout sizes |
@@ -247,6 +248,18 @@ Here, `set ticket.scanned_by = scanner` would fail with BYG2012 because the loop
 Both native emitters pass caller-owned storage for a returned record, variant or array. A fallible function writes its status and result to the same slot. The slot is allocated on function entry and reused when the call appears inside a loop.
 
 The bootstrap checks whole bindings. In the Rust seed, arrays and records keep value semantics. Calls borrow existing storage when available and materialize temporary values once. Field reads can address a single nested element directly. An assignment still takes a snapshot, as does iteration when the source may change. It has no stored references, partial field moves, heap ownership, destruction hooks or cross-task borrowing yet.
+
+## Reading standard input
+
+```byg
+function main() returns Integer
+    needs input
+    return byte_count(read_input())
+```
+
+Pipe text into `byg interpret examples/input.byg`, `byg run examples/input.byg` or the built executable. The first `read_input()` reads through EOF. Further calls share that immutable snapshot, including any final newline. The bootstrap accepts up to 1 MiB of UTF-8 without NUL bytes. An invalid, oversized or unreadable stream produces `BYG3009` (standalone exit 47).
+
+Declare `needs input` on each caller before `fails`. For both capabilities, use `needs clock, input` in that order. Capture the text before checking a contract. Input reads in contracts and missing declarations produce `BYG2026`. Tests receive empty input in the interpreter and both native profiles, and rerun even when their code is unchanged. API handlers and admission policies must remain pure.
 
 ## Reading the clock
 

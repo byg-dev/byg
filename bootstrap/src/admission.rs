@@ -159,7 +159,7 @@ impl Declaration {
         };
         let f = p.functions.get(&self.policy).ok_or_else(invalid)?;
         if p.owners.contains_key(&self.policy)
-            || f.needs_clock
+            || f.has_effects()
             || f.access.values().any(|mode| *mode != Access::Read)
             || !matches!(f.params.as_slice(), [(_, Type::Bool), (_, Type::Record(n))] if n=="Request")
             || !matches!(&f.result, Type::Record(n) if n=="Admission")

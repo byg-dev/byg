@@ -5,12 +5,25 @@ use std::process::Command;
 use tempfile::TempDir;
 
 fn invoke(dir: &Path, args: &[&str], exit: i32) -> Value {
+    invoke_with_input(dir, args, exit, std::process::Stdio::null())
+}
+
+fn input_file(bytes: &[u8]) -> std::process::Stdio {
+    use std::io::{Seek, Write};
+    let mut file = tempfile::tempfile().expect("input");
+    file.write_all(bytes).expect("write fixture");
+    file.rewind().expect("rewind fixture");
+    file.into()
+}
+
+fn invoke_with_input(dir: &Path, args: &[&str], exit: i32, input: std::process::Stdio) -> Value {
     let output = Command::new(env!("CARGO_BIN_EXE_byg"))
         .current_dir(dir)
         .env("HOME", dir)
         .env_remove("BYG_NO_CACHE")
         .arg("--json")
         .args(args)
+        .stdin(input)
         .output()
         .expect("start byg");
     let result: Value = serde_json::from_slice(&output.stdout).expect("one JSON object");
@@ -1513,6 +1526,77 @@ fn diagnostics_keep_the_innermost_file_and_share_explain_guidance() {
         assert!(diagnostic["hint"].is_string());
     }
     invoke(dir.path(), &["explain", "BYG9999"], 2);
+}
+
+#[test]
+fn input_snapshot_is_bounded_and_tests_never_read_real_input() {
+    let d = case(include_str!("../../examples/input.byg"));
+    let dir = d.path();
+    invoke(dir, &["fmt", "--check"], 0);
+    let answer = invoke(dir, &["inspect", "effects", "main"], 0);
+    assert_eq!(answer["result"]["answer"]["external"], json!(["input"]));
+    for args in [&["interpret"][..], &["run"], &["run", "--release"]] {
+        for bytes in [&b""[..], "æøå\n".as_bytes(), &vec![b'x'; 1 << 20]] {
+            let result = invoke_with_input(dir, args, 0, input_file(bytes));
+            assert_eq!(result["result"]["value"], bytes.len());
+        }
+        for bytes in [&b"a\0b"[..], b"\xf0\x90", &vec![b'x'; (1 << 20) + 1]] {
+            let result = invoke_with_input(dir, args, 1, input_file(bytes));
+            assert_eq!(result["diagnostics"][0]["id"], "BYG3009");
+        }
+    }
+    for args in [&["test", "--native"][..], &["test"], &["test"]] {
+        let run = invoke_with_input(dir, args, 0, input_file(b"not empty"));
+        assert_eq!(run["result"]["passed"], json!(["test_empty_input"]));
+    }
+    let status = invoke(dir, &["cache", "status"], 0);
+    assert_eq!(
+        status["result"]["tests"]["wouldRun"]["test_empty_input"]["reason"],
+        "INPUT_REQUIRED"
+    );
+}
+
+const INVALID_INPUT_EFFECTS: &[&str] = &[
+    "function main() returns Text\n    return read_input()",
+    "function main() returns Text\n    needs input\n    return read_input(1)",
+    "function main() returns Text\n    needs input, clock\n    return read_input()",
+    "function main() returns Text\n    needs input, input\n    return read_input()",
+    "function main() returns Text\n    needs input\n    ensure read_input() == result\n    return \"\"",
+    "function main() returns Text\n    needs input\n    require read_input() == \"\"\n    return \"\"",
+    "function main() returns Text\n    needs clock\n    return stream()\nfunction stream() returns Text\n    needs input\n    return read_input()",
+    "function main() returns Text\n    match attempt stream()\n        Success(text)\n            return text\n        InvalidInput\n            return \"\"\nfunction stream() returns Text\n    needs input\n    fails InvalidInput\n    return read_input()",
+    "function read_input() returns Text\n    return \"\"\nfunction main() returns Text\n    return read_input()",
+];
+
+#[test]
+fn input_effect_is_transitive_and_part_of_the_cached_signature() {
+    for source in INVALID_INPUT_EFFECTS {
+        invoke(case(source).path(), &["check"], 1);
+    }
+    let pure = "function main() returns Text\n    return stream()\nfunction stream() returns Text\n    return \"\"";
+    let d = case(pure);
+    let dir = d.path();
+    invoke(dir, &["check"], 0);
+    let effect = pure.replace("return \"\"", "needs input\n    return read_input()");
+    fs::write(dir.join("main.byg"), &effect).expect("effect");
+    let result = invoke(dir, &["check"], 1);
+    assert_eq!(result["diagnostics"][0]["id"], "BYG2026");
+    fs::write(
+        dir.join("main.byg"),
+        effect.replace("return stream()", "needs clock, input\n    return stream()"),
+    )
+    .expect("caller");
+    let answer = invoke(dir, &["inspect", "effects", "main"], 0);
+    assert_eq!(
+        answer["result"]["answer"]["external"],
+        json!(["clock", "input"])
+    );
+    invoke(dir, &["docs"], 0);
+    assert!(
+        fs::read_to_string(dir.join(".byg/docs/main.md"))
+            .expect("docs")
+            .contains("needs clock, input")
+    );
 }
 
 #[test]

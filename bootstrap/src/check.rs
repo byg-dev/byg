@@ -104,11 +104,15 @@ fn infer(
             }
             Ok(*item)
         }
-        Kind::Call(n, args) if n == "unix_seconds" => {
+        Kind::Call(n, args) if matches!(n.as_str(), "unix_seconds" | "read_input") => {
             if !args.is_empty() {
-                return Err(error("unix_seconds takes no arguments".into()));
+                return Err(error(format!("{n} takes no arguments")));
             }
-            Ok(Type::Integer)
+            Ok(if n == "read_input" {
+                Type::Text
+            } else {
+                Type::Integer
+            })
         }
         Kind::Call(n, args) if n == "repeat" => {
             let [
@@ -303,12 +307,25 @@ fn check_function(name: &str, f: &Function, p: &Program, layouts: &Layouts) -> R
     check_block(&f.body, vars, mutable, p, layouts, f)?;
     crate::ownership::verify(name, f, p)
 }
-fn clock_required(s: &Statement) -> Diagnostic {
-    Diagnostic::new(
-        "BYG2023",
-        "This call reads the clock. Declare needs clock on the calling function.",
-    )
-    .at(s.line, s.expr.column)
+fn check_effects(s: &Statement, caller: &Function, clock: bool, input: bool) -> Result<()> {
+    let contract = matches!(s.action, Action::Ensure | Action::Require(_));
+    if clock && (contract || !caller.needs_clock) {
+        let message = if contract {
+            "Capture the time before evaluating a contract."
+        } else {
+            "This call reads the clock. Declare needs clock on the calling function."
+        };
+        return Err(Diagnostic::new("BYG2023", message).at(s.line, s.expr.column));
+    }
+    if input && (contract || !caller.needs_input) {
+        let message = if contract {
+            "Capture the input before evaluating a contract."
+        } else {
+            "This call reads standard input. Declare needs input on the calling function."
+        };
+        return Err(Diagnostic::new("BYG2026", message).at(s.line, s.expr.column));
+    }
+    Ok(())
 }
 fn check_block(
     body: &[Statement],
@@ -360,9 +377,7 @@ fn check_block(
                         .at(s.line, s.expr.column),
                 );
             };
-            if target.needs_clock && !f.needs_clock {
-                return Err(clock_required(s));
-            }
+            check_effects(s, f, target.needs_clock, target.needs_input)?;
             attempted = Some(target);
             for a in args {
                 calls(a, &mut deps, &mut types);
@@ -371,21 +386,13 @@ fn check_block(
             calls(&s.expr, &mut deps, &mut types);
         }
         for dep in deps {
-            let effectful = dep == "unix_seconds" || p.functions[&dep].needs_clock;
-            if effectful && matches!(s.action, Action::Ensure | Action::Require(_)) {
-                return Err(Diagnostic::new(
-                    "BYG2023",
-                    "Capture the time before evaluating a contract.",
-                )
-                .at(s.line, s.expr.column));
-            }
-            if effectful && !f.needs_clock {
-                return Err(clock_required(s));
-            }
-            if dep == "unix_seconds" {
+            if matches!(dep.as_str(), "unix_seconds" | "read_input") {
+                check_effects(s, f, dep == "unix_seconds", dep == "read_input")?;
                 continue;
             }
-            if let Some(reason) = p.functions[&dep].fails.difference(&f.fails).next() {
+            let target = &p.functions[&dep];
+            check_effects(s, f, target.needs_clock, target.needs_input)?;
+            if let Some(reason) = target.fails.difference(&f.fails).next() {
                 return Err(Diagnostic::new("BYG2015",format!("{dep} can fail with {reason:?}. Handle it with match attempt or declare it in fails.")).at(s.line,s.expr.column));
             }
         }
@@ -799,6 +806,7 @@ fn analyze_group(
         let mut deps = BTreeSet::new();
         block_calls(&f.body, &mut deps, &mut types);
         deps.remove("unix_seconds");
+        deps.remove("read_input");
         for symbol in deps.iter().chain(&types) {
             if let Err(e) = p.check_import(name, symbol, f.line) {
                 errors.push(e);
@@ -972,7 +980,7 @@ impl Graph {
         let answer = match kind {
             "symbol" => json!({"line":f.line,"signature":f.signature(name)}),
             "effects" => {
-                json!({"external":if f.needs_clock {vec!["clock"]} else {vec![]},"fails":f.fails,"parameters":f.access,"scope":"bootstrap"})
+                json!({"external":f.capabilities(),"fails":f.fails,"parameters":f.access,"scope":"bootstrap"})
             }
             "callers" => json!(self.callers_of(name).collect::<Vec<_>>()),
             "dependencies" => json!(self.calls[name]),
