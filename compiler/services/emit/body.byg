@@ -31,7 +31,7 @@ function lower_function(source as Text, functions as Functions, caller as Intege
     let output = outcome_type(signature.output, tags)
     variable contracts = true
     variable post = ""
-    let opening = join(["define ", output, " @byg.", signature.name, "(", signature.definition, ") {\n"])
+    let opening = function_opening(signature, output)
     variable index = span.body
     # Collect constants, entry-block slots and instructions separately.
     # Reserve the first four positions for the prefix and earlier batches.

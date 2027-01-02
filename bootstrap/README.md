@@ -204,6 +204,10 @@ A plain parameter is read-only. `change` grants exclusive access to a variable f
 
 `take` consumes a named owned binding. The checker rejects later reads until a variable is assigned a new value on every continuing path. A loop must restore any outer binding it consumes before the next iteration. Neither borrowing nor transferring permits a second use of the same binding within that expression. Preconditions and postconditions may only read values. Access modes participate in signature invalidation, Markdown and `inspect effects`.
 
+[Ticket check-in](../examples/check_in.byg) combines a mutable ticket array with typed failures. Run `byg test examples/check_in.byg --native` to check a retry, an attempt to reuse a request ID for another ticket and a second scan. It processes one request at a time in memory. Restarting loses the receipts. It provides no coordination between replicas.
+
+Both native emitters pass caller-owned storage for a returned record, variant or array. A fallible function writes its status and result to the same slot. The slot is allocated on function entry and reused when the call appears inside a loop.
+
 The bootstrap checks whole bindings. In the Rust seed, arrays and records keep value semantics. Calls borrow existing storage when available and materialize temporary values once. Field reads can address a single nested element directly. An assignment still takes a snapshot, as does iteration when the source may change. It has no stored references, partial field moves, heap ownership, destruction hooks or cross-task borrowing yet.
 
 ## Reading the clock

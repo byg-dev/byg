@@ -136,13 +136,13 @@ function call_instruction(functions as Functions, caller as Integer, target as I
         if attempted == false and functions.failures[target] != ""
             let allowed = functions.failures[caller]
             require contains_tags(allowed, functions.failures[target]) otherwise InvalidInput
-            return propagate(decimal(offset), callee, arguments, kind, outcome_type(functions.outputs[caller], allowed))
+            return propagate(decimal(offset), callee, arguments, kind, outcome_type(functions.outputs[caller], allowed), change slots)
     else
         let builtin = target - functions.size
         require inputs == ["%byg.text", "%byg.texti64", "%byg.texti64i64"][builtin] otherwise InvalidInput
         set kind = ["i64", "i64", "%byg.text"][builtin]
         set callee = ["@runtime.byte_count", "@runtime.byte_at", "@runtime.slice"][builtin]
-    let instruction = join(["  ", name, " = call ", kind, " ", callee, "(", arguments, ")\n"])
+    let instruction = result_call(name, kind, callee, arguments, change slots)
     return Fragment(code = instruction, operand = name, kind = kind)
 
 # Use the operator's byte offset as its unique LLVM name. An open parenthesis

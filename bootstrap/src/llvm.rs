@@ -37,8 +37,21 @@ fn return_type(f: &crate::model::Function) -> String {
     }
 }
 
+// On AArch64 at -O0, LLVM 14 can disagree about where large aggregate
+// returns live. Pass a fresh result slot explicitly, including the status
+// of fallible calls. The declaration and definition share this convention.
+fn signature_result(f: &crate::model::Function, args: &mut Vec<String>) -> String {
+    let ty = return_type(f);
+    if f.result.scalar() {
+        return ty;
+    }
+    args.insert(0, format!("{ty}* noalias %destination"));
+    "void".into()
+}
+
 struct Builder<'a> {
     test_clock: bool,
+    indirect_result: bool,
     outcome: Option<String>,
     program: &'a Program,
     vars: BTreeMap<String, Value>,
@@ -69,7 +82,18 @@ impl Builder<'_> {
     fn fail(&mut self, code: &str) {
         let ty = self.outcome.clone().expect("checked propagation");
         let value = self.emit(format!("insertvalue {ty} zeroinitializer, i32 {code}, 0"));
-        writeln!(self.text, "  ret {ty} {value}").expect("write string");
+        self.finish(&ty, &value);
+    }
+    fn finish(&mut self, ty: &str, value: &str) {
+        if self.indirect_result {
+            writeln!(
+                self.text,
+                "  store {ty} {value}, {ty}* %destination\n  ret void"
+            )
+            .expect("write string");
+        } else {
+            writeln!(self.text, "  ret {ty} {value}").expect("write string");
+        }
     }
     fn guard(&mut self, bad: &str) {
         let cont = self.fresh();
@@ -174,7 +198,7 @@ impl Builder<'_> {
     }
 
     fn call(&mut self, n: &str, args: &[Expr]) -> (String, String) {
-        let args = args
+        let mut args = args
             .iter()
             .zip(&self.program.functions[n].params)
             .map(|(arg, (_, ty))| {
@@ -186,10 +210,18 @@ impl Builder<'_> {
                     self.expr(arg).to_string()
                 }
             })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let result = return_type(&self.program.functions[n]);
-        let call = self.emit(format!("call {result} @byg_{n}({args})"));
+            .collect::<Vec<_>>();
+        let f = &self.program.functions[n];
+        let result = return_type(f);
+        let call = if f.result.scalar() {
+            self.emit(format!("call {result} @byg_{n}({})", args.join(", ")))
+        } else {
+            let slot = format!("%{}", self.fresh());
+            writeln!(self.allocations, "  {slot} = alloca {result}").expect("write string");
+            args.insert(0, format!("{result}* {slot}"));
+            writeln!(self.text, "  call void @byg_{n}({})", args.join(", ")).expect("write string");
+            self.emit(format!("load {result}, {result}* {slot}"))
+        };
         (result, call)
     }
     fn expr(&mut self, e: &Expr) -> Value {
@@ -623,9 +655,9 @@ impl Builder<'_> {
                     if let Some(outcome) = self.outcome.clone() {
                         let result =
                             self.emit(format!("insertvalue {outcome} zeroinitializer, {v}, 1"));
-                        writeln!(self.text, "  ret {outcome} {result}").expect("write string");
+                        self.finish(&outcome, &result);
                     } else {
-                        writeln!(self.text, "  ret {v}").expect("write string");
+                        self.finish(&v.ty.llvm(), &v.operand);
                     }
                     terminated = true;
                     break;
@@ -729,6 +761,7 @@ impl Builder<'_> {
         let f = &self.program.functions[n];
         let mut args = Vec::new();
         self.outcome = (!f.fails.is_empty()).then(|| return_type(f));
+        self.indirect_result = !f.result.scalar();
         self.vars.clear();
         self.slots.clear();
         for (i, (name, ty)) in f.params.iter().enumerate() {
@@ -751,7 +784,7 @@ impl Builder<'_> {
         writeln!(
             self.text,
             "define {linkage} {} @byg_{n}({}) {{",
-            return_type(f),
+            signature_result(f, &mut args),
             args.join(", ")
         )
         .expect("write string");
@@ -782,6 +815,7 @@ fn builder(p: &Program) -> Builder<'_> {
     Builder {
         program: p,
         test_clock: false,
+        indirect_result: false,
         outcome: None,
         vars: BTreeMap::new(),
         text: String::new(),
@@ -998,16 +1032,16 @@ fn module(p: &Program, graph: &Graph, entry: &str, separate: bool) -> Result<Str
     if separate {
         for name in &graph.calls[entry] {
             let callee = &p.functions[name];
-            let params = callee
+            let mut params = callee
                 .params
                 .iter()
                 .map(|(param, ty)| parameter_type(ty, callee.access[param]))
-                .collect::<Vec<_>>()
-                .join(", ");
+                .collect::<Vec<_>>();
             writeln!(
                 b.text,
-                "declare {} @byg_{name}({params})",
-                return_type(callee)
+                "declare {} @byg_{name}({})",
+                signature_result(callee, &mut params),
+                params.join(", ")
             )
             .expect("write string");
         }

@@ -651,9 +651,26 @@ function main() returns Integer
 }
 
 #[test]
+fn check_in_replays_a_receipt_and_rejects_reuse_for_a_different_ticket() {
+    let d = case(include_str!("../../examples/check_in.byg"));
+    let tested = invoke(d.path(), &["test", "--native"], 0);
+    assert_eq!(
+        tested["result"]["passed"],
+        json!(["test_request_cannot_be_reused", "test_retry"])
+    );
+    for mode in [&["interpret"][..], &["run"], &["run", "--release"]] {
+        assert_eq!(
+            invoke(d.path(), mode, 0)["result"]["value"],
+            "tickets/b admitted once at east"
+        );
+    }
+}
+
+#[test]
 fn record_arrays_preserve_values_and_variant_tags() {
     compare(include_str!("../../examples/box_office.byg"), Ok(42));
     compare(ARRAY_SNAPSHOT, Ok(42));
+    compare(FALLIBLE_ARRAY, Ok(42));
     for (source, id) in INVALID_ARRAYS {
         let d = case(source);
         assert_eq!(
@@ -663,6 +680,33 @@ fn record_arrays_preserve_values_and_variant_tags() {
         );
     }
 }
+
+// Nine words plus a failure tag. With an implicit large return, Clang 14
+// on Linux AArch64 could disagree between caller and callee at -O0.
+const FALLIBLE_ARRAY: &str = r#"record Seat
+    name as Text
+    price as Integer
+
+function seats(open as Bool) returns Array<Seat, 3>
+    fails NotAvailable
+    ensure count(result) == 3
+    require open otherwise NotAvailable
+    return repeat(Seat(name = "Floor", price = 42), 3)
+
+function forward(open as Bool) returns Array<Seat, 3>
+    fails NotAvailable
+    return seats(open)
+
+function main() returns Integer
+    fails NotAvailable
+    let rows = forward(true)
+    match attempt forward(false)
+        Success(unexpected)
+            return 0
+        NotAvailable
+            require rows[2].name == "Floor"
+            return rows[2].price
+"#;
 
 const ARRAY_SNAPSHOT: &str = r#"variant Seat
     Held as Integer

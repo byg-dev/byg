@@ -933,6 +933,7 @@ fn arrays(harness: &Harness<'_>) {
         "42\n",
     );
     harness.verify(super::ARRAY_SNAPSHOT, "", 0, "42\n");
+    harness.verify(super::FALLIBLE_ARRAY, "", 0, "42\n");
     harness.verify(include_str!("../../../examples/arrays.byg"), "", 0, "42\n");
     harness.verify(
         r#"function pair(x as Text) returns Array<Text, 2>

@@ -63,16 +63,47 @@ function outcome_type(ty as Text, tags as Text) returns Text
         return ty
     return join(["{i32, ", ty, "}"])
 
+# Keep aggregate returns explicit across targets. Include the failure tag
+# in the same slot so a failed call cannot leave a previous result behind.
+function indirect_result(ty as Text) returns Bool
+    return starts_with(ty, "[") or starts_with(ty, "%record.") or starts_with(ty, "{i32, [") or starts_with(ty, "{i32, %record.")
+
+function with_result_slot(ty as Text, slot as Text, arguments as Text) returns Text
+    if arguments == ""
+        return join([ty, "* ", slot])
+    return join([ty, "* ", slot, ", ", arguments])
+
+function function_opening(signature as Header, output as Text) returns Text
+    variable output_type = output
+    variable parameters = signature.definition
+    if indirect_result(output)
+        set output_type = "void"
+        set parameters = with_result_slot(output, "noalias %destination", parameters)
+    return join(["define ", output_type, " @byg.", signature.name, "(", parameters, ") {\n"])
+
+function result_call(name as Text, ty as Text, callee as Text, arguments as Text, change slots as Text) returns Text
+    if indirect_result(ty)
+        let slot = join([name, ".slot"])
+        set slots = join([slots, "  ", slot, " = alloca ", ty, "\n"])
+        let call = join(["  call void ", callee, "(", with_result_slot(ty, slot, arguments), ")\n"])
+        return join([call, "  ", name, " = load ", ty, ", ", ty, "* ", slot, "\n"])
+    return join(["  ", name, " = call ", ty, " ", callee, "(", arguments, ")\n"])
+
+function return_value(ty as Text, operand as Text) returns Text
+    if indirect_result(ty)
+        return join(["  store ", ty, " ", operand, ", ", ty, "* %destination\n  ret void\n"])
+    return join(["  ret ", ty, " ", operand, "\n"])
+
 function success_return(id as Text, ty as Text, operand as Text, tags as Text) returns Text
     if tags == ""
-        return join(["  ret ", ty, " ", operand, "\n"])
+        return return_value(ty, operand)
     let outcome = outcome_type(ty, tags)
     let name = join(["%ok", id])
-    return join(["  ", name, " = insertvalue ", outcome, " zeroinitializer, ", ty, " ", operand, ", 1\n  ret ", outcome, " ", name, "\n"])
+    return join(["  ", name, " = insertvalue ", outcome, " zeroinitializer, ", ty, " ", operand, ", 1\n", return_value(outcome, name)])
 
 function failure_return(id as Text, ty as Text, status as Text) returns Text
     let name = join(["%failed", id])
-    return join(["  ", name, " = insertvalue ", ty, " zeroinitializer, i32 ", status, ", 0\n  ret ", ty, " ", name, "\n"])
+    return join(["  ", name, " = insertvalue ", ty, " zeroinitializer, i32 ", status, ", 0\n", return_value(ty, name)])
 
 function fail_statement(line as Line, start as Integer, allowed as Text, output as Text) returns Text
     fails InvalidInput
@@ -81,9 +112,9 @@ function fail_statement(line as Line, start as Integer, allowed as Text, output 
     require contains_tags(allowed, tag) and next_token(line.text, name.end).spelling == "" otherwise InvalidInput
     return failure_return(decimal(line.start), output, decimal(byte_at(tag, 0)))
 
-function propagate(id as Text, callee as Text, arguments as Text, output as Text, caller_type as Text) returns Fragment
+function propagate(id as Text, callee as Text, arguments as Text, output as Text, caller_type as Text, change slots as Text) returns Fragment
     let ty = join(["{i32, ", output, "}"])
-    let call = join(["  %outcome", id, " = call ", ty, " ", callee, "(", arguments, ")\n"])
+    let call = result_call(join(["%outcome", id]), ty, callee, arguments, change slots)
     let status = join(["%status", id])
     let test = join(["  ", status, " = extractvalue ", ty, " %outcome", id, ", 0\n  %success", id, " = icmp eq i32 ", status, ", 0\n"])
     let branch = join(["  br i1 %success", id, ", label %continue", id, ", label %propagate", id, "\npropagate", id, ":\n"])
