@@ -179,6 +179,8 @@ fn imported_types_and_docs_follow_the_same_descriptor() {
     let page = Path::new(first["result"]["artifact"].as_str().expect("path"));
     let text = fs::read_to_string(d.join(page)).expect("docs");
     assert!(text.contains("google.type.Money"));
+    assert!(text.contains("No bootstrap handler is available"));
+    assert!(!text.contains("ticket_count("));
     assert!(text.contains("GET /v1/{name=tickets/*}"));
     assert_eq!(docs()["result"]["changed"], false);
     invoke(d, &["api", "docs", "contracts", "--check"], 0);
@@ -822,4 +824,50 @@ function get_ticket(request as GetTicketRequest) returns Ticket
         result["diagnostics"][0]["transport"]["exchanges"][0]["httpStatus"],
         403
     );
+}
+
+#[test]
+fn api_reference_matches_the_checked_binding_preview_and_omits_untrusted_comments() {
+    let dir = fixture();
+    let d = dir.path();
+    let source = TICKETS.replace(
+        "Lists available tickets.",
+        "Private rationale. [link](https://example.invalid)",
+    );
+    fs::write(d.join(FILE), &source).expect("contract");
+    let path = d.join("contracts/.byg/docs/api.md");
+    let generate = || invoke(d, &["api", "docs", "contracts"], 0);
+    generate();
+    let text = fs::read_to_string(&path).expect("generated reference");
+    assert!(!text.contains("Private rationale"));
+    for route in ["/v1/tickets/seat-4", "/v1/tickets"] {
+        let response = invoke(d, &["api", "request", "contracts", route], 0);
+        let binding = &response["result"]["handler"];
+        assert!(text.contains(binding["signature"].as_str().expect("signature")));
+        if route == "/v1/tickets" {
+            assert_eq!(
+                binding["pagination"],
+                json!({"defaultPageSize":50,"maxPageSize":1000,"maxSnapshotSize":1024})
+            );
+        } else {
+            assert!(binding.get("pagination").is_none());
+        }
+    }
+    assert!(text.contains("50 results per page"));
+    assert!(text.contains("INVALID_ARGUMENT"));
+    let stale = text.replace("50 results per page", "5 results per page");
+    fs::write(&path, &stale).expect("simulate drift");
+    invoke(d, &["api", "docs", "contracts", "--check"], 1);
+    assert_eq!(fs::read_to_string(&path).expect("unchanged"), stale);
+    assert_eq!(generate()["result"]["changed"], true);
+    assert_eq!(fs::read_to_string(&path).expect("regenerated"), text);
+    fs::write(
+        d.join(FILE),
+        source.replace("int32 page_size", "int64 page_size"),
+    )
+    .expect("invalid");
+    generate();
+    let blocked = fs::read_to_string(&path).expect("blocked reference");
+    assert!(blocked.contains("Resolve the contract findings"));
+    assert!(!blocked.contains("ticket_count("));
 }

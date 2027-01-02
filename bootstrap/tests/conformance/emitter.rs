@@ -149,7 +149,7 @@ function main(method as Text) returns Text
     let records = get_records("GetTicketRequest", "Ticket", fields)
     let frames = get_frame("name", "Text")
     if method == "List"
-        let list = list_entry("ticket", "root", "InvalidInput", frames)
+        let list = list_entry("ticket", "root", "InvalidInput", frames, "1024")
         return join([records, "\n", list])
     let entry = get_entry("GetTicketRequest", get_handler_name("Ticket"), "NotFound", frames)
     return join([records, "\n", entry])

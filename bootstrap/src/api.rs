@@ -138,6 +138,13 @@ fn bindings(rule: &DynamicMessage, result: &mut Vec<Binding>) {
 }
 
 impl Method {
+    fn is_get(&self) -> bool {
+        self.name
+            .rsplit('.')
+            .next()
+            .is_some_and(|s| s.starts_with("Get"))
+    }
+
     fn is_list(&self) -> bool {
         self.name
             .rsplit('.')
@@ -297,9 +304,10 @@ fn inline(value: &str) -> String {
 }
 
 impl Report {
-    fn markdown(&self) -> String {
+    fn markdown(&self) -> Result<String> {
+        let generator = handler::generator()?;
         let mut page = String::from(
-            "# API reference\n\nGenerated from Protobuf descriptors. API conformance remains incomplete.\n",
+            "# API reference\n\nGenerated from Protobuf descriptors and bootstrap bindings. API conformance remains incomplete.\n",
         );
         writeln!(page, "\nDescriptor SHA-256 `{}`", self.descriptor_sha256).expect("write string");
         for method in &self.methods {
@@ -318,6 +326,27 @@ impl Report {
                 )
                 .expect("write string");
             }
+            if !self.findings.is_empty() {
+                page.push_str("\nResolve the contract findings before testing handlers.\n");
+                continue;
+            }
+            if (method.is_get() || method.is_list())
+                && let Some(binding) = handler::preview(&generator, self, method)?
+            {
+                writeln!(
+                    page,
+                    "\nExpected Byg functions for local tests\n\n```byg\n{}\n```",
+                    binding.signature
+                )
+                .expect("write string");
+                if let Some(policy) = binding.pagination {
+                    writeln!(page, "\nThe bootstrap test provider reads up to {} rows. Omit `pageSize` or set it to zero for {} results per page. Larger requests are capped at {}.",
+                                 policy.max_snapshot_size, policy.default_page_size, policy.max_page_size).expect("write string");
+                    page.push_str("\nPass `nextPageToken` as `pageToken` to continue. You can change `pageSize` between pages. When `nextPageToken` is absent, the collection is complete. A negative size or an invalid token returns `INVALID_ARGUMENT` (HTTP 400).\n");
+                }
+                continue;
+            }
+            page.push_str("\nNo bootstrap handler is available for this method shape.\n");
         }
         for message in &self.messages {
             writeln!(page, "\n## `{}`\n", message.name).expect("write string");
@@ -342,7 +371,7 @@ impl Report {
                 .expect("write string");
             }
         }
-        page
+        Ok(page)
     }
 }
 
@@ -421,8 +450,8 @@ pub fn run(
             let path = workspace::output(&root.join("api.proto"), "docs")
                 .map_err(|e| vec![e])?
                 .join("api.md");
-            let mut result =
-                workspace::update(&path, &report.markdown(), check).map_err(|e| vec![e])?;
+            let markdown = report.markdown().map_err(|e| vec![e])?;
+            let mut result = workspace::update(&path, &markdown, check).map_err(|e| vec![e])?;
             result["conformance"] = json!(report.conformance);
             Ok(result)
         }

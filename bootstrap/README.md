@@ -325,6 +325,8 @@ function ticket_at(index as Integer) returns Ticket
     return Ticket(name = names[index])
 ```
 
+The generated API reference includes the expected Byg signatures and the test provider's page limits. `byg api request` exposes the same limits in `result.handler.pagination` with `--json`. A signature describes the contract expected by the compiler. It does not certify that a handler has been implemented or verified.
+
 Ask for one ticket, then request up to two more with the token from the first page. The shell example uses jq to extract the token.
 
 ```sh

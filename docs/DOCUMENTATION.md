@@ -1,6 +1,6 @@
 # Documentation and release history
 
-**Design proposal · January 1, 2027** · The [bootstrap](../bootstrap/README.md) generates Markdown for function signatures, ownership, failure sets and calls. `byg changes BEFORE AFTER` compares two checked files or directories and reports affected tests. Revision resolution, release planning and the remaining outputs below are planned.
+**Design proposal · January 1, 2027** · The [bootstrap](../bootstrap/README.md) generates Markdown for function signatures, ownership, failure sets and calls. `byg changes BEFORE AFTER` compares two checked files or directories and reports affected tests. `byg api docs` documents resource bindings, expected Get and List signatures, and test pagination limits. `byg api docs --check` detects drift without modifying the reference. These signatures come from the binding generator. The command does not read handler source or infer business rules. Revision resolution, release planning and the remaining outputs below are planned.
 
 The compiler can report that a reservation expires after ten minutes. Only the application owner can explain why ten minutes is right for this event. Preserve both kinds of information and make their origins clear.
 

@@ -24,7 +24,6 @@ struct Binding {
     name: String,
     records: String,
     frames: String,
-    generator: Program,
     list: Option<Provider>,
 }
 
@@ -78,18 +77,27 @@ impl Provider {
     }
 }
 
+pub(super) fn generator() -> Result<Program> {
+    let broken = || Diagnostic::new("BYG9007", "invalid embedded binding generator");
+    let generator = parser::parse(include_str!("../../../compiler/packages/bindings/get.byg"))
+        .map_err(|_| broken())?;
+    check::analyze(&generator, &Cache::disabled()).map_err(|_| broken())?;
+    Ok(generator)
+}
+
 impl Binding {
     fn resolve(
+        generator: &Program,
         report: &Report,
         rpc: &super::Method,
         input: &MessageDescriptor,
         output: &MessageDescriptor,
     ) -> Result<Self> {
         if !rpc.is_list() {
-            return Self::new(input, output);
+            return Self::new(generator, input, output);
         }
         let (get, item) = list::descriptors(report, rpc, input, output)?;
-        let mut binding = Self::new(&get, &item)?;
+        let mut binding = Self::new(generator, &get, &item)?;
         let stem = binding
             .name
             .strip_prefix("get_")
@@ -102,7 +110,11 @@ impl Binding {
         Ok(binding)
     }
 
-    fn new(input: &MessageDescriptor, output: &MessageDescriptor) -> Result<Self> {
+    fn new(
+        generator: &Program,
+        input: &MessageDescriptor,
+        output: &MessageDescriptor,
+    ) -> Result<Self> {
         if input.fields().len() != 1 || input.fields().any(|f| f.supports_presence()) {
             return Err(invalid(
                 "expected a Get request with just a proto3 string name",
@@ -114,11 +126,7 @@ impl Binding {
         {
             return Err(invalid("expected PascalCase message names"));
         }
-        let broken = || Diagnostic::new("BYG9007", "invalid embedded binding generator");
-        let generator = parser::parse(include_str!("../../../compiler/packages/bindings/get.byg"))
-            .map_err(|_| broken())?;
-        check::analyze(&generator, &Cache::disabled()).map_err(|_| broken())?;
-        let mut emit = Interpreter::new(&generator);
+        let mut emit = Interpreter::new(generator);
         let name = emit.generate_text("get_handler_name", &[output.name()])?;
         let mut fields = String::new();
         let mut frames = Vec::new();
@@ -147,7 +155,6 @@ impl Binding {
             name,
             records,
             frames: frames.join(", "),
-            generator,
             list: None,
         })
     }
@@ -165,17 +172,34 @@ impl Binding {
     }
 }
 
+#[derive(serde::Serialize)]
+pub(super) struct Preview {
+    records: String,
+    pub signature: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pagination: Option<list::Pagination>,
+}
+
 pub(super) fn preview(
+    generator: &Program,
     report: &Report,
     rpc: &super::Method,
-    input: &MessageDescriptor,
-    output: &MessageDescriptor,
-) -> Result<Json> {
-    match Binding::resolve(report, rpc, input, output) {
-        Ok(binding) => {
-            Ok(json!({"records":binding.records,"signature":binding.signature(input,output)}))
-        }
-        Err(error) if error.id == "BYG5004" => Ok(Json::Null),
+) -> Result<Option<Preview>> {
+    let input = report
+        .pool
+        .get_message_by_name(&rpc.input)
+        .ok_or_else(request::invalid)?;
+    let output = report
+        .pool
+        .get_message_by_name(&rpc.output)
+        .ok_or_else(request::invalid)?;
+    match Binding::resolve(generator, report, rpc, &input, &output) {
+        Ok(binding) => Ok(Some(Preview {
+            signature: binding.signature(&input, &output),
+            records: binding.records,
+            pagination: rpc.is_list().then_some(list::PAGINATION),
+        })),
+        Err(error) if error.id == "BYG5004" => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -197,7 +221,9 @@ pub(super) fn program(
         }
         errors
     })?;
-    let binding = Binding::resolve(report, rpc, input, output).map_err(|error| vec![error])?;
+    let templates = generator().map_err(|error| vec![error])?;
+    let binding =
+        Binding::resolve(&templates, report, rpc, input, output).map_err(|error| vec![error])?;
     let declared = if let Some(provider) = &binding.list {
         provider.validate(&parsed).map_err(|e| vec![e])?
     } else {
@@ -223,12 +249,18 @@ pub(super) fn program(
         .join(", ");
     source.push('\n');
     source.push_str(&binding.records);
-    let mut generator = Interpreter::new(&binding.generator);
+    let mut generator = Interpreter::new(&templates);
     let entry = if let Some(provider) = &binding.list {
         let scope = if provider.nested { "parent" } else { "root" };
         generator.generate_text(
             "list_entry",
-            &[&provider.stem, scope, &failures, &binding.frames],
+            &[
+                &provider.stem,
+                scope,
+                &failures,
+                &binding.frames,
+                &list::PAGINATION.max_snapshot_size.to_string(),
+            ],
         )
     } else {
         generator.generate_text(

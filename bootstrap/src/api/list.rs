@@ -8,8 +8,19 @@ use prost_reflect::{DynamicMessage, Kind, MessageDescriptor, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
-const DEFAULT_SIZE: usize = 50;
-const MAX_SIZE: usize = 1000;
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Pagination {
+    pub default_page_size: usize,
+    pub max_page_size: usize,
+    pub max_snapshot_size: usize,
+}
+
+pub(super) const PAGINATION: Pagination = Pagination {
+    default_page_size: 50,
+    max_page_size: 1000,
+    max_snapshot_size: 1024,
+};
 
 pub(super) enum Scope<'a> {
     Root,
@@ -186,8 +197,8 @@ impl Page {
         let invalid = || Failure::InvalidInput.diagnostic();
         let size = match self.size {
             ..0 => return Err(invalid()),
-            0 => DEFAULT_SIZE,
-            n => (n as usize).min(MAX_SIZE),
+            0 => PAGINATION.default_page_size,
+            n => (n as usize).min(PAGINATION.max_page_size),
         };
         let start = if self.token.is_empty() {
             0

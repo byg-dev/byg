@@ -79,6 +79,16 @@ pub(crate) fn render(data: &Value) -> Option<String> {
                 data["handler"]["records"].as_str()?
             )
             .ok()?;
+            if let Some(paging) = data["handler"].get("pagination") {
+                writeln!(
+                    text,
+                    "\nTest provider · {} per page by default · {} maximum · {} rows per snapshot",
+                    paging["defaultPageSize"].as_u64()?,
+                    paging["maxPageSize"].as_u64()?,
+                    paging["maxSnapshotSize"].as_u64()?
+                )
+                .ok()?;
+            }
         } else {
             writeln!(text, "No supported Byg handler for this message shape.").ok()?;
         }

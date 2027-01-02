@@ -46,7 +46,7 @@ function get_entry(request as Text, handler as Text, failures as Text, frames as
 
 # The bounded List test provider materializes one ordered snapshot per call.
 # Each slot holds one framed row. No user values enter the generated source.
-function list_entry(resource as Text, scope as Text, failures as Text, frames as Text) returns Text
+function list_entry(resource as Text, scope as Text, failures as Text, frames as Text, limit as Text) returns Text
     variable entry = "function main(page_size as Text) returns Text\n"
     variable parent = ""
     variable prefix = ""
@@ -56,8 +56,9 @@ function list_entry(resource as Text, scope as Text, failures as Text, frames as
         set prefix = "parent, "
     let check = "    require parse_integer(page_size) >= 0 otherwise InvalidInput\n"
     let size = join(["    let size = ", resource, "_count(", parent, ")\n"])
-    let prepare = "    variable rows = repeat(\"\", 1024)\n    require size >= 0 and size <= count(rows)\n    variable index = 0\n    while index < size\n"
+    let allocate = join(["    variable rows = repeat(\"\", ", limit, ")\n"])
+    let prepare = "    require size >= 0 and size <= count(rows)\n    variable index = 0\n    while index < size\n"
     let call = join(["        let answer = ", resource, "_at(", prefix, "index)\n"])
     let encode = join(["        set rows[index] = join([", frames, "])\n"])
     let finish = "        set index = index + 1\n    return join(rows)\n"
-    return join([binding_helpers(), entry, "    fails ", failures, "\n", check, size, prepare, call, encode, finish])
+    return join([binding_helpers(), entry, "    fails ", failures, "\n", check, size, allocate, prepare, call, encode, finish])

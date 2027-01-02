@@ -4,6 +4,23 @@
   "type": "object",
   "required": ["schemaVersion", "command", "scope", "ok", "exitCode", "diagnostics", "result"],
   "$defs": {
+    "handler": {
+      "type": ["object", "null"],
+      "required": ["records", "signature"],
+      "properties": {
+        "records": {"type": "string"},
+        "signature": {"type": "string"},
+        "pagination": {
+          "type": "object",
+          "required": ["defaultPageSize", "maxPageSize", "maxSnapshotSize"],
+          "properties": {
+            "defaultPageSize": {"type": "integer", "minimum": 1},
+            "maxPageSize": {"type": "integer", "minimum": 1},
+            "maxSnapshotSize": {"type": "integer", "minimum": 1}
+          }
+        }
+      }
+    },
     "exchange": {
       "type": "object",
       "required": ["protocol", "httpStatus", "contentType"],
@@ -58,7 +75,10 @@
     },
     "result": {
       "type": ["object", "null"],
-      "properties": {"transport": {"$ref": "#/$defs/transport"}}
+      "properties": {
+        "handler": {"$ref": "#/$defs/handler"},
+        "transport": {"$ref": "#/$defs/transport"}
+      }
     }
   },
   "if": {"properties": {"ok": {"const": true}}},
