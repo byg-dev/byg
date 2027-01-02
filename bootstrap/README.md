@@ -94,7 +94,15 @@ clang -Wno-override-module -O3 "$out/answer.ll" -o "$out/answer"
 "$out/answer"
 ```
 
-The ticket program prints `42`. To try command-line inputs, compile [arguments.byg](../examples/arguments.byg) and run `"$out/answer" Byg Aarhus`. You can substitute [ticket availability](../examples/availability.byg), [arrays](../examples/arrays.byg), [loops](../examples/loops.byg) or [a greeting](../examples/hello.byg). Named modules without `main` produce library IR. Compile those with `clang -c`.
+The ticket program prints `42`. Try the same commands with [ticket availability](../examples/availability.byg), [arrays](../examples/arrays.byg), [ownership](../examples/ownership.byg) or [a greeting](../examples/hello.byg). For [arguments.byg](../examples/arguments.byg), run `"$out/answer" Byg Aarhus`. Named modules without `main` produce library IR. Compile those with `clang -c`.
+
+The inventory example spans three files. They share one namespace and have no imports, so you can pass them together. The resulting program checks the conservation of seats and prints `42`.
+
+```sh
+"$out/bin/main" "$(cat examples/inventory/*.byg)" > "$out/inventory.ll"
+clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
+"$out/inventory"
+```
 
 | Feature | Byg-written emitter |
 | --- | --- |
@@ -112,7 +120,7 @@ The ticket program prints `42`. To try command-line inputs, compile [arguments.b
 
 Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. The emitter still needs the Rust compiler to build itself. Imports still need to be resolved before handing the emitter a single source string. The emitter also needs a larger function table and a way to handle compiler-sized inputs.
 
-Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted and native emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs both standard library modules and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
+Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted and native emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs the text and number libraries and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 
 ## Standard modules
 
