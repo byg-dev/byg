@@ -27,13 +27,14 @@ function clock_runtime() returns Text
     let finish = "failure:\n  call void @exit(i32 45)\n  unreachable\nok:\n  ret i64 %now\n}\n"
     return join([entry, check, finish])
 
-function emit_module(code as Text, output as Text, tags as Text, arity as Integer) returns Text
+function emit_module(change definitions as Array<Text, 131>, output as Text, tags as Text, arity as Integer) returns Text
     let external = join([text_runtime(), join_runtime(), "declare void @exit(i32) noreturn\ndeclare i32 @printf(i8*, ...)\n"])
     let format = "@fmt = private constant [6 x i8] c\"%lld\\0A\\00\"\n"
     let operators = join([arithmetic("add"), arithmetic("sub"), arithmetic("mul"), division()])
     let print = "  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @fmt, i64 0, i64 0), i64 "
+    set definitions[0] = join([external, format, operators])
     if output == ""
-        return join([external, operators, code])
+        return join(definitions)
     variable parameters = ""
     let opening = entry_arguments(arity, change parameters)
     let invoke = join([" @byg.main(", parameters, ")\n"])
@@ -47,9 +48,11 @@ function emit_module(code as Text, output as Text, tags as Text, arity as Intege
     if output == "%byg.text"
         let data = "  %data = extractvalue %byg.text %value, 0\n  %length = extractvalue %byg.text %value, 1\n  %limit = trunc i64 %length to i32\n"
         let write_text = "  call i32 (i8*, ...) @printf(i8* getelementptr ([6 x i8], [6 x i8]* @textfmt, i64 0, i64 0), i32 %limit, i8* %data)\n  call void @runtime.clear()\n  ret i32 0\n}"
-        return join([external, operators, code, entry, data, write_text])
+        set definitions[130] = join([entry, data, write_text])
+        return join(definitions)
     variable answer = "%value"
     if output == "i1"
         set entry = join([entry, "  %answer = zext i1 %value to i64\n"])
         set answer = "%answer"
-    return join([external, format, operators, code, entry, print, answer, ")\n  call void @runtime.clear()\n  ret i32 0\n}"])
+    set definitions[130] = join([entry, print, answer, ")\n  call void @runtime.clear()\n  ret i32 0\n}"])
+    return join(definitions)

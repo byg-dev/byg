@@ -1,20 +1,28 @@
-# Mark leaf functions first. A remaining component with no leaves is cyclic.
-function acyclic(functions as Functions, calls as Array<Bool, 1024>) returns Bool
-    variable verified = repeat(false, 32)
-    variable remaining = functions.size
+# Store only actual call edges. A function's callees occupy the half-open
+# range between adjacent offsets. Resolve leaves before their callers and
+# bound the longest chain with the same limit as the Rust seed.
+function acyclic(size as Integer, offsets as Array<Integer, 129>, edges as Array<Integer, 1024>) returns Bool
+    variable depths = repeat(0, 128)
+    variable remaining = size
     while remaining > 0
         let before = remaining
         variable caller = 0
-        while caller < functions.size
-            if verified[caller] == false
-                variable callee = 0
-                variable ready = true
-                while callee < functions.size and ready
-                    if calls[caller * count(functions.names) + callee] and verified[callee] == false
-                        set ready = false
-                    set callee = callee + 1
-                if ready
-                    set verified[caller] = true
+        while caller < size
+            if depths[caller] == 0
+                variable edge = offsets[caller]
+                variable depth = 1
+                while edge < offsets[caller + 1] and depth > 0
+                    let child = depths[edges[edge]]
+                    if child == 0
+                        set depth = 0
+                    else
+                        if child >= depth
+                            set depth = child + 1
+                    set edge = edge + 1
+                if depth > 64
+                    return false
+                if depth > 0
+                    set depths[caller] = depth
                     set remaining = remaining - 1
             set caller = caller + 1
         if remaining == before
@@ -23,23 +31,39 @@ function acyclic(functions as Functions, calls as Array<Bool, 1024>) returns Boo
 
 function main(source as Text) returns Text
     fails InvalidInput
-    let functions = declarations(source)
-    variable calls = repeat(false, 1024)
-    variable code = functions.layouts.code
+    variable starts = repeat(0, 128)
+    variable bodies = repeat(0, 128)
+    variable ends = repeat(byte_count(source), 128)
+    let functions = declarations(source, change starts, change bodies, change ends)
+    variable offsets = repeat(0, 129)
+    variable edges = repeat(0, 1024)
+    variable size = 0
+    # Reserve space for the runtime, layouts and entry point so the
+    # module only needs to be assembled once.
+    variable definitions = repeat("", 131)
     variable needs_clock = false
     variable index = 0
     while index < functions.size
         if functions.clocks[index]
             set needs_clock = true
-        let definition = lower_function(source, functions, index, change calls)
-        set code = join([code, definition])
+        variable calls = repeat(false, 128)
+        set definitions[index + 2] = lower_function(source, functions, index, starts[index], bodies[index], ends[index], change calls)
+        variable target = 0
+        while target < functions.size
+            if calls[target]
+                require size < count(edges) otherwise InvalidInput
+                set edges[size] = target
+                set size = size + 1
+            set target = target + 1
         set index = index + 1
-    require acyclic(functions, calls) otherwise InvalidInput
+        set offsets[index] = size
+    require acyclic(functions.size, offsets, edges) otherwise InvalidInput
     if needs_clock
-        set code = join([clock_runtime(), code])
+        set definitions[1] = clock_runtime()
+    set definitions[1] = join([definitions[1], functions.layouts.code])
     if functions.entry >= 0
-        return emit_module(code, functions.outputs[functions.entry], functions.failures[functions.entry], functions.arity)
-    return emit_module(code, "", "", 0)
+        return emit_module(change definitions, functions.outputs[functions.entry], functions.failures[functions.entry], functions.arity)
+    return emit_module(change definitions, "", "", 0)
 
 function test_precedence() returns Bool
     fails InvalidInput

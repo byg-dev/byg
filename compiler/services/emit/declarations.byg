@@ -151,15 +151,12 @@ function header(line as Line, layouts as Layouts) returns Header
     return Header(name = name.spelling, parameters = parameters, inputs = inputs, output = output, definition = definition)
 
 record Functions
-    names as Array<Text, 32>
-    inputs as Array<Text, 32>
-    outputs as Array<Text, 32>
+    names as Array<Text, 128>
+    inputs as Array<Text, 128>
+    outputs as Array<Text, 128>
     layouts as Layouts
-    ends as Array<Integer, 32>
-    starts as Array<Integer, 32>
-    bodies as Array<Integer, 32>
-    failures as Array<Text, 32>
-    clocks as Array<Bool, 32>
+    failures as Array<Text, 128>
+    clocks as Array<Bool, 128>
     size as Integer
     entry as Integer
     arity as Integer
@@ -186,17 +183,14 @@ function valid_module(line as Line) returns Bool
 
 # Collect every signature before checking any call. A named module can be
 # compiled without main and linked into a separate verification harness.
-function declarations(source as Text) returns Functions
+function declarations(source as Text, change starts as Array<Integer, 128>, change bodies as Array<Integer, 128>, change ends as Array<Integer, 128>) returns Functions
     fails InvalidInput
-    variable names = repeat("", 32)
-    variable inputs = repeat("", 32)
-    variable outputs = repeat("", 32)
+    variable names = repeat("", 128)
+    variable inputs = repeat("", 128)
+    variable outputs = repeat("", 128)
     variable layouts = empty_layouts()
-    variable ends = repeat(byte_count(source), 32)
-    variable starts = repeat(0, 32)
-    variable bodies = repeat(0, 32)
-    variable failures = repeat("", 32)
-    variable clocks = repeat(false, 32)
+    variable failures = repeat("", 128)
+    variable clocks = repeat(false, 128)
     variable size = 0
     variable entry = -1
     variable arity = 0
@@ -249,4 +243,4 @@ function declarations(source as Text) returns Functions
         set outputs[index] = signature.output
         set index = index + 1
     require named or entry >= 0 otherwise InvalidInput
-    return Functions(names = names, inputs = inputs, outputs = outputs, layouts = layouts, ends = ends, starts = starts, bodies = bodies, failures = failures, clocks = clocks, size = size, entry = entry, arity = arity)
+    return Functions(names = names, inputs = inputs, outputs = outputs, layouts = layouts, failures = failures, clocks = clocks, size = size, entry = entry, arity = arity)

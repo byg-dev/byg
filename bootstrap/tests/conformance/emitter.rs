@@ -34,8 +34,10 @@ fn native_bootstrap_handoff() {
         workspace: d,
         emitter: &emitter,
     };
+    rebuild_emitter(&harness, &compiler);
     arithmetic_cases(&harness);
     rejected_inputs(&emitter);
+    compiler_limits(&emitter);
     control_flow(&harness);
     utf8_transitions(&harness);
     compiler_precedence(&harness);
@@ -50,6 +52,37 @@ fn native_bootstrap_handoff() {
     process_arguments(&harness);
     clock_effects(&harness);
     backend_fixed_point(&harness);
+}
+
+// The complete compiler exceeds the reference interpreter's step budget.
+// Check the fixed point, then exercise the rebuilt compiler independently.
+fn rebuild_emitter(harness: &Harness<'_>, compiler: &Path) {
+    let dir = harness.workspace.join("rebuild");
+    let result = Command::new("sh")
+        .arg(compiler.join("rebuild.sh"))
+        .arg(harness.emitter)
+        .arg(&dir)
+        .output()
+        .expect("run rebuild");
+    assert!(
+        result.status.success(),
+        "rebuild exited with {}: {}{}",
+        result.status,
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr),
+    );
+    let rebuilt = dir.join("emitter");
+    let second = Harness {
+        workspace: harness.workspace,
+        emitter: &rebuilt,
+    };
+    second.verify(
+        include_str!("../../../examples/availability.byg"),
+        "",
+        0,
+        "Sold out\n",
+    );
+    reject_module(&rebuilt, "function main() returns Integer\n    return true");
 }
 
 struct Harness<'a> {
@@ -233,6 +266,34 @@ fn rejected_inputs(emitter: &Path) {
     ] {
         reject_module(emitter, source);
     }
+}
+
+fn compiler_limits(emitter: &Path) {
+    use std::fmt::Write as _;
+
+    // Exercise both the table and dependency-depth boundaries. Callers
+    // precede their callees so each pass can resolve only one more level.
+    let mut source = String::from("function main() returns Integer\n    return f1()\n");
+    for i in 1..63 {
+        writeln!(
+            source,
+            "function f{i}() returns Integer\n    return f{}()",
+            i + 1
+        )
+        .expect("write call");
+    }
+    for i in 63..128 {
+        writeln!(source, "function f{i}() returns Integer\n    return 42").expect("write leaf");
+    }
+    let accepted = Command::new(emitter)
+        .arg(&source)
+        .output()
+        .expect("emit at limits");
+    assert!(accepted.status.success(), "{}", accepted.status);
+    reject_module(emitter, &source.replacen("return 42", "return f64()", 1));
+    reject_module(emitter, &source.replacen("return 42", "return f1()", 1));
+    source.push_str("function f128() returns Integer\n    return 1");
+    reject_module(emitter, &source);
 }
 
 fn control_flow(harness: &Harness<'_>) {

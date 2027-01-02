@@ -116,9 +116,25 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 | Records | Named constructors in declaration order, nested fields, forward references and checked layout sizes |
 | Variants | Tagged cases with optional payloads, exhaustive `match`, and arm-local bindings |
 | Arrays | Nonempty homogeneous literals, `repeat`, `count`, checked reads and writes, parameters and returns |
-| Bounds | 32 functions, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
+| Bounds | 128 functions, 1,024 distinct caller–callee pairs, 64 functions per call chain, 32 record or variant layouts, 128 fields including tags in total, 64 active bindings per function, 40 nested blocks, 256 tokens per line and the bootstrap text region limit |
 
-Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. The emitter still needs the Rust compiler to build itself. Imports still need to be resolved before handing the emitter a single source string. The emitter also needs a larger function table and a way to handle compiler-sized inputs.
+Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45) and exhausted text storage (46). An uncaught declared failure uses its own exit code from 65 through 74. Imports must be resolved before handing the emitter a single source string.
+
+### Rebuild the LLVM emitter with Byg
+
+From the repository root, build the compiler once with the Rust seed. Then use that executable to compile the emitter's complete Byg source. The rebuilt executable compiles the same source again. [The rebuild script](../compiler/rebuild.sh) compares the two LLVM modules byte for byte and exits on any difference.
+
+```sh
+byg build compiler/services/emit --release
+out=compiler/services/emit/.byg
+work=$(mktemp -d)
+sh compiler/rebuild.sh "$out/bin/main" "$work/rebuild"
+"$work/rebuild/emitter" "$(cat examples/availability.byg)" > "$work/availability.ll"
+clang -Wno-override-module -O3 "$work/availability.ll" -o "$work/availability"
+"$work/availability"
+```
+
+Expect `Sold out`. The two modules are `first.ll` and `second.ll` in the new rebuild directory. The script assembles a single source argument from the compiler, its two packages and three standard modules in a fixed order. It rejects unfamiliar imports. This step is specific to the emitter and subject to the host's command argument size limit. The workspace loader, CLI, incremental checks and reference interpreter still use Rust.
 
 Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted and native emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs the text and number libraries and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 

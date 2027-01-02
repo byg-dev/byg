@@ -148,7 +148,7 @@ function call_instruction(functions as Functions, caller as Integer, target as I
 # Use the operator's byte offset as its unique LLVM name. An open parenthesis
 # records how many slots belonged to the surrounding expression. Negative
 # targets mark a group (-1), an array literal (-2) or a subscript (-3).
-function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>, change globals as Text, change slots as Text, change access as Array<Integer, 64>, change moved as Text) returns Fragment
+function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, caller as Integer, change calls as Array<Bool, 128>, change globals as Text, change slots as Text, change access as Array<Integer, 64>, change moved as Text) returns Fragment
     fails InvalidInput
     require byte_count(line.text) <= 256 or token_count(line.text) <= 256 otherwise InvalidInput
     variable operators = repeat("", 64)
@@ -339,7 +339,7 @@ function expression(line as Line, start as Integer, bindings as Bindings, functi
                             require next_token(line.text, index).spelling == "" otherwise InvalidInput
                         let call = call_instruction(functions, caller, target, offsets[top], values, types, first, size, attempted, change slots)
                         if target >= 0 and target < functions.size
-                            set calls[caller * count(functions.names) + target] = true
+                            set calls[target] = true
                         set code = join([code, call.code])
                         set values[first] = call.operand
                         set types[first] = call.kind

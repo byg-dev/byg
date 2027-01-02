@@ -1,8 +1,8 @@
 # An if keeps the number of visible bindings and a pair of LLVM destinations.
 # A value created inside a branch can never escape to its sibling or parent.
-function lower_function(source as Text, functions as Functions, caller as Integer, change calls as Array<Bool, 1024>) returns Text
+function lower_function(source as Text, functions as Functions, caller as Integer, declaration_start as Integer, body_start as Integer, end as Integer, change calls as Array<Bool, 128>) returns Text
     fails InvalidInput
-    let declaration = source_line(source, functions.starts[caller])
+    let declaration = source_line(source, declaration_start)
     let signature = header(declaration, functions.layouts)
     variable names = signature.parameters.names
     variable values = signature.parameters.values
@@ -32,8 +32,13 @@ function lower_function(source as Text, functions as Functions, caller as Intege
     variable contracts = true
     variable post = ""
     let opening = join(["define ", output, " @byg.", signature.name, "(", signature.definition, ") {\n"])
-    let end = functions.ends[caller]
-    variable index = functions.bodies[caller]
+    variable index = body_start
+    # Collect constants, entry-block slots and instructions separately.
+    # Reserve the first four positions for the prefix and earlier batches.
+    variable constants = repeat("", 256)
+    variable allocations = repeat("", 256)
+    variable lines = repeat("", 261)
+    variable used = 0
     while index < end
         let line = source_line(source, index)
         set index = line.next
@@ -262,6 +267,22 @@ function lower_function(source as Text, functions as Functions, caller as Intege
                 if depth > level
                     set entry_moves[level] = moved
                     set branch_moves[level] = moved
+            set constants[used] = globals
+            set allocations[used] = slots
+            set globals = ""
+            set slots = ""
+            set lines[used + 4] = code
+            set used = used + 1
+            set code = ""
+            if used == count(constants)
+                let previous = join(lines)
+                set lines = repeat("", 261)
+                set lines[3] = previous
+                set globals = join(constants)
+                set slots = join(allocations)
+                set constants = repeat("", 256)
+                set allocations = repeat("", 256)
+                set used = 0
     require terminated otherwise InvalidInput
     while depth > 0
         set depth = depth - 1
@@ -271,7 +292,13 @@ function lower_function(source as Text, functions as Functions, caller as Intege
         set slots = join([slots, "  %return_slot = alloca ", ty, "\n"])
         let load = join(["post:\n  %result = load ", ty, ", ", ty, "* %return_slot\n"])
         set code = join([code, load, post, success_return("post", ty, "%result", tags)])
-    return join([globals, opening, slots, code, "}\n"])
+    set constants[used] = globals
+    set allocations[used] = slots
+    set lines[0] = join(constants)
+    set lines[1] = opening
+    set lines[2] = join(allocations)
+    set lines[260] = join([code, "}\n"])
+    return join(lines)
 
 function store_value(item as Fragment, slot as Text) returns Text
     return join(["  store ", item.kind, " ", item.operand, ", ", item.kind, "* ", slot, "\n"])
