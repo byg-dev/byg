@@ -1,6 +1,6 @@
 # An if keeps the number of visible bindings and a pair of LLVM destinations.
 # A value created inside a branch can never escape to its sibling or parent.
-function lower_function(source as Text, functions as Functions, context as Context, caller as Integer, span as FunctionSpan, change calls as Array<Bool, 256>) returns Text
+function lower_function(source as Text, functions as Functions, context as Context, caller as Integer, span as FunctionSpan, change calls as Array of Bool length 256) returns Text
     fails InvalidInput
     let declaration = source_line(source, span.header)
     let signature = header(declaration, context.layouts)

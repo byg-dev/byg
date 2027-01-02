@@ -2,11 +2,11 @@ use standard.text
 
 function main(key as Text) returns Text
     needs input
-    variable values = List<Text>()
+    variable values = empty list of Text
     for line in lines(read_input())
         let pair = split(line, "=")
-        if count(pair) == 2 and trim_ascii(pair[0]) == key
-            if count(values) > 0
-                set values = append(values, ", ")
-            set values = append(values, trim_ascii(pair[1]))
+        if count(pair) equals 2 and trim_ascii(pair[0]) equals key
+            if count(values) is above 0
+                add ", " to values
+            add trim_ascii(pair[1]) to values
     return join(values)

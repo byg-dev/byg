@@ -4,6 +4,62 @@ use std::fs;
 
 pub(super) const EXAMPLE: &str = include_str!("../../../examples/lists.byg");
 
+pub(super) const PHRASES: &str = r#"function add_one(change items as List of Integer, value as Integer) returns Integer
+    add value + 1 to items
+    return count(items)
+
+function main() returns Integer
+    variable to = empty list of Integer
+    let empty = to
+    let is = add_one(change to, 40)
+    let equals = 2
+    require is equals 1 and count(empty) equals 0
+    require equals is above -1 and equals is below 3
+    require equals is at least 1 + 1 and equals is at most 2
+    require "a" does not equal "b" and true equals true
+    add to[0] + count(to) to to
+    require false or count(to) equals 2 and to[0] equals 41
+    return to[1]
+"#;
+
+#[test]
+fn phrases_preserve_precedence_and_leave_names_available() {
+    compare(PHRASES, Ok(42));
+    invoke(case(PHRASES).path(), &["fmt", "--check"], 0);
+}
+
+#[test]
+fn formatter_upgrades_collections_without_changing_programs() {
+    let before = r#"function names(items as Array<Text, 2>) returns List<Text>
+    variable kept = List<Text>()
+    set kept = append(kept, items[0])
+    set kept = append(kept, join(["List<Text>()", " to "])) # Array<Text, 2>
+    return kept
+
+function test_names() returns Bool
+    return join(names(["one", "two"])) equals "oneList<Text>() to "
+"#;
+    let after = r#"function names(items as Array of Text length 2) returns List of Text
+    variable kept = empty list of Text
+    add items[0] to kept
+    add join(["List<Text>()", " to "]) to kept # Array<Text, 2>
+    return kept
+
+function test_names() returns Bool
+    return join(names(["one", "two"])) equals "oneList<Text>() to "
+"#;
+    let d = case(before);
+    let path = d.path().join("main.byg");
+    let run = || invoke(d.path(), &["test"], 0)["result"].clone();
+    assert_eq!(run()["passed"], json!(["test_names"]));
+    invoke(d.path(), &["fmt", "--check"], 1);
+    assert_eq!(fs::read_to_string(&path).expect("unchanged"), before);
+    invoke(d.path(), &["fmt"], 0);
+    assert_eq!(fs::read_to_string(&path).expect("formatted"), after);
+    invoke(d.path(), &["fmt", "--check"], 0);
+    assert_eq!(run()["reused"], json!(["test_names"]));
+}
+
 #[test]
 fn read_variable_length_input_with_standard_text() {
     let d = case(include_str!("../../../examples/lines.byg"));
@@ -105,6 +161,16 @@ pub(super) const BOUNDS: &[&str] = &[
 ];
 
 pub(super) const INVALID: &[&str] = &[
+    "function main() returns Integer\n    variable a = empty list of Integer\n    add true to a\n    return 0",
+    "function main() returns Integer\n    let a = empty list of Text\n    add \"no\" to a\n    return 0",
+    "function main() returns Integer\n    variable a = empty list of Text\n    add \"missing target\" to\n    return 0",
+    "function main() returns Integer\n    variable a = 1\n    add 1 to a\n    return a",
+    "function main() returns Integer\n    return count(empty list of List of Text)",
+    "function main() returns Integer\n    return count(List of Text())",
+    "function first(a as Array of Integer length 0) returns Integer\n    return 0",
+    "function main() returns Bool\n    return 1 is at 2",
+    "function main() returns Bool\n    return 1 is above true",
+    "function size(change a as List of Integer) returns Integer\n    return count(a)\nfunction main() returns Integer\n    variable a = empty list of Integer\n    add size(change a) to a\n    return 0",
     "function main() returns List<Text>\n    return List<Text>()",
     "function main() returns Integer\n    return count(List<Missing>())",
     "function main() returns Integer\n    return count(List<List<Integer>>())",

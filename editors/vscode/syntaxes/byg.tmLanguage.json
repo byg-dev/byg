@@ -83,6 +83,24 @@
       "match": "\\b(let|variable)\\b"
     },
     {
+      "match": "\\b(empty\\s+list|List|Array)\\s+(of)\\s+(?:(Integer|Bool|Text)\\b|([A-Z][A-Za-z0-9]*))(?:\\s+(length)(?=\\s+\\d))?",
+      "captures": {
+        "1": { "name": "support.type.byg" },
+        "2": { "name": "storage.modifier.byg" },
+        "3": { "name": "support.type.byg" },
+        "4": { "name": "entity.name.type.byg" },
+        "5": { "name": "storage.modifier.byg" }
+      }
+    },
+    {
+      "name": "keyword.control.byg",
+      "match": "^\\s*\\Kadd(?=\\s)|\\bto(?=\\s+[a-z][a-z0-9_]*\\s*(?:#|$))"
+    },
+    {
+      "name": "keyword.operator.byg",
+      "match": "\\b(?:is\\s+(?:above|below|at\\s+(?:least|most))|does\\s+not\\s+equal|equals(?=\\s+[^\\s=#])(?!\\s+(?:as|is|does|equals)\\b))\\b"
+    },
+    {
       "name": "support.type.byg",
       "match": "\\b(Integer|Bool|Text|Array|List)\\b"
     },

@@ -38,24 +38,24 @@ function trim_ascii(text as Text) returns Text
         set end = end - 1
     return slice(text, start, end)
 
-function split(text as Text, separator as Text) returns List<Text>
+function split(text as Text, separator as Text) returns List of Text
     let width = byte_count(separator)
     require width > 0
-    variable prefixes = List<Integer>()
+    variable prefixes = empty list of Integer
     variable matched = 0
     variable index = 1
     # Reuse the longest matching prefix when a partial match fails.
     if width > 1
-        set prefixes = append(prefixes, 0)
+        add 0 to prefixes
     while index < width
         let next = byte_at(separator, index)
         while matched > 0 and byte_at(separator, matched) != next
             set matched = prefixes[matched - 1]
         if byte_at(separator, matched) == next
             set matched = matched + 1
-        set prefixes = append(prefixes, matched)
+        add matched to prefixes
         set index = index + 1
-    variable fields = List<Text>()
+    variable fields = empty list of Text
     variable start = 0
     set matched = 0
     set index = 0
@@ -67,13 +67,13 @@ function split(text as Text, separator as Text) returns List<Text>
             set matched = matched + 1
         set index = index + 1
         if matched == width
-            set fields = append(fields, slice(text, start, index - width))
+            add slice(text, start, index - width) to fields
             set start = index
             set matched = 0
     return append(fields, slice(text, start, byte_count(text)))
 
-function lines(text as Text) returns List<Text>
-    variable rows = List<Text>()
+function lines(text as Text) returns List of Text
+    variable rows = empty list of Text
     variable start = 0
     variable index = 0
     while index < byte_count(text)
@@ -81,9 +81,9 @@ function lines(text as Text) returns List<Text>
             variable end = index
             if end > start and byte_at(text, end - 1) == 13
                 set end = end - 1
-            set rows = append(rows, slice(text, start, end))
+            add slice(text, start, end) to rows
             set start = index + 1
         set index = index + 1
     if start < byte_count(text)
-        set rows = append(rows, slice(text, start, byte_count(text)))
+        add slice(text, start, byte_count(text)) to rows
     return rows

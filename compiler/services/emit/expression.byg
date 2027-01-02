@@ -113,7 +113,7 @@ function callable(functions as Functions, name as Text) returns Integer
         return functions.size + 8
     return find_function(functions, name)
 
-function call_instruction(functions as Functions, context as Context, caller as Integer, target as Integer, offset as Integer, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer, attempted as Bool, change slots as Text) returns Fragment
+function call_instruction(functions as Functions, context as Context, caller as Integer, target as Integer, offset as Integer, values as Array of Text length 128, types as Array of Text length 128, first as Integer, end as Integer, attempted as Bool, change slots as Text) returns Fragment
     fails InvalidInput
     if target == -2
         return aggregate(context.layouts, -1, decimal(offset), values, types, first, end)
@@ -182,7 +182,7 @@ function call_instruction(functions as Functions, context as Context, caller as 
 # Use the operator's byte offset as its unique LLVM name. An open parenthesis
 # records how many slots belonged to the surrounding expression. Negative
 # targets mark a group (-1), an array literal (-2) or a subscript (-3).
-function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, context as Context, caller as Integer, change calls as Array<Bool, 256>, change globals as Text, change slots as Text, change access as Array<Integer, 64>, change moved as Text) returns Fragment
+function expression(line as Line, start as Integer, bindings as Bindings, functions as Functions, context as Context, caller as Integer, change calls as Array of Bool length 256, change globals as Text, change slots as Text, change access as Array of Integer length 64, change moved as Text) returns Fragment
     fails InvalidInput
     require byte_count(line.text) <= 256 or token_count(line.text) <= 256 otherwise InvalidInput
     variable operators = repeat("", 64)

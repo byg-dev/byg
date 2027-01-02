@@ -50,7 +50,7 @@ impl Provider {
     fn array_example(&self) -> String {
         let scope = if self.nested { "parent as Text" } else { "" };
         format!(
-            "function {}({scope}) returns Array<{}, 1>",
+            "function {}({scope}) returns Array of {} length 1",
             self.collection, self.item
         )
     }

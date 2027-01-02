@@ -40,9 +40,9 @@ byg cache status examples/inventory
 
 ```byg
 function hold(stock as Inventory, quantity as Integer) returns Inventory
-    require quantity > 0
-    require stock.available >= quantity
-    ensure total(result) == total(stock)
+    require quantity is above 0
+    require stock.available is at least quantity
+    ensure total(result) equals total(stock)
     return Inventory(available = stock.available - quantity, held = stock.held + quantity)
 ```
 

@@ -1,7 +1,7 @@
-function total(prices as Array<Integer, 3>) returns Integer
+function total(prices as Array of Integer length 3) returns Integer
     variable sum = 0
     for price in prices
-        require price >= 0
+        require price is at least 0
         set sum = sum + price
     return sum
 
@@ -9,4 +9,4 @@ function main() returns Integer
     return total([12, 14, 16])
 
 function test_total() returns Bool
-    return total([1, 0, 2]) == 3
+    return total([1, 0, 2]) equals 3

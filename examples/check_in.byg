@@ -8,16 +8,16 @@ record Ticket
 function unused(name as Text) returns Ticket
     return Ticket(name = name, scanned_by = "", request_id = "", admitted_at = 0)
 
-function check_in(change tickets as Array<Ticket, 2>, name as Text, scanner as Text, request_id as Text, now as Integer) returns Ticket
+function check_in(change tickets as Array of Ticket length 2, name as Text, scanner as Text, request_id as Text, now as Integer) returns Ticket
     fails InvalidInput, NotFound, AlreadyCompleted
-    require name != "" and scanner != "" and request_id != "" and now > 0 otherwise InvalidInput
+    require name does not equal "" and scanner does not equal "" and request_id does not equal "" and now is above 0 otherwise InvalidInput
     for prior in tickets
-        if prior.request_id == request_id
-            require prior.name == name and prior.scanned_by == scanner otherwise InvalidInput
+        if prior.request_id equals request_id
+            require prior.name equals name and prior.scanned_by equals scanner otherwise InvalidInput
             return prior
     for index, ticket in tickets
-        if ticket.name == name
-            require ticket.admitted_at == 0 otherwise AlreadyCompleted
+        if ticket.name equals name
+            require ticket.admitted_at equals 0 otherwise AlreadyCompleted
             set tickets[index].scanned_by = scanner
             set tickets[index].request_id = request_id
             set tickets[index].admitted_at = now
@@ -29,12 +29,12 @@ function main() returns Text
     variable tickets = [unused("tickets/a"), unused("tickets/b")]
     let first = check_in(change tickets, "tickets/b", "east", "one", 100)
     let retry = check_in(change tickets, "tickets/b", "east", "one", 101)
-    require first.admitted_at == retry.admitted_at
+    require first.admitted_at equals retry.admitted_at
     match attempt check_in(change tickets, "tickets/b", "west", "two", 102)
         Success(extra)
             return "Unexpected second admission"
         AlreadyCompleted
-            require tickets[0].admitted_at == 0
+            require tickets[0].admitted_at equals 0
             return join([retry.name, " admitted once at ", retry.scanned_by])
         InvalidInput
             fail InvalidInput
@@ -43,7 +43,7 @@ function main() returns Text
 
 function test_retry() returns Bool
     fails InvalidInput, NotFound, AlreadyCompleted
-    return main() == "tickets/b admitted once at east"
+    return main() equals "tickets/b admitted once at east"
 
 function test_request_cannot_be_reused() returns Bool
     fails InvalidInput, NotFound, AlreadyCompleted
@@ -53,7 +53,7 @@ function test_request_cannot_be_reused() returns Bool
         Success(extra)
             return false
         InvalidInput
-            return first.admitted_at == 100 and tickets[1].admitted_at == 0
+            return first.admitted_at equals 100 and tickets[1].admitted_at equals 0
         NotFound
             fail NotFound
         AlreadyCompleted

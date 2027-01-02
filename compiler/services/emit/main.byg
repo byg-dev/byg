@@ -3,7 +3,7 @@ use packages.backend
 # Store only actual call edges. A function's callees occupy the half-open
 # range between adjacent offsets. Resolve leaves before their callers and
 # bound the longest chain with the same limit as the Rust seed.
-function acyclic(size as Integer, offsets as Array<Integer, 257>, edges as Array<Integer, 1024>) returns Bool
+function acyclic(size as Integer, offsets as Array of Integer length 257, edges as Array of Integer length 1024) returns Bool
     variable depths = repeat(0, 256)
     variable remaining = size
     while remaining > 0

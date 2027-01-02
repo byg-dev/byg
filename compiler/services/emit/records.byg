@@ -1,11 +1,11 @@
 # Record fields occupy contiguous ranges in a module-wide table. The final
 # offset is a sentinel, so offsets[n + 1] also works for the last record.
 record Layouts
-    names as Array<Text, 32>
-    offsets as Array<Integer, 33>
-    fields as Array<Text, 128>
-    types as Array<Text, 128>
-    sizes as Array<Integer, 32>
+    names as Array of Text length 32
+    offsets as Array of Integer length 33
+    fields as Array of Text length 128
+    types as Array of Text length 128
+    sizes as Array of Integer length 32
     size as Integer
     next as Integer
     code as Text

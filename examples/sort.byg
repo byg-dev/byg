@@ -1,9 +1,9 @@
-function sort(change values as Array<Integer, 5>) returns Integer
+function sort(change values as Array of Integer length 5) returns Integer
     variable index = 1
-    while index < count(values)
+    while index is below count(values)
         let item = values[index]
         variable position = index
-        while position > 0 and values[position - 1] > item
+        while position is above 0 and values[position - 1] is above item
             set values[position] = values[position - 1]
             set position = position - 1
         set values[position] = item
@@ -13,5 +13,5 @@ function sort(change values as Array<Integer, 5>) returns Integer
 function main() returns Integer
     variable values = [8, 42, -3, 42, 55]
     let smallest = sort(change values)
-    require smallest == -3 and values[4] == 55
+    require smallest equals -3 and values[4] equals 55
     return values[2]

@@ -14,7 +14,7 @@ function shape(ty as Text) returns Shape
 function array_type(length as Text, item as Text) returns Text
     return join(["[", length, " x ", item, "]"])
 
-function aggregate(layouts as Layouts, layout as Integer, id as Text, values as Array<Text, 128>, types as Array<Text, 128>, first as Integer, end as Integer) returns Fragment
+function aggregate(layouts as Layouts, layout as Integer, id as Text, values as Array of Text length 128, types as Array of Text length 128, first as Integer, end as Integer) returns Fragment
     fails InvalidInput
     require first < end otherwise InvalidInput
     let item = types[first]

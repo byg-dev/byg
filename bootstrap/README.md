@@ -65,10 +65,13 @@ failures    := "fails" reason ("," reason)* NEWLINE
 parameter   := ["change" | "take"] name "as" type
 scalar      := "Integer" | "Bool" | "Text"
 element     := scalar | TypeName
-type        := element | "Array" "<" element "," length ">" | "List" "<" element ">"
+type        := element | "Array of" element "length" length | "List of" element
+empty_list  := "empty list of" element
+comparison  := "equals" | "does not equal" | "is above" | "is below" | "is at least" | "is at most"
 block       := INDENT statement+ DEDENT
 statement   := ("let" | "variable") name "=" expression NEWLINE
              | "set" name ("." name | "[" expression "]")* "=" expression NEWLINE
+             | "add" expression "to" name NEWLINE
              | ("return" | "ensure") expression NEWLINE
              | "require" expression ["otherwise" reason] NEWLINE
              | "fail" reason NEWLINE
@@ -81,11 +84,13 @@ arm         := Case ["(" name ")"] NEWLINE block
 
 Four spaces indent a block. Use ASCII lower-case identifiers with underscores and digits, PascalCase type and case names, signed decimal integers, `true`, `false`, local names, calls and parenthesized expressions. A hash outside a quoted literal starts a comment. A minus sign can prefix an integer literal. The module header currently validates a name only. The parser recovers at top-level declarations.
 
-Binary operators associate to the left. From lowest to highest precedence they are `or`, `and`, comparisons (`== != < <= > >=`), addition and subtraction, then multiplication and division. Boolean operations short-circuit. Integer arithmetic checks signed 64-bit overflow. Division truncates toward zero.
+Binary operators associate to the left. From lowest to highest precedence they are `or`, `and`, comparisons, addition and subtraction, then multiplication and division. Boolean operations short-circuit. Integer arithmetic checks signed 64-bit overflow. Division truncates toward zero.
+
+`is above` and `is below` exclude the boundary. `is at least` and `is at most` include it. Write `price is at least 10 and price is below 20` to include 10 and exclude 20. Use `equals` and `does not equal` for integers, text and booleans. The symbolic spellings still work. These phrases have the same precedence and short-circuit behavior as their symbolic equivalents.
 
 - `let` creates an immutable binding. `variable` bindings and `change` parameters accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
-- `[12, 14, 16]` has type `Array<Integer, 3>`. All elements must have the same type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
-- `Array<Ticket, 3>` holds three tickets. Read a field with `tickets[0].price` or iterate with `for ticket in tickets`. Arrays can hold records and variants, including values that contain array fields. Directly nested arrays such as `Array<Array<Integer, 2>, 3>` are unsupported.
+- `[12, 14, 16]` has type `Array of Integer length 3`. All elements must have the same type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
+- `Array of Ticket length 3` holds three tickets. Read a field with `tickets[0].price` or iterate with `for ticket in tickets`. Arrays can hold records and variants, including values that contain array fields. Directly nested arrays such as `Array<Array of Integer length 2, 3>` are unsupported.
 - Each record or array can contain at most 1,024 scalar fields after expansion. A two-field ticket fits 512 times. A 513th ticket exceeds the limit and produces BYG2011. A variant includes its tag and storage for every case.
 - `repeat(value, length)` evaluates the value once, then fills a fixed array with that value. The length must be a literal from 1 through 1024.
 - `set ticket.price = amount` changes one field. You can combine fields and indexes, as in `set rows[i].seats[j].price = amount`. The root must be a `variable` or a `change` parameter. Each index is evaluated and checked once, left to right, before the new value is evaluated. A failed check prevents the write. The assigned type must match exactly.
@@ -104,17 +109,19 @@ The reference interpreter allows four million expression steps for an explicit `
 ## Build a list at runtime
 
 ```byg
-function positive(values as List<Integer>) returns List<Integer>
-    variable kept = List<Integer>()
+function positive(values as List of Integer) returns List of Integer
+    variable kept = empty list of Integer
     for value in values
-        if value > 0
-            set kept = append(kept, value)
+        if value is above 0
+            add value to kept
     return kept
 ```
 
-`List<Integer>()` starts empty. `append(kept, value)` returns a new list and leaves the original intact. Assign the result to keep building. `count`, zero-based indexing, and both forms of `for` work on lists. `join` accepts a `List<Text>`, including an empty one. The [readings example](../examples/lists.byg) shows how to filter a list of records.
+`add value to kept` updates a list declared with `variable` or passed with `change`. An earlier copy keeps its original contents. To keep both versions by name, write `let longer = append(kept, value)`. `count`, zero-based indexing, and both forms of `for` work on lists. `join` accepts a `List of Text`, including an empty one. The [readings example](../examples/lists.byg) shows how to filter a list of records.
 
-The type name `List` and function name `append` are reserved. Rename any existing declarations that use these names. Lists can contain integers, booleans, text, records or variants. They can be fields and case payloads. Directly nested collections and recursive layouts are unsupported. The element type must match exactly. For example, `append(List<Integer>(), true)` fails with `BYG2001`. Indexed assignment is limited to fixed arrays. An invalid read fails with `BYG3005`, even if a longer version shares the same storage.
+Run `byg fmt --check` to check a file without writing it. `byg fmt` rewrites legacy collection types, empty constructors and simple assignments like `set kept = append(kept, value)`. It checks that both spellings parse to the same program before writing. It leaves comparison style to the author.
+
+The type name `List` and function name `append` are reserved. Rename any existing declarations that use these names. Lists can contain integers, booleans, text, records or variants. They can be fields and case payloads. Directly nested collections and recursive layouts are unsupported. The element type must match exactly. For example, `add true to kept` in the example above fails with `BYG2001`. Indexed assignment is limited to fixed arrays. An invalid read fails with `BYG3005`, even if a longer version shares the same storage.
 
 Each list stores a pointer and a length. Appending to the latest version uses spare capacity when available. Growth starts at four items and doubles capacity. Branching from an earlier prefix copies that prefix into a fresh buffer. Storage is retained until the program or test ends. The bootstrap has an independent 8 MiB list budget including headers, padding and old buffers. Exhausting it produces `BYG3012` (exit 48). Empty lists allocate no native buffer.
 
@@ -163,7 +170,7 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 | Types | Integer, Bool, Text, fixed arrays, variable-length lists, records and variants. Functions accept read-only, exclusive `change` and consuming `take` parameters |
 | Entry point | `main` accepts positional Text arguments and returns a scalar. Invalid UTF-8 or wrong arity exits with code 2 |
 | Expressions | Signed literals, escaped UTF-8 text, arithmetic, comparisons, short-circuit logic, nested calls and forward references |
-| Statements | `let`, `variable`, `set`, `require`, `if`, `else`, `while`, `for` over an array or list snapshot, and `return` |
+| Statements | `let`, `variable`, `set`, `add`, `require`, `if`, `else`, `while`, `for` over an array or list snapshot, and `return` |
 | Effects | `needs clock`, `needs input` or `needs clock, input` with transitive checks and pure contracts |
 | Contracts and failures | `require`, `ensure`, `fails`, `fail`, `otherwise`, propagation and exhaustive `match attempt` |
 | Text operations | `byte_count`, `byte_at`, `slice`, `join` and equality |
@@ -177,11 +184,11 @@ Keep one statement per line and indent by four spaces. Rejected programs exit wi
 
 When upgrading an older compiler across a runtime change, use `sh compiler/rebuild.sh "$seed" "$work/rebuild" --runtime-seed`. This preserves a bridge compiled with the previous runtime in `bridge/` before comparing the next two passes byte for byte. The ordinary two-pass rebuild remains the default.
 
-### Replay the standard input and list upgrades
+### Replay the standard input, list and syntax upgrades
 
 With the full Git history available, run `sh compiler/replay.sh "$(mktemp -d)/chain"`. This builds the pinned Rust seed, then uses Byg for each successive emitter with the Byg cache disabled. It checks the transition from arguments to standard input with a byte counter. Then it installs the runtime that supports lists and checks a native program that filters readings. The output directory retains the source revisions, toolchain versions, binaries and SHA-256 checksums. Set `CARGO_NET_OFFLINE=true` if the locked Rust dependencies are already available locally.
 
-The pinned list compiler predates the first use of lists in `standard.text`. Run `sh compiler/rebuild.sh "$chain/collections/emitter" "$work/current"` with the replay directory as `$chain` and a fresh output location to continue to the current source without another Rust build.
+The last pinned compiler understands word-based syntax while its own source still uses the original spelling. The replay verifies it by filtering positive numbers. Run `sh compiler/rebuild.sh "$chain/readable/emitter" "$work/current"` with the replay directory as `$chain` and a fresh output location to continue to the current source without another Rust build.
 
 ### Rebuild the LLVM emitter with Byg
 
@@ -201,7 +208,7 @@ Expect `Sold out`. The `first/` and `second/` directories each contain `emitter.
 
 To reproduce the transition from an older Byg emitter, first rebuild [the 256-function compiler](https://github.com/byg-dev/byg/tree/9e9a5dba07330f0e41c4370b39225e93a60e7b62). Use that binary with the rebuild script from [the intermediate compiler](https://github.com/byg-dev/byg/tree/a21fa658d5ce9688afe1ba2d7ad9e30dcc0c85f3), which implements `read_input()` while still accepting source as an argument. For the first upgrade to this revision only, run `sh compiler/rebuild.sh "$intermediate" "$work/upgrade" --argument-seed`. The first pass then uses an argument, the second uses standard input, and all three byte comparisons still apply.
 
-The emitter uses `Array<FunctionSpan, 256>` to carry each function’s header, body and end positions from [declaration parsing](../compiler/services/emit/declarations.byg) to [LLVM generation](../compiler/services/emit/body.byg). The signature table and the layout and effect table share a function index. Each record stays within the 1,024-slot limit that applies to user programs.
+The emitter uses `Array of FunctionSpan length 256` to carry each function’s header, body and end positions from [declaration parsing](../compiler/services/emit/declarations.byg) to [LLVM generation](../compiler/services/emit/body.byg). The signature table and the layout and effect table share a function index. Each record stays within the 1,024-slot limit that applies to user programs.
 
 Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted, seed-built and rebuilt emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs the text, resource and number libraries and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 
@@ -218,9 +225,9 @@ The compiler ships with Byg source for four standard modules. A `use` line after
 
 `decimal` formats any Integer as signed decimal text. `parse_integer` accepts ASCII decimal digits with an optional leading minus. It reports `InvalidInput` on overflow, non-digits or a missing number. `clamp` reports `InvalidInput` when the lower bound exceeds the upper bound. Text comparisons are byte-exact. `trim_ascii` removes spaces and ASCII bytes 9 through 13 at both ends.
 
-`split(text, separator)` returns a `List<Text>` with one field per segment. It matches the exact separator from left to right without overlap, keeping leading, adjacent and trailing empty fields. Empty input gives one empty field. An empty separator fails the precondition (`BYG3001`).
+`split(text, separator)` returns a `List of Text` with one field per segment. It matches the exact separator from left to right without overlap, keeping leading, adjacent and trailing empty fields. Empty input gives one empty field. An empty separator fails the precondition (`BYG3001`).
 
-`lines(text)` returns a `List<Text>` of lines separated by LF or CRLF. It keeps blank lines, a final unterminated line and any lone CR. Empty input gives no lines. A final line ending adds no extra line.
+`lines(text)` returns a `List of Text` of lines separated by LF or CRLF. It keeps blank lines, a final unterminated line and any lone CR. Empty input gives no lines. A final line ending adds no extra line.
 
 The [key lookup example](../examples/lines.byg) reads one `key=value` pair per line, skips malformed lines and returns all values for the requested key in order.
 
@@ -263,7 +270,7 @@ function finish(take number as Integer) returns Integer
 function main() returns Integer
     variable count = 41
     let updated = increment(change count)
-    require updated == count
+    require updated equals count
     return finish(take count)
 ```
 
@@ -275,8 +282,8 @@ The loop reads a snapshot. To change the original collection, use the index to w
 
 ```byg
 for index, ticket in tickets
-    if ticket.name == name
-        require ticket.admitted_at == 0 otherwise AlreadyCompleted
+    if ticket.name equals name
+        require ticket.admitted_at equals 0 otherwise AlreadyCompleted
         set tickets[index].scanned_by = scanner
         set tickets[index].request_id = request_id
         set tickets[index].admitted_at = now
@@ -308,7 +315,7 @@ Declare `needs input` on each caller before `fails`. For both capabilities, use 
 ```byg
 function expired(deadline as Integer) returns Bool
     needs clock
-    return unix_seconds() >= deadline
+    return unix_seconds() is at least deadline
 ```
 
 Declare `needs clock` before `fails` in every function that reads time or calls a function with this capability. A change to this declaration invalidates callers. Use `byg inspect effects expired examples/clock.byg --json` to see the requirement. Contracts must use a timestamp captured beforehand. The checker rejects an undeclared clock dependency or a clock read inside a contract with BYG2023.
@@ -320,7 +327,7 @@ Declare `needs clock` before `fails` in every function that reads time or calls 
 ```byg
 function check_stock(remaining as Integer) returns Integer
     fails NotAvailable
-    require remaining > 0 otherwise NotAvailable
+    require remaining is above 0 otherwise NotAvailable
     return remaining
 
 function main() returns Integer
@@ -369,7 +376,7 @@ For the fixture's schema, this is the whole handler in `handler.byg`. Byg suppli
 ```byg
 function get_ticket(request as GetTicketRequest) returns Ticket
     fails NotFound
-    require request.name == "tickets/seat-4" otherwise NotFound
+    require request.name equals "tickets/seat-4" otherwise NotFound
     return Ticket(name = request.name)
 ```
 
@@ -420,7 +427,7 @@ To check the handler without using Byg's client, run `cargo test --locked curl_o
 For a fixed collection, return the records in order. Save this example as `tickets.byg` alongside the ticket contract directory. Both operations use the same three tickets. Byg supplies the request and record types from Protobuf.
 
 ```byg
-function list_tickets() returns Array<Ticket, 3>
+function list_tickets() returns Array of Ticket length 3
     let first = Ticket(name = "tickets/seat-4")
     let second = Ticket(name = "tickets/seat-5")
     let third = Ticket(name = "tickets/seat-6")
@@ -429,7 +436,7 @@ function list_tickets() returns Array<Ticket, 3>
 function get_ticket(request as GetTicketRequest) returns Ticket
     fails NotFound
     for ticket in list_tickets()
-        if ticket.name == request.name
+        if ticket.name equals request.name
             return ticket
     fail NotFound
 ```

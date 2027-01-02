@@ -907,7 +907,10 @@ fn api_reference_matches_the_checked_binding_preview_and_omits_untrusted_comment
             let example = binding["arraySignatureExample"]
                 .as_str()
                 .expect("array signature");
-            assert_eq!(example, "function list_tickets() returns Array<Ticket, 1>");
+            assert_eq!(
+                example,
+                "function list_tickets() returns Array of Ticket length 1"
+            );
             assert!(text.contains(example));
             assert_eq!(
                 binding["pagination"],

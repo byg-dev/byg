@@ -1068,6 +1068,7 @@ function main() returns Text
 fn lists(harness: &Harness<'_>) {
     use super::lists;
     harness.verify(lists::EXAMPLE, "", 0, "South\n");
+    harness.verify(lists::PHRASES, "", 0, "42\n");
     harness.verify(lists::BRANCH, "", 0, "42\n");
     harness.verify(lists::RECORDS, "", 0, "42\n");
     harness.verify(lists::TEXT, "", 0, "1\n");

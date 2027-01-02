@@ -10,6 +10,14 @@ Business intent belongs to the author. A balanced entry can still credit the wro
 
 Readability is a condition for accepting syntax. Ask a reader unfamiliar with Byg to predict an ordinary operation's outcome from the source and its policies. If that requires reconstructing borrow lifetimes, scheduler internals or generated handlers, revise the design.
 
+## Readable collections and comparisons
+
+Write `List of Integer` for the type and `empty list of Integer` for a new value. Use `add value to kept` to update a named mutable list. The operation has the same ownership and snapshot rules as assigning the result of `append`. A saved copy keeps its previous elements. An immutable target or the wrong element type fails checking.
+
+Word comparisons use the existing precedence and type rules. For example, `if price is at least 10` accepts 10 and `if price is above 10` excludes it. The compiler recognizes these phrases only where the grammar permits them. Identifiers such as `above` and `empty` remain available.
+
+Old collection syntax remains readable by both compilers. The formatter migrates it after verifying that the program has the same syntax tree. The [bootstrap guide](../bootstrap/README.md#build-a-list-at-runtime) shows the supported forms.
+
 ## Design and build the full platform together
 
 The product includes the compiler, runtime, CLI, package manager, API and storage layers, observability, testing, documentation and deployment from the outset. Define their shared contracts together, implement in dependency order and continuously verify the interactions. A change to an effect declaration, for instance, can change package grants, lint findings, test eligibility, generated Markdown and deployment requirements.

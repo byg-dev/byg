@@ -2,32 +2,32 @@ record Reading
     label as Text
     value as Integer
 
-function above(readings as List<Reading>, limit as Integer) returns List<Text>
-    variable labels = List<Text>()
+function above(readings as List of Reading, limit as Integer) returns List of Text
+    variable labels = empty list of Text
     for reading in readings
-        if reading.value > limit
-            set labels = append(labels, reading.label)
+        if reading.value is above limit
+            add reading.label to labels
     return labels
 
 function main() returns Text
-    variable readings = List<Reading>()
-    set readings = append(readings, Reading(label = "North", value = 12))
-    set readings = append(readings, Reading(label = "South", value = 18))
-    set readings = append(readings, Reading(label = "East", value = 10))
+    variable readings = empty list of Reading
+    add Reading(label = "North", value = 12) to readings
+    add Reading(label = "South", value = 18) to readings
+    add Reading(label = "East", value = 10) to readings
     return join(above(readings, 15))
 
 function test_empty() returns Bool
-    let labels = above(List<Reading>(), 0)
-    return count(labels) == 0 and join(labels) == ""
+    let labels = above(empty list of Reading, 0)
+    return count(labels) equals 0 and join(labels) equals ""
 
 function test_snapshots() returns Bool
-    let first = append(List<Integer>(), 10)
+    let first = append(empty list of Integer, 10)
     let second = append(first, 20)
     let other = append(first, 30)
-    return count(first) == 1 and second[1] == 20 and other[1] == 30
+    return count(first) equals 1 and second[1] equals 20 and other[1] equals 30
 
 function test_iteration() returns Bool
-    variable values = append(List<Integer>(), 1)
+    variable values = append(empty list of Integer, 1)
     for index, value in values
-        set values = append(values, index + value + 1)
-    return count(values) == 2 and values[1] == 2
+        add index + value + 1 to values
+    return count(values) equals 2 and values[1] equals 2

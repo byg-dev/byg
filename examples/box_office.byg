@@ -3,14 +3,14 @@ record Ticket
     price as Integer
 
 record Order
-    tickets as Array<Ticket, 3>
+    tickets as Array of Ticket length 3
 
-function seats() returns Array<Ticket, 3>
+function seats() returns Array of Ticket length 3
     let floor = Ticket(section = "Floor", price = 12)
     let balcony = Ticket(section = "Balcony", price = 18)
     return [floor, floor, balcony]
 
-function total(tickets as Array<Ticket, 3>) returns Integer
+function total(tickets as Array of Ticket length 3) returns Integer
     variable amount = 0
     for ticket in tickets
         set amount = amount + ticket.price
@@ -18,11 +18,11 @@ function total(tickets as Array<Ticket, 3>) returns Integer
 
 function main() returns Integer
     let order = Order(tickets = seats())
-    require order.tickets[2].section == "Balcony"
+    require order.tickets[2].section equals "Balcony"
     return total(order.tickets)
 
 function test_upgrade() returns Bool
     variable tickets = seats()
     let original = tickets
     set tickets[0] = tickets[2]
-    return total(original) == 42 and total(tickets) == 48
+    return total(original) equals 42 and total(tickets) equals 48

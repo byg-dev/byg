@@ -370,7 +370,7 @@ impl<'src> Tokens<'src> {
             self.expect("of")?;
             Kind::EmptyList(Type::List(Box::new(self.element_type()?)))
         } else if word == "List" {
-            if !self.tokens.get(self.index + 1).is_some_and(|t| t.1 == "<") {
+            if self.tokens.get(self.index + 1).is_none_or(|t| t.1 != "<") {
                 return Err(
                     self.error("start a list with 'empty list of Integer' or another element type")
                 );

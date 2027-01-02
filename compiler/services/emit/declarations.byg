@@ -69,11 +69,11 @@ function declared_type(text as Text, start as Integer) returns ParsedType
     return ParsedType(kind = array_type(decimal(size), element_type(item.spelling)), end = end)
 
 record Bindings
-    names as Array<Text, 64>
-    values as Array<Text, 64>
-    types as Array<Text, 64>
-    mutable as Array<Bool, 64>
-    owned as Array<Bool, 64>
+    names as Array of Text length 64
+    values as Array of Text length 64
+    types as Array of Text length 64
+    mutable as Array of Bool length 64
+    owned as Array of Bool length 64
     size as Integer
 
 function lookup(bindings as Bindings, name as Text) returns Integer
@@ -164,17 +164,17 @@ function header(line as Line, layouts as Layouts) returns Header
 # Separate signatures from layouts and effects so each table fits the
 # same 1,024-slot record limit as user programs. Both use the same index.
 record Functions
-    names as Array<Text, 256>
-    inputs as Array<Text, 256>
-    outputs as Array<Text, 256>
+    names as Array of Text length 256
+    inputs as Array of Text length 256
+    outputs as Array of Text length 256
     size as Integer
     entry as Integer
     arity as Integer
 
 record Context
     layouts as Layouts
-    failures as Array<Text, 256>
-    capabilities as Array<Text, 256>
+    failures as Array of Text length 256
+    capabilities as Array of Text length 256
 
 function find_function(functions as Functions, name as Text) returns Integer
     variable index = 0
@@ -203,7 +203,7 @@ record FunctionSpan
 
 # Collect every signature before checking any call. A named module can be
 # compiled without main and linked into a separate verification harness.
-function declarations(source as Text, change spans as Array<FunctionSpan, 256>, change context as Context) returns Functions
+function declarations(source as Text, change spans as Array of FunctionSpan length 256, change context as Context) returns Functions
     fails InvalidInput
     variable names = repeat("", 256)
     variable inputs = repeat("", 256)
