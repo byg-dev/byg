@@ -1,5 +1,6 @@
 //! Compile a finite admission policy once. PostgreSQL owns serialization and
 //! durability. A scanner never supplies SQL, a decision, a tenant or an actor.
+use crate::cache::Cache;
 use crate::check::Graph;
 use crate::failure::Failure;
 use crate::interpreter::Interpreter;
@@ -33,6 +34,7 @@ pub struct Plan {
     #[serde(flatten)]
     pub binding: Declaration,
     pub decisions: Vec<Decision>,
+    pub reused: bool,
 }
 
 impl PartialEq for Plan {
@@ -49,6 +51,28 @@ pub struct Decision {
     pub used: bool,
     pub request: &'static str,
     pub action: String,
+}
+
+// Never trust the ordering or state labels of a cached table. Only store
+// actions, restore the inputs here and enforce the same rules on every hit.
+const INPUTS: [(bool, &str); 6] = [
+    (false, "Fresh"),
+    (false, "Retry"),
+    (false, "Changed"),
+    (true, "Fresh"),
+    (true, "Retry"),
+    (true, "Changed"),
+];
+
+fn allowed(used: bool, request: &str, action: &str) -> bool {
+    matches!(
+        (used, request, action),
+        (false, "Fresh", "Admit" | "NotAvailable")
+            | (true, "Fresh", "AlreadyCompleted" | "NotAvailable")
+            | (true, "Retry", "Replay")
+            | (false, "Retry", "Conflict")
+            | (_, "Changed", "InvalidInput")
+    )
 }
 
 impl Declaration {
@@ -161,40 +185,59 @@ impl Declaration {
         Ok(())
     }
 
-    pub fn verify(&self, p: &Program) -> Result<Plan> {
-        let mut interpreter = Interpreter::new(p);
-        let mut decisions = Vec::new();
-        for used in [false, true] {
-            for request in ["Fresh", "Retry", "Changed"] {
-                let action = interpreter.admission_outcome(used, request)?;
-                // Check the whole domain before publishing any type passes.
-                // Only these closed labels can reach the SQL template.
-                if !matches!(
-                    (used, request, action.as_str()),
-                    (false, "Fresh", "Admit" | "NotAvailable")
-                        | (true, "Fresh", "AlreadyCompleted" | "NotAvailable")
-                        | (true, "Retry", "Replay")
-                        | (false, "Retry", "Conflict")
-                        | (_, "Changed", "InvalidInput")
-                ) {
-                    return Err(self.error(
-                        "BYG6003",
-                        format!(
-                            "{} returned {action} for used={used}, request={request}",
-                            self.policy
-                        ),
-                    ));
-                }
-                decisions.push(Decision {
+    pub fn verify(&self, p: &Program, cache: &Cache, behavior: &str) -> Result<Plan> {
+        // The outcome fingerprint covers the generated match, the policy and
+        // every reachable helper, including imported definitions and layouts.
+        let key = cache.digest(&(self, behavior));
+        if let Some(data) = cache.read_blob("admission", &key)
+            && let Ok(actions) = serde_json::from_slice::<[String; INPUTS.len()]>(&data)
+            && INPUTS
+                .iter()
+                .zip(&actions)
+                .all(|(&(used, request), action)| allowed(used, request, action))
+        {
+            let decisions = INPUTS
+                .into_iter()
+                .zip(actions)
+                .map(|((used, request), action)| Decision {
                     used,
                     request,
                     action,
-                });
+                })
+                .collect();
+            return Ok(Plan {
+                binding: self.clone(),
+                decisions,
+                reused: true,
+            });
+        }
+        let mut interpreter = Interpreter::new(p);
+        let mut decisions = Vec::with_capacity(INPUTS.len());
+        for (used, request) in INPUTS {
+            let action = interpreter.admission_outcome(used, request)?;
+            if !allowed(used, request, &action) {
+                return Err(self.error(
+                    "BYG6003",
+                    format!(
+                        "{} returned {action} for used={used}, request={request}",
+                        self.policy
+                    ),
+                ));
             }
+            decisions.push(Decision {
+                used,
+                request,
+                action,
+            });
+        }
+        let actions = decisions.iter().map(|row| &row.action).collect::<Vec<_>>();
+        if let Ok(data) = serde_json::to_vec(&actions) {
+            cache.record_blob("admission", &key, &data);
         }
         Ok(Plan {
             binding: self.clone(),
             decisions,
+            reused: false,
         })
     }
 }
@@ -235,10 +278,15 @@ pub fn generate(path: &Path, graph: &Graph, check: bool, preview: bool) -> Resul
         (_, false) => "Up to date",
     };
     let mut text = format!(
-        "{status}  {}\nOffline · fresh test cluster only\n\n{} · {}",
+        "{status}  {}\nOffline · fresh test cluster only\n\n{} · {} · {}",
         dest.display(),
         plan.binding.resource,
-        plan.binding.policy
+        plan.binding.policy,
+        if plan.reused {
+            "decisions reused"
+        } else {
+            "decisions evaluated"
+        }
     );
     for row in &plan.decisions {
         use std::fmt::Write as _;

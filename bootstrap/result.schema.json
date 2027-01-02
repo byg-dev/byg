@@ -11,6 +11,7 @@
         "resource": {"type": "string", "pattern": "^[A-Z][a-z]{0,56}$"},
         "collection": {"type": "string", "pattern": "^[a-z]+$"},
         "policy": {"type": "string"},
+        "reused": {"type": "boolean"},
         "decisions": {
           "type": "array",
           "minItems": 6,

@@ -30,7 +30,9 @@ A matching receipt for an unused ticket would indicate inconsistent inputs. A mi
 
 ## What the compiler checks
 
-`byg check` interprets the policy for all six inputs, even on a warm cache. A fresh request can also fail with `NotAvailable` in either state. Every other cell must match the table. For example, removing the guard against an already used ticket fails with `BYG6003` before any SQL is written. The compiler cannot tell whether the business wanted to deny a fresh request.
+`byg check` verifies the policy for all six inputs. A fresh request can also fail with `NotAvailable` in either state. Every other cell must match the table. For example, removing the guard against an already used ticket fails with `BYG6003` before any SQL is written. The compiler cannot tell whether the business wanted to deny a fresh request.
+
+The compiler caches the six decisions after they all pass. It keys them by compiler, workspace, declaration and the policy's full dependency graph. A change to an unrelated function can reuse the table. A change to a helper the policy calls forces evaluation. Byg checks every cached action against its allowed outcomes. Run `byg cache status examples/admission --json` to see `result.admission.reused` without warming the cache. Live ticket state always comes from PostgreSQL.
 
 `byg postgres` writes `examples/admission/.byg/postgres/main.sql` locally. The script installs the schema, roles, decision rows and functions in one transaction on a **fresh disposable cluster only**. It is an installation script with cluster-wide role creation, unsuitable for an existing database or upgrades. The CLI never connects to a server. Use `--dry-run` to preview the decisions without writing and `--check` to reject missing or stale SQL. Add `--json` for the decision table under `result.admission`.
 

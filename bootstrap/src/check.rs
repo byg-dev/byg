@@ -903,7 +903,11 @@ fn analyze_group(
         ]);
     }
     if let Some(binding) = &p.admission {
-        graph.admission = Some(binding.verify(p).map_err(|e| vec![e])?);
+        let behavior = graph
+            .behavior
+            .get("outcome")
+            .ok_or_else(|| vec![binding.error("BYG9007", "missing generated admission binding")])?;
+        graph.admission = Some(binding.verify(p, cache, behavior).map_err(|e| vec![e])?);
     }
     passes.publish();
     Ok(graph)

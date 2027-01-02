@@ -57,7 +57,10 @@ fn admission_generation_tracks_checked_decisions_and_rejects_drift() {
     let original = fs::read_to_string(&sql).expect("generated SQL");
     assert!(!original.contains("{{"));
     assert!(original.contains("gate.admit_ticket"));
-    assert_eq!(invoke(d, &check, 0)["result"]["admission"], *plan);
+    assert_eq!(
+        invoke(d, &check, 0)["result"]["admission"]["decisions"],
+        plan["decisions"]
+    );
     assert_eq!(
         invoke(d, &["postgres", "main.byg"], 0)["result"]["changed"],
         false
@@ -104,6 +107,66 @@ fn admission_generation_tracks_checked_decisions_and_rejects_drift() {
 }
 
 #[test]
+fn admission_cache_follows_the_policy_and_all_reachable_helpers() {
+    let policy = POLICY.replace("require used == false", "require can_enter(used)");
+    let dir = case(&policy);
+    let d = dir.path();
+    let helpers = d.join("helpers.byg");
+    let edit = |condition: &str, unrelated: i32| {
+        fs::write(&helpers, format!(
+            "function can_enter(used as Bool) returns Bool\n    return unused(used)\n\nfunction unused(used as Bool) returns Bool\n    return {condition}\n\nfunction price() returns Integer\n    return {unrelated}\n"
+        )).expect("helpers");
+    };
+    let check = || invoke(d, &["check", "."], 0)["result"]["admission"].clone();
+    let preview = || invoke(d, &["cache", "status", "."], 0)["result"]["admission"].clone();
+    edit("used == false", 1);
+    assert_eq!(preview()["reused"], false);
+    assert_eq!(check()["reused"], false);
+    assert_eq!(check()["reused"], true);
+    edit("used == false", 2);
+    assert_eq!(preview()["reused"], true);
+    assert_eq!(
+        invoke(d, &["postgres", "."], 0)["result"]["admission"]["reused"],
+        true
+    );
+
+    let first = |path: &std::path::Path| {
+        fs::read_dir(path)
+            .expect("cache")
+            .next()
+            .expect("entry")
+            .expect("read")
+            .path()
+    };
+    let version = first(&d.join(".cache/byg/bootstrap"));
+    let tables = version.join("admission");
+    fs::write(first(&tables), b"truncated").expect("damage cached decisions");
+    assert_eq!(preview()["reused"], false);
+    assert_eq!(check()["reused"], false);
+    assert_eq!(check()["reused"], true);
+
+    // This indirect body edit changes no signatures. Replaying a previous
+    // success here would allow the provider to ship an invalid decision.
+    edit("true", 2);
+    for _ in 0..2 {
+        assert_eq!(
+            invoke(d, &["postgres", ".", "--check"], 1)["diagnostics"][0]["id"],
+            "BYG6003"
+        );
+    }
+    assert_eq!(fs::read_dir(&tables).expect("cache").count(), 1);
+    edit("used == false", 3);
+    assert_eq!(check()["reused"], true);
+    fs::write(
+        d.join("main.byg"),
+        policy.replace("Ticket from tickets", "Pass from passes"),
+    )
+    .expect("new binding");
+    assert_eq!(check()["reused"], false);
+    assert_eq!(check()["resource"], "Pass");
+}
+
+#[test]
 fn admission_rejects_invalid_bindings_and_unsafe_decisions_before_codegen() {
     for (bad, expected) in [
         (POLICY.replace("from tickets", "from passes"), "BYG6001"),
@@ -113,6 +176,18 @@ fn admission_rejects_invalid_bindings_and_unsafe_decisions_before_codegen() {
         ),
         (POLICY.replace("using decide", "using absent"), "BYG6002"),
         (POLICY.replace("used as Bool", "used as Integer"), "BYG6002"),
+        (
+            POLICY.replace("    fails", "    needs clock\n    fails"),
+            "BYG6002",
+        ),
+        (
+            POLICY.replace("AlreadyCompleted", "ServiceUnavailable"),
+            "BYG6002",
+        ),
+        (
+            POLICY.replace("used as Bool", "change used as Bool"),
+            "BYG6002",
+        ),
         (
             format!("{POLICY}\nfunction main() returns Bool\n    return true\n"),
             "BYG6002",

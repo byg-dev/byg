@@ -90,9 +90,19 @@ pub fn report(cache: &Cache, files: &[PathBuf], p: &Program, graph: &Graph) -> V
             text.push_str(&format!(" · changed inputs for {names}"));
         }
     }
-    json!({
-        "text":text,"available":available,"hasBaseline":previous.is_some(),
+    let mut result = json!({
+        "available":available,"hasBaseline":previous.is_some(),
         "types":{"checked":graph.checked,"reused":graph.reused},
         "tests":{"wouldRun":run,"wouldReuse":reuse},
-    })
+    });
+    if let Some(plan) = &graph.admission {
+        let status = if plan.reused { "reused" } else { "evaluated" };
+        text.push_str(&format!(
+            "\nAdmission   {} · six decisions {status}",
+            plan.binding.policy
+        ));
+        result["admission"] = json!(plan);
+    }
+    result["text"] = text.into();
+    result
 }
