@@ -2,7 +2,7 @@
 //! Byg modules, then check the resulting executables against separate oracles.
 use super::invoke;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[test]
@@ -28,16 +28,19 @@ fn native_bootstrap_handoff() {
         }
     }
     let built = invoke(d, &["build", "services/emit", "--release"], 0);
-    let emitter = d.join(built["result"]["artifact"].as_str().expect("path"));
+    let seed = d.join(built["result"]["artifact"].as_str().expect("path"));
+    let emitter = rebuild_emitter(d, &compiler, &seed);
 
     let harness = Harness {
         workspace: d,
+        seed: &seed,
         emitter: &emitter,
     };
-    rebuild_emitter(&harness, &compiler);
     arithmetic_cases(&harness);
-    rejected_inputs(&emitter);
-    compiler_limits(&emitter);
+    for binary in [&seed, &emitter] {
+        rejected_inputs(binary);
+        compiler_limits(binary);
+    }
     control_flow(&harness);
     utf8_transitions(&harness);
     compiler_precedence(&harness);
@@ -56,11 +59,11 @@ fn native_bootstrap_handoff() {
 
 // The complete compiler exceeds the reference interpreter's step budget.
 // Check the fixed point, then exercise the rebuilt compiler independently.
-fn rebuild_emitter(harness: &Harness<'_>, compiler: &Path) {
-    let dir = harness.workspace.join("rebuild");
+fn rebuild_emitter(workspace: &Path, compiler: &Path, seed: &Path) -> PathBuf {
+    let dir = workspace.join("rebuild");
     let result = Command::new("sh")
         .arg(compiler.join("rebuild.sh"))
-        .arg(harness.emitter)
+        .arg(seed)
         .arg(&dir)
         .output()
         .expect("run rebuild");
@@ -71,22 +74,12 @@ fn rebuild_emitter(harness: &Harness<'_>, compiler: &Path) {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr),
     );
-    let rebuilt = dir.join("emitter");
-    let second = Harness {
-        workspace: harness.workspace,
-        emitter: &rebuilt,
-    };
-    second.verify(
-        include_str!("../../../examples/availability.byg"),
-        "",
-        0,
-        "Sold out\n",
-    );
-    reject_module(&rebuilt, "function main() returns Integer\n    return true");
+    dir.join("emitter")
 }
 
 struct Harness<'a> {
     workspace: &'a Path,
+    seed: &'a Path,
     emitter: &'a Path,
 }
 impl Harness<'_> {
@@ -107,8 +100,17 @@ impl Harness<'_> {
             .output()
             .expect("emit IR");
         assert!(emitted.status.success(), "{source}\n{:?}", emitted.status);
-        let seed = invoke(d, &["interpret", "services/emit", "--", source], 0);
-        let reference = seed["result"]["value"].as_str().expect("IR");
+        let original = Command::new(self.seed)
+            .arg(source)
+            .output()
+            .expect("emit IR with seed-built compiler");
+        assert!(original.status.success(), "{}", original.status);
+        assert!(
+            emitted.stdout == original.stdout,
+            "rebuild mismatch for {source}"
+        );
+        let interpreted = invoke(d, &["interpret", "services/emit", "--", source], 0);
+        let reference = interpreted["result"]["value"].as_str().expect("IR");
         assert_eq!(emitted.stdout, format!("{reference}\n").as_bytes());
         let mut bytes = emitted.stdout;
         bytes.extend_from_slice(driver.as_bytes());
