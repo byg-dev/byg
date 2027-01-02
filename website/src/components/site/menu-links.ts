@@ -2,10 +2,12 @@ import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
   faBookOpen,
   faCodeBranch,
+  faEye,
   faFileLines,
   faListCheck,
   faMap,
   faRobot,
+  faTableColumns,
   faTerminal,
   faTextSize,
 } from "@fortawesome/pro-regular-svg-icons";
@@ -14,6 +16,8 @@ export const menuIcons = {
   agents: faRobot,
   reads: faTextSize,
   edits: faCodeBranch,
+  vision: faEye,
+  compare: faTableColumns,
   status: faListCheck,
   guide: faBookOpen,
   cli: faTerminal,

@@ -34,6 +34,14 @@
         "title": "Cambios pequeños",
         "body": "Mira qué pruebas repetir"
       },
+      "vision": {
+        "title": "Nuestra visión",
+        "body": "Para qué existe Byg"
+      },
+      "compare": {
+        "title": "Comparación",
+        "body": "Byg junto a otros cuatro lenguajes"
+      },
       "status": {
         "title": "En qué punto está",
         "body": "Lo que funciona y lo que viene"
@@ -103,6 +111,45 @@
     "title": "Código abierto.",
     "body": "Se desarrolla en público con la licencia Apache 2.0.",
     "link": "Ver el código"
+  },
+  "vision": {
+    "title": "Nuestra visión",
+    "lead": "Los agentes escribirán la mayor parte del código. Las personas seguirán decidiendo qué debe hacer.",
+    "items": {
+      "read": {
+        "title": "Código que puedes comprobar",
+        "body": "Lee una regla y entiende qué hace, aunque la haya escrito un agente."
+      },
+      "platform": {
+        "title": "Una sola plataforma",
+        "body": "Lenguaje, API, almacenamiento, pruebas y despliegue, diseñados en conjunto."
+      },
+      "honest": {
+        "title": "Respuestas honestas",
+        "body": "Byg debe decirte qué ha comprobado y qué no."
+      }
+    },
+    "link": "Leer el diseño completo"
+  },
+  "compare": {
+    "title": "Byg frente a otros lenguajes.",
+    "body": "Todos estos lenguajes hacen algo bien. Esto es lo que ofrecen el lenguaje y sus herramientas oficiales, sin añadir bibliotecas.",
+    "feature": "Función",
+    "answers": {
+      "yes": "Sí",
+      "partly": "En parte",
+      "no": "No"
+    },
+    "items": {
+      "native": "Compila a un programa nativo",
+      "memory": "Funciona sin recolector de basura",
+      "contracts": "Reglas antes y después de ejecutar una función",
+      "cases": "No compila si olvidas un caso",
+      "json": "Errores del compilador en JSON",
+      "affected": "Indica las pruebas afectadas por un cambio",
+      "production": "Listo para producción"
+    },
+    "note": "Comprobado el 2 de enero de 2027 en la documentación oficial de cada lenguaje."
   },
   "status": {
     "title": "En qué punto está.",

@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 
 import samples from "@/content/samples.json";
 import { localeNames, locales, type Locale } from "@/i18n/config";
-import { FAQ_ITEMS, RESERVATION_SOURCE, STAGES, STATUS_ITEMS } from "@/lib/content";
+import { COMPARE_ITEMS, FAQ_ITEMS, LANGUAGES, RESERVATION_SOURCE, STAGES, STATUS_ITEMS, VISION_ITEMS } from "@/lib/content";
 import {
   absoluteUrl,
   CLI_URL,
@@ -25,7 +25,7 @@ function fence(language: string, code: string): string {
 
 /** The home page as Markdown, built from the same text the page shows. */
 export async function homeMarkdown(locale: Locale): Promise<string> {
-  const [meta, hero, agents, reads, native, tests, edits, open, status, start, faq, footer, markdown] = await Promise.all([
+  const [meta, hero, agents, reads, native, tests, edits, open, vision, compare, status, start, faq, footer, markdown] = await Promise.all([
     getTranslations({ locale, namespace: "meta" }),
     getTranslations({ locale, namespace: "hero" }),
     getTranslations({ locale, namespace: "agents" }),
@@ -34,6 +34,8 @@ export async function homeMarkdown(locale: Locale): Promise<string> {
     getTranslations({ locale, namespace: "tests" }),
     getTranslations({ locale, namespace: "edits" }),
     getTranslations({ locale, namespace: "open" }),
+    getTranslations({ locale, namespace: "vision" }),
+    getTranslations({ locale, namespace: "compare" }),
     getTranslations({ locale, namespace: "status" }),
     getTranslations({ locale, namespace: "start" }),
     getTranslations({ locale, namespace: "faq" }),
@@ -73,6 +75,22 @@ export async function homeMarkdown(locale: Locale): Promise<string> {
 
     `## ${open("title")}`,
     open("body"),
+
+    `## ${vision("title")}`,
+    vision("lead"),
+    VISION_ITEMS.map((item) => `- **${vision(`items.${item}.title`)}**: ${vision(`items.${item}.body`)}`).join("\n"),
+
+    `## ${compare("title")}`,
+    compare("body"),
+    [
+      `| ${[compare("feature"), ...LANGUAGES].join(" | ")} |`,
+      `| ${[compare("feature"), ...LANGUAGES].map(() => "---").join(" | ")} |`,
+      ...COMPARE_ITEMS.map(
+        ({ id, answers }) =>
+          `| ${[compare(`items.${id}`), ...answers.map((answer) => compare(`answers.${answer}`))].join(" | ")} |`,
+      ),
+    ].join("\n"),
+    compare("note"),
 
     `## ${status("title")}`,
     status("body"),

@@ -34,6 +34,14 @@
         "title": "Små ændringer",
         "body": "Se, hvilke tests du skal køre igen"
       },
+      "vision": {
+        "title": "Vores vision",
+        "body": "Det vil vi med Byg"
+      },
+      "compare": {
+        "title": "Sammenligning",
+        "body": "Byg ved siden af fire andre sprog"
+      },
       "status": {
         "title": "Så langt er vi",
         "body": "Hvad der virker, og hvad der kommer"
@@ -103,6 +111,45 @@
     "title": "Åben kildekode.",
     "body": "Udvikles offentligt under Apache 2.0-licensen.",
     "link": "Se koden"
+  },
+  "vision": {
+    "title": "Vores vision",
+    "lead": "Agenter kommer til at skrive det meste af koden. Mennesker bestemmer stadig, hvad den skal gøre.",
+    "items": {
+      "read": {
+        "title": "Kode, mennesker kan tjekke",
+        "body": "Læs en regel, og forstå, hvad den gør, også når en agent har skrevet den."
+      },
+      "platform": {
+        "title": "Én platform",
+        "body": "Sprog, API’er, lagring, tests og udrulning, der er tænkt sammen."
+      },
+      "honest": {
+        "title": "Ærlige svar",
+        "body": "Byg skal fortælle dig, hvad det har tjekket, og hvad det ikke har."
+      }
+    },
+    "link": "Læs hele designet"
+  },
+  "compare": {
+    "title": "Sådan klarer Byg sig.",
+    "body": "Alle sprogene her er gode til noget. Det her får du med sproget og dets officielle værktøjer uden ekstra biblioteker.",
+    "feature": "Funktion",
+    "answers": {
+      "yes": "Ja",
+      "partly": "Delvist",
+      "no": "Nej"
+    },
+    "items": {
+      "native": "Kompilerer til et program i maskinkode",
+      "memory": "Kører uden garbage collector",
+      "contracts": "Regler før og efter en funktion kører",
+      "cases": "Kompilerer ikke, hvis du glemmer et tilfælde",
+      "json": "Compilerfejl som JSON",
+      "affected": "Nævner de tests, en ændring rammer",
+      "production": "Klar til produktion"
+    },
+    "note": "Tjekket 2. januar 2027 i sprogenes officielle dokumentation."
   },
   "status": {
     "title": "Så langt er vi.",

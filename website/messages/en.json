@@ -34,6 +34,14 @@
         "title": "Small edits",
         "body": "See which tests to run again"
       },
+      "vision": {
+        "title": "Our vision",
+        "body": "What Byg is for"
+      },
+      "compare": {
+        "title": "How it compares",
+        "body": "Byg beside four other languages"
+      },
       "status": {
         "title": "Where it stands",
         "body": "What works and what’s next"
@@ -103,6 +111,45 @@
     "title": "Open source.",
     "body": "Built in public under the Apache 2.0 license.",
     "link": "See the code"
+  },
+  "vision": {
+    "title": "Our vision",
+    "lead": "Agents will write most of the code. People still decide what it should do.",
+    "items": {
+      "read": {
+        "title": "Code people can check",
+        "body": "Read a rule and know what it does, even when an agent wrote it."
+      },
+      "platform": {
+        "title": "One platform",
+        "body": "Language, APIs, storage, tests and deployment, designed together."
+      },
+      "honest": {
+        "title": "Honest answers",
+        "body": "Byg should tell you what it has checked, and what it hasn’t."
+      }
+    },
+    "link": "Read the full design"
+  },
+  "compare": {
+    "title": "How Byg compares.",
+    "body": "Every language here does something well. This is what you get from the language and its official tools, without adding libraries.",
+    "feature": "Feature",
+    "answers": {
+      "yes": "Yes",
+      "partly": "Partly",
+      "no": "No"
+    },
+    "items": {
+      "native": "Compiles to a native program",
+      "memory": "Runs without a garbage collector",
+      "contracts": "Rules before and after a function runs",
+      "cases": "Won’t compile if you forget a case",
+      "json": "Compiler errors as JSON",
+      "affected": "Names the tests an edit affects",
+      "production": "Ready for production"
+    },
+    "note": "Checked January 2, 2027, against each language’s official documentation."
   },
   "status": {
     "title": "Where it stands.",

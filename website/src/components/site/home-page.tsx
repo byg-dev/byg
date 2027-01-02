@@ -12,11 +12,12 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import samples from "@/content/samples.json";
 import type { Locale } from "@/i18n/config";
-import { FAQ_ITEMS } from "@/lib/content";
-import { DOCS_URL, GITHUB_URL, INSTALL_COMMANDS, ROADMAP_URL } from "@/lib/site";
+import { FAQ_ITEMS, VISION_ITEMS } from "@/lib/content";
+import { DOCS_URL, GITHUB_URL, INSTALL_COMMANDS, ROADMAP_URL, SPECIFICATION_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { AffectedGraph } from "./affected-graph";
 import { CodeWell, Prompt } from "./code";
+import { CompareMatrix } from "./compare-matrix";
 import { CopyButton } from "./copy-button";
 import { Icon } from "./icon";
 import { JsonLd } from "./json-ld";
@@ -43,6 +44,8 @@ export function HomePage({ locale }: { locale: Locale }) {
         <SmallEdits />
         <OpenSource />
       </div>
+      <Vision />
+      <Compare />
       <Status />
       <Start />
       <Faq />
@@ -185,6 +188,42 @@ function OpenSource() {
         </TextLink>
         <Icon icon={faGithub} className="size-16" />
       </div>
+    </Surface>
+  );
+}
+
+function Vision() {
+  const t = useTranslations("vision");
+  return (
+    <Surface aria-labelledby="vision">
+      <h2 id="vision" className="text-base font-semibold text-brand-text">
+        {t("title")}
+      </h2>
+      <p className="mt-4 max-w-4xl text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-5xl sm:leading-[1.1]">
+        {t("lead")}
+      </p>
+      <ul className="mt-10 grid gap-6 border-t pt-8 sm:mt-14 md:grid-cols-3 md:gap-10">
+        {VISION_ITEMS.map((item) => (
+          <li key={item}>
+            <h3 className="font-semibold">{t(`items.${item}.title`)}</h3>
+            <p className="mt-2 leading-relaxed text-pretty text-muted-foreground">{t(`items.${item}.body`)}</p>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-8">
+        <TextLink href={SPECIFICATION_URL}>{t("link")}</TextLink>
+      </div>
+    </Surface>
+  );
+}
+
+function Compare() {
+  const t = useTranslations("compare");
+  return (
+    <Surface aria-labelledby="compare">
+      <SurfaceHeading id="compare" title={t("title")} body={t("body")} />
+      <CompareMatrix />
+      <p className="mt-6 text-sm text-muted-foreground">{t("note")}</p>
     </Surface>
   );
 }
