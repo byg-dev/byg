@@ -186,14 +186,21 @@ pub fn output(path: &Path, kind: &str) -> Result<PathBuf> {
     }
     Ok(dir)
 }
-pub(crate) fn update(path: &Path, text: &str, check: bool) -> Result<Value> {
+pub(crate) fn needs_update(path: &Path, text: &str) -> Result<bool> {
     if path.is_symlink() {
         return Err(Diagnostic::new(
             "BYG4004",
             "refusing to overwrite a symbolic link",
         ));
     }
-    if fs::read_to_string(path).ok().as_deref() == Some(text) {
+    match fs::read(path) {
+        Ok(bytes) => Ok(bytes != text.as_bytes()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e.into()),
+    }
+}
+pub(crate) fn update(path: &Path, text: &str, check: bool) -> Result<Value> {
+    if !needs_update(path, text)? {
         return Ok(json!({"artifact":path,"changed":false}));
     }
     if check {

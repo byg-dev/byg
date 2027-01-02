@@ -22,6 +22,7 @@ A diagnostic carries a stable reason, an actionable explanation, expected and ob
 | Proposed invocation | Answer |
 | --- | --- |
 | `byg check --json` | Which declarations passed, which failed and which required checks remain unresolved? Include the [AIP report](API_CONFORMANCE.md) for APIs. |
+| `byg postgres examples/admission --dry-run --json` | Which resource, policy and six decisions would the compiler install? Report the local artifact path and whether its contents would change. Generation is offline. |
 | `byg inspect symbol Ticket` | Where is this defined, what does it mean and which schema supplied it? |
 | `byg inspect callers check_in` | Which definitions call this operation, and where? |
 | `byg inspect dependencies check_in` | Which definitions, generated inputs, providers and policies does it depend on? |

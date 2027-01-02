@@ -95,6 +95,16 @@ impl<'a> Interpreter<'a> {
         self.invoke("valid_resource_id", &[Value::Text(id.into())])
             .map(|value| value.scalar() == 1)
     }
+    pub fn admission_outcome(&mut self, used: bool, history: &str) -> Result<String> {
+        let args = [
+            Value::Scalar(i64::from(used)),
+            Value::Variant(history.into(), None),
+        ];
+        match self.invoke("outcome", &args)? {
+            Value::Text(action) => Ok(action.to_string()),
+            _ => Err(Diagnostic::new("BYG9007", "invalid admission binding")),
+        }
+    }
     pub fn matches_resource(&mut self, name: &str, shape: &str) -> Result<bool> {
         self.invoke(
             "matches_resource",

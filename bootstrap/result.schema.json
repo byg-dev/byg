@@ -4,6 +4,30 @@
   "type": "object",
   "required": ["schemaVersion", "command", "scope", "ok", "exitCode", "diagnostics", "result"],
   "$defs": {
+    "admission": {
+      "type": "object",
+      "required": ["resource", "collection", "policy", "decisions"],
+      "properties": {
+        "resource": {"type": "string", "pattern": "^[A-Z][a-z]{0,56}$"},
+        "collection": {"type": "string", "pattern": "^[a-z]+$"},
+        "policy": {"type": "string"},
+        "decisions": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["used", "request", "action"],
+            "properties": {
+              "used": {"type": "boolean"},
+              "request": {"enum": ["Fresh", "Retry", "Changed"]},
+              "action": {"enum": ["Admit", "Replay", "InvalidInput", "AlreadyCompleted", "Conflict", "NotAvailable"]}
+            }
+          }
+        }
+      }
+    },
     "handler": {
       "type": ["object", "null"],
       "required": ["records", "signature"],
@@ -76,6 +100,7 @@
     "result": {
       "type": ["object", "null"],
       "properties": {
+        "admission": {"$ref": "#/$defs/admission"},
         "handler": {"$ref": "#/$defs/handler"},
         "transport": {"$ref": "#/$defs/transport"}
       }

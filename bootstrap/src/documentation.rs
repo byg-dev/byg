@@ -50,6 +50,20 @@ pub fn render(p: &Program, g: &Graph) -> String {
     let mut text = String::from(
         "# Byg functions\n\nGenerated from checked declarations. Test links describe possible calls. Run `byg test` to verify behavior.\n",
     );
+    if let Some(plan) = &g.admission {
+        let binding = &plan.binding;
+        writeln!(
+            text,
+            "\n## Admit {} once\n\nCollection `{}` · policy [`{}`](#{})\n",
+            binding.resource, binding.collection, binding.policy, binding.policy
+        )
+        .expect("write string");
+        text.push_str("The PostgreSQL binding locks one resource and commits the receipt, audit record and outbox event together. A replay requires the same tenant, scanner, resource and request ID. This table describes the checked policy. Database execution requires separate verification.\n\n| Used | Request | Decision |\n| --- | --- | --- |\n");
+        for row in &plan.decisions {
+            writeln!(text, "| {} | {} | {} |", row.used, row.request, row.action)
+                .expect("write string");
+        }
+    }
     let mut tests: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for test in p.functions.keys().filter(|n| n.starts_with("test_")) {
         for name in g.reachable(test) {

@@ -1,4 +1,4 @@
-//! Compare verified snapshots without evaluating user code or exposing literals.
+//! Compare verified snapshots without running executables or exposing literals.
 use crate::check::Graph;
 use crate::model::{Program, Result};
 use serde::Serialize;
@@ -39,6 +39,15 @@ pub fn compare(before: &Snapshot, after: &Snapshot) -> Result<Value> {
         .collect::<BTreeSet<_>>();
     let mut changes = Vec::new();
     let mut review = Vec::new();
+    if before.graph.admission != after.graph.admission {
+        changes.push(Change {
+            name: "admit".into(),
+            aspect: "admission",
+        });
+        if before.graph.admission.is_some() {
+            review.push("admit");
+        }
+    }
     for name in names {
         if crate::cancelled() {
             return Err(crate::model::Diagnostic::new("BYG9006", "cancelled"));

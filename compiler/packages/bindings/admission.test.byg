@@ -1,0 +1,8 @@
+function test_admission_failure() returns Bool
+    return admission_failure("Conflict") == "        Conflict\n            return \"Conflict\"\n"
+
+function test_admission_policy_reference() returns Bool
+    let errors = admission_failure("InvalidInput")
+    let a = admission_binding("decide", errors)
+    let b = admission_binding("check_entry", errors)
+    return byte_count(b) == byte_count(a) + 5

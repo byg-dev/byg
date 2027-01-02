@@ -147,6 +147,15 @@ pub fn guidance(id: &str) -> Option<&'static str> {
         "BYG5203" => {
             "Annotate the Get request name with google.api.field_behavior = REQUIRED (AIP-203)."
         }
+        "BYG6001" => {
+            "Declare one admission per entry point, for example 'admit Ticket from tickets once using decide'. Use a single-word resource and its plural collection."
+        }
+        "BYG6002" => {
+            "Use a pure function taking Bool and Request by read and returning Admission. Declare its typed failures. Byg supplies Request, Admission, outcome, admission_rows and main."
+        }
+        "BYG6003" => {
+            "Admit only a fresh unused resource. Replay only the original request for a used resource. Reject changed intent and inconsistent history."
+        }
         "BYG9001" => "Check that the requested file or directory exists and is accessible.",
         "BYG9002" => {
             "Check for nonterminating loops and reduce the evaluation depth or number of steps."

@@ -118,6 +118,12 @@ impl Program {
             } else {
                 modules.standard(&module)?
             };
+            if let Some(binding) = &library.admission {
+                return Err(vec![binding.error(
+                    "BYG2025",
+                    format!("{module} has an admission entry point"),
+                )]);
+            }
             if library.functions.contains_key("main") {
                 return Err(vec![
                     Diagnostic::new("BYG2025", format!("{module} has an entry point"))

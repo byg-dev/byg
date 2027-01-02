@@ -1,19 +1,23 @@
 -- Install only in a fresh test cluster. The function owner cannot log in.
+BEGIN;
 CREATE ROLE gate_owner NOLOGIN;
 CREATE ROLE gate_client NOLOGIN;
 CREATE SCHEMA gate AUTHORIZATION gate_owner;
-SET ROLE gate_owner;
-SET search_path = gate, pg_catalog;
+SET LOCAL ROLE gate_owner;
+SET LOCAL search_path = gate, pg_catalog;
 
 CREATE TYPE history AS ENUM ('Fresh', 'Retry', 'Changed');
 CREATE TYPE decision AS ENUM ('Admit', 'Replay', 'InvalidInput', 'AlreadyCompleted', 'Conflict',
-                              'NotAuthorized', 'NotFound');
+                              'NotAuthorized', 'NotFound', 'NotAvailable');
 CREATE TABLE policy (
     used boolean NOT NULL,
     request history NOT NULL,
     action decision NOT NULL,
     PRIMARY KEY (used, request)
 );
+
+INSERT INTO policy (used, request, action) VALUES
+{{decisions}};
 
 CREATE TABLE scanner (
     uid uuid PRIMARY KEY,
@@ -22,22 +26,22 @@ CREATE TABLE scanner (
     enabled boolean NOT NULL DEFAULT true,
     UNIQUE (tenant_uid, uid)
 );
-CREATE TABLE ticket (
+CREATE TABLE "{{resource}}" (
     uid uuid PRIMARY KEY,
     tenant_uid uuid NOT NULL,
-    ticket_id text NOT NULL,
+    {{resource}}_id text NOT NULL,
     UNIQUE (tenant_uid, uid),
-    UNIQUE (tenant_uid, ticket_id)
+    UNIQUE (tenant_uid, {{resource}}_id)
 );
 
 -- Existence of this immutable receipt is the authoritative admission state.
 CREATE TABLE admission (
-    ticket_uid uuid PRIMARY KEY,
+    {{resource}}_uid uuid PRIMARY KEY,
     tenant_uid uuid NOT NULL,
     scanner_uid uuid NOT NULL,
     request_id uuid,
     admit_time timestamptz NOT NULL DEFAULT clock_timestamp(),
-    FOREIGN KEY (tenant_uid, ticket_uid) REFERENCES ticket (tenant_uid, uid),
+    FOREIGN KEY (tenant_uid, {{resource}}_uid) REFERENCES "{{resource}}" (tenant_uid, uid),
     FOREIGN KEY (tenant_uid, scanner_uid) REFERENCES scanner (tenant_uid, uid),
     UNIQUE (tenant_uid, request_id)
 );
@@ -46,20 +50,20 @@ CREATE INDEX admission_scanner_idx ON admission (tenant_uid, scanner_uid);
 -- These relations describe one specific action. The receipt carries its
 -- actor, resource, time and request identity without duplicating personal data.
 CREATE TABLE admission_audit (
-    ticket_uid uuid PRIMARY KEY REFERENCES admission,
+    {{resource}}_uid uuid PRIMARY KEY REFERENCES admission,
     create_time timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE TABLE admission_outbox (
     uid uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    ticket_uid uuid NOT NULL UNIQUE REFERENCES admission,
+    {{resource}}_uid uuid NOT NULL UNIQUE REFERENCES admission,
     create_time timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE TABLE entrance_projection (
     event_uid uuid PRIMARY KEY REFERENCES admission_outbox,
-    ticket_uid uuid NOT NULL UNIQUE REFERENCES admission
+    {{resource}}_uid uuid NOT NULL UNIQUE REFERENCES admission
 );
 
-CREATE FUNCTION admit_ticket(resource_name text, request_id_text text DEFAULT NULL,
+CREATE FUNCTION gate.admit_{{resource}}(resource_name text, request_id_text text DEFAULT NULL,
                              validate_only boolean DEFAULT false)
 RETURNS TABLE (outcome decision, admit_time timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, gate, pg_temp AS $$
@@ -77,7 +81,7 @@ BEGIN
         RETURN QUERY SELECT 'NotAuthorized'::decision, NULL::timestamptz;
         RETURN;
     END IF;
-    IF resource_name IS NULL OR resource_name COLLATE "C" !~ '^tickets/[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+    IF resource_name IS NULL OR resource_name COLLATE "C" !~ '^{{collection}}/[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
        OR validate_only IS NULL OR (request_id_text IS NOT NULL AND request_id_text COLLATE "C"
        !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') THEN
         RETURN QUERY SELECT 'InvalidInput'::decision, NULL::timestamptz;
@@ -88,23 +92,23 @@ BEGIN
         RAISE EXCEPTION 'Admission requires read committed isolation';
     END IF;
 
-    -- Serialize only this ticket. Read the receipt in a new statement after
+    -- Serialize only this resource. Read the receipt in a new statement after
     -- acquiring the lock so a waiter sees the preceding transaction's commit.
-    SELECT uid INTO target FROM ticket
-    WHERE tenant_uid = actor.tenant_uid AND ticket_id = split_part(resource_name, '/', 2)
+    SELECT uid INTO target FROM "{{resource}}"
+    WHERE tenant_uid = actor.tenant_uid AND {{resource}}_id = split_part(resource_name, '/', 2)
     FOR UPDATE;
     IF NOT FOUND THEN
         RETURN QUERY SELECT 'NotFound'::decision, NULL::timestamptz;
         RETURN;
     END IF;
 
-    SELECT EXISTS (SELECT FROM admission WHERE ticket_uid = target) INTO already_used;
+    SELECT EXISTS (SELECT FROM admission WHERE {{resource}}_uid = target) INTO already_used;
     FOR pass IN 1..2 LOOP
         SELECT * INTO previous FROM admission
         WHERE tenant_uid = actor.tenant_uid AND request_id = key;
         prior := CASE
             WHEN NOT FOUND THEN 'Fresh'::history
-            WHEN previous.ticket_uid = target AND previous.scanner_uid = actor.uid THEN 'Retry'::history
+            WHEN previous.{{resource}}_uid = target AND previous.scanner_uid = actor.uid THEN 'Retry'::history
             ELSE 'Changed'::history
         END;
         SELECT p.action INTO STRICT action FROM policy p
@@ -124,17 +128,17 @@ BEGIN
         END IF;
 
         BEGIN
-            INSERT INTO admission (ticket_uid, tenant_uid, scanner_uid, request_id)
+            INSERT INTO admission ({{resource}}_uid, tenant_uid, scanner_uid, request_id)
             VALUES (target, actor.tenant_uid, actor.uid, key)
             ON CONFLICT (tenant_uid, request_id) DO NOTHING
             RETURNING admission.admit_time INTO admit_time;
             IF NOT FOUND THEN
-                -- Another ticket won this request ID. Reclassify its immutable
+                -- Another resource won this request ID. Reclassify its immutable
                 -- receipt against our intent under a fresh statement snapshot.
                 CONTINUE;
             END IF;
-            INSERT INTO admission_audit (ticket_uid) VALUES (target);
-            INSERT INTO admission_outbox (ticket_uid) VALUES (target);
+            INSERT INTO admission_audit ({{resource}}_uid) VALUES (target);
+            INSERT INTO admission_outbox ({{resource}}_uid) VALUES (target);
             IF validate_only THEN
                 RAISE SQLSTATE 'BG001' USING MESSAGE = 'Discard validated writes';
             END IF;
@@ -148,19 +152,17 @@ BEGIN
     RAISE EXCEPTION 'Request conflict without a visible receipt';
 END
 $$;
-REVOKE ALL ON FUNCTION admit_ticket(text, text, boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION gate.admit_{{resource}}(text, text, boolean) FROM PUBLIC;
 GRANT USAGE ON SCHEMA gate TO gate_client;
-GRANT EXECUTE ON FUNCTION admit_ticket(text, text, boolean) TO gate_client;
-RESET ROLE;
-RESET search_path;
+GRANT EXECUTE ON FUNCTION gate.admit_{{resource}}(text, text, boolean) TO gate_client;
 
 -- The projection row is both the consumer effect and its deduplication key.
 -- Delivery acknowledgments can be lost without increasing the count twice.
 CREATE FUNCTION gate.project_admission(event_id uuid) RETURNS boolean
 LANGUAGE plpgsql SET search_path = pg_catalog, gate, pg_temp AS $$
 BEGIN
-    INSERT INTO entrance_projection (event_uid, ticket_uid)
-    SELECT uid, ticket_uid FROM admission_outbox WHERE uid = event_id
+    INSERT INTO entrance_projection (event_uid, {{resource}}_uid)
+    SELECT uid, {{resource}}_uid FROM admission_outbox WHERE uid = event_id
     ON CONFLICT (event_uid) DO NOTHING;
     IF FOUND THEN
         RETURN true;
@@ -172,3 +174,5 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION gate.project_admission(uuid) FROM PUBLIC;
+
+COMMIT;

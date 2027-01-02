@@ -2,14 +2,23 @@
 
 A scanner submits a ticket and an optional request ID. When a scanner retries a successful request, it gets the first admission time. A different request for a used ticket fails with `AlreadyCompleted`.
 
-[Read the rule in Byg](policy.byg) or run it from the repository root.
+The [policy](policy.byg) starts with one declaration.
+
+```byg
+admit Ticket from tickets once using decide
+```
+
+`decide` receives the ticket state and request history. Byg supplies the request and decision types, checks the policy and generates the transaction. Try it from the repository root.
 
 ```sh
 byg test examples/admission --native
 byg run examples/admission --release
+byg postgres examples/admission --dry-run
+byg postgres examples/admission
+byg postgres examples/admission --check
 ```
 
-The program prints six rows. Each pairs a ticket state with one possible request history. The [PostgreSQL adapter](provider.sql) looks up the resulting decision while holding a lock on the ticket. The application never needs to send a query back to the compiler during a transaction.
+The native program prints six rows. Each pairs a ticket state with one possible request history. The generated PostgreSQL function looks up the decision while holding a lock on the ticket. No compiler runs during the transaction.
 
 | Request history | Unused ticket | Used ticket |
 | --- | --- | --- |
@@ -18,6 +27,14 @@ The program prints six rows. Each pairs a ticket state with one possible request
 | Same ID, different scanner or ticket | InvalidInput | InvalidInput |
 
 A matching receipt for an unused ticket would indicate inconsistent inputs. A missing decision stops the transaction.
+
+## What the compiler checks
+
+`byg check` interprets the policy for all six inputs, even on a warm cache. A fresh request can also fail with `NotAvailable` in either state. Every other cell must match the table. For example, removing the guard against an already used ticket fails with `BYG6003` before any SQL is written. The compiler cannot tell whether the business wanted to deny a fresh request.
+
+`byg postgres` writes `examples/admission/.byg/postgres/main.sql` locally. The script installs the schema, roles, decision rows and functions in one transaction on a **fresh disposable cluster only**. It is an installation script with cluster-wide role creation, unsuitable for an existing database or upgrades. The CLI never connects to a server. Use `--dry-run` to preview the decisions without writing and `--check` to reject missing or stale SQL. Add `--json` for the decision table under `result.admission`.
+
+`byg docs examples/admission` renders the same checked decisions in Markdown. `byg changes BEFORE AFTER` flags changes to the binding or decisions for compatibility review.
 
 ## Run the database tests
 
@@ -29,7 +46,7 @@ cargo test --locked --test conformance admission:: -- --include-ignored
 
 The [test harness](../../bootstrap/tests/conformance/admission.rs) starts a separate database for each live test, with a private Unix socket, TCP disabled and no connection to an existing cluster. It creates disposable login roles and fixtures. Use the harness to run these SQL files. They assume an empty test cluster.
 
-The tests compare the native policy with independent expectations before loading the rows. They use separate client processes and check PostgreSQL's lock waits before allowing a transaction to proceed.
+The tests compare the installed SQL rows, native policy and independent expectations. A second fixture changes the resource to `Pass`, the collection to `passes` and the repeat rejection to `NotAvailable`. The tests use separate client processes and check PostgreSQL's lock waits before allowing a transaction to proceed.
 
 - **Competing scans.** Another ticket can enter while one ticket is locked. A waiting scanner loses if the first commits and can win if the first disconnects before commit.
 - **Lost responses.** The harness kills the winning client after commit, stops PostgreSQL without a clean shutdown and restarts it. A new connection must return the original admission time.
@@ -42,4 +59,4 @@ The database login identifies a scanner in exactly one tenant. Every call checks
 
 The adapter requires read committed isolation. A ticket row lock orders checks on one ticket. A unique constraint arbitrates requests racing for different tickets with the same ID. The receipt is the authoritative admission state. It commits with the audit record and the event. A successful response may be sent only after commit.
 
-This reference application uses one PostgreSQL primary. Its SQL binding is handwritten. The database sessions stand in for service replicas. There is no public RPC, external event broker, automatic SQL generation, or failover guarantee here. The private test logins model identity after authentication. Production identity, audit retention and delivery infrastructure remain open work.
+This reference application uses one PostgreSQL primary. The database sessions stand in for service replicas. The private test logins model identity after authentication. Public RPCs, production identity, audit retention, broker delivery and failover remain open work.

@@ -14,6 +14,149 @@ pub(super) const EXPECTED: &str = "false,Fresh,Admit\nfalse,Retry,Conflict\nfals
                        true,Fresh,AlreadyCompleted\ntrue,Retry,Replay\ntrue,Changed,InvalidInput";
 const FIRST: &str = "a1000000-0000-4000-8000-000000000001";
 const SECOND: &str = "b2000000-0000-4000-8000-000000000002";
+const FIXTURE: &str = include_str!("../../../examples/admission/fixture.sql");
+
+fn pass_policy() -> String {
+    POLICY
+        .replace("Ticket from tickets", "Pass from passes")
+        .replace("decide", "verify_pass")
+        .replace("AlreadyCompleted", "NotAvailable")
+}
+
+#[test]
+fn admission_generation_tracks_checked_decisions_and_rejects_drift() {
+    let dir = case(POLICY);
+    let d = dir.path();
+    let preview = invoke(d, &["postgres", ".", "--dry-run"], 0);
+    let plan = &preview["result"]["admission"];
+    assert_eq!(plan["resource"], "Ticket");
+    assert_eq!(plan["collection"], "tickets");
+    assert_eq!(plan["policy"], "decide");
+    let rows = plan["decisions"].as_array().expect("six outcomes");
+    let csv = rows
+        .iter()
+        .map(|row| {
+            format!(
+                "{},{},{}",
+                row["used"],
+                row["request"].as_str().expect("history"),
+                row["action"].as_str().expect("action")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(csv, EXPECTED);
+    assert_eq!(preview["result"]["changed"], true);
+    assert!(!d.join(".byg").exists());
+    assert!(!d.join(".cache/byg").exists());
+    let sql = d.join(".byg/postgres/main.sql");
+    let check = ["postgres", ".", "--check"];
+    assert_eq!(invoke(d, &check, 1)["diagnostics"][0]["id"], "BYG4005");
+    assert!(!sql.exists());
+    assert_eq!(invoke(d, &["postgres", "."], 0)["result"]["changed"], true);
+    let original = fs::read_to_string(&sql).expect("generated SQL");
+    assert!(!original.contains("{{"));
+    assert!(original.contains("gate.admit_ticket"));
+    assert_eq!(invoke(d, &check, 0)["result"]["admission"], *plan);
+    assert_eq!(
+        invoke(d, &["postgres", "main.byg"], 0)["result"]["changed"],
+        false
+    );
+    let doc = invoke(d, &["docs", "."], 0);
+    let markdown = fs::read_to_string(d.join(doc["result"]["artifact"].as_str().expect("docs")))
+        .expect("read docs");
+    assert!(markdown.contains("| true | Retry | Replay |"));
+
+    fs::write(
+        d.join("main.byg"),
+        POLICY.replace("AlreadyCompleted", "NotAvailable"),
+    )
+    .expect("change policy");
+    assert_eq!(invoke(d, &check, 1)["diagnostics"][0]["id"], "BYG4005");
+    invoke(d, &["docs", ".", "--check"], 1);
+    assert_eq!(fs::read_to_string(&sql).expect("unchanged SQL"), original);
+    let before = case(POLICY);
+    let diff = invoke(
+        d,
+        &["changes", before.path().to_str().expect("path"), "."],
+        0,
+    );
+    assert!(
+        diff["result"]["review"]
+            .as_array()
+            .expect("review")
+            .iter()
+            .any(|name| name == "admit")
+    );
+    invoke(d, &["postgres", "."], 0);
+    assert!(
+        fs::read_to_string(&sql)
+            .expect("edited SQL")
+            .contains("(true, 'Fresh', 'NotAvailable')")
+    );
+    fs::remove_file(&sql).expect("remove generated SQL");
+    std::os::unix::fs::symlink(d.join("main.byg"), &sql).expect("link");
+    assert_eq!(
+        invoke(d, &["postgres", "."], 1)["diagnostics"][0]["id"],
+        "BYG4004"
+    );
+    invoke(d, &["postgres", ".", "--check", "--dry-run"], 2);
+}
+
+#[test]
+fn admission_rejects_invalid_bindings_and_unsafe_decisions_before_codegen() {
+    for (bad, expected) in [
+        (POLICY.replace("from tickets", "from passes"), "BYG6001"),
+        (
+            POLICY.replace("Ticket from tickets", "Scanner from scanners"),
+            "BYG6001",
+        ),
+        (POLICY.replace("using decide", "using absent"), "BYG6002"),
+        (POLICY.replace("used as Bool", "used as Integer"), "BYG6002"),
+        (
+            format!("{POLICY}\nfunction main() returns Bool\n    return true\n"),
+            "BYG6002",
+        ),
+        (
+            POLICY.replace("return Admission.Replay", "return Admission.Admit"),
+            "BYG6003",
+        ),
+        (
+            POLICY.replace("fail InvalidInput", "return Admission.Replay"),
+            "BYG6003",
+        ),
+        (
+            POLICY.replace("require used == false", "require true"),
+            "BYG6003",
+        ),
+    ] {
+        let dir = case(&bad);
+        for cmd in ["check", "postgres"] {
+            let result = invoke(dir.path(), &[cmd, "."], 1);
+            assert_eq!(result["diagnostics"][0]["id"], expected, "{result}");
+            assert_eq!(result["diagnostics"][0]["line"], 1);
+        }
+        assert!(!dir.path().join(".byg/postgres").exists());
+    }
+}
+
+#[test]
+fn admission_binds_once_across_source_files() {
+    let policy = pass_policy();
+    let (entry, rules) = policy.split_once("\n\n").expect("declaration");
+    let dir = case(&format!("{entry}\n"));
+    let d = dir.path();
+    fs::write(d.join("policy.byg"), rules).expect("rules");
+    invoke(d, &["fmt", "main.byg", "--check"], 0);
+    invoke(d, &["lint", "."], 0);
+    let result = invoke(d, &["postgres", "."], 0);
+    assert_eq!(result["result"]["admission"]["policy"], "verify_pass");
+    fs::write(d.join("other.byg"), entry).expect("duplicate");
+    assert_eq!(
+        invoke(d, &["check", "."], 1)["diagnostics"][0]["id"],
+        "BYG6001"
+    );
+}
 
 #[test]
 fn admission_decisions_cover_the_complete_state_space() {
@@ -43,6 +186,10 @@ struct Cluster {
 
 impl Cluster {
     fn new() -> Self {
+        Self::with_policy(POLICY, EXPECTED, FIXTURE)
+    }
+
+    fn with_policy(policy: &str, expected: &str, fixture: &str) -> Self {
         // Keep the private socket path below the macOS Unix socket limit.
         let home = tempfile::Builder::new()
             .prefix("byg-pg-")
@@ -91,24 +238,20 @@ impl Cluster {
         .expect("socket configuration");
         db.control("start");
 
-        let source = case(POLICY);
+        let source = case(policy);
         let native = invoke(source.path(), &["run", "--release"], 0);
         let csv = native["result"]["value"]
             .as_str()
             .expect("compiled decisions");
-        assert_eq!(csv, EXPECTED);
-        db.sql(
-            "admin",
-            include_str!("../../../examples/admission/provider.sql"),
-        );
-        db.sql(
-            "admin",
-            &format!("COPY gate.policy FROM STDIN WITH (FORMAT csv);\n{csv}\n\\.\n"),
-        );
-        db.sql(
-            "admin",
-            include_str!("../../../examples/admission/fixture.sql"),
-        );
+        assert_eq!(csv, expected);
+        let generated = invoke(source.path(), &["postgres", "."], 0);
+        let path = source
+            .path()
+            .join(generated["result"]["artifact"].as_str().expect("SQL path"));
+        db.sql("admin", &fs::read_to_string(path).expect("generated SQL"));
+        let actual = db.sql("admin", "SELECT used::text || ',' || request::text || ',' || action::text FROM gate.policy ORDER BY used, request");
+        assert_eq!(actual, csv);
+        db.sql("admin", fixture);
         db
     }
 
@@ -233,6 +376,24 @@ impl Drop for Cluster {
 // Only constant test fixture values reach these statements.
 fn scan(ticket: &str, request: &str) -> String {
     format!("SELECT * FROM gate.admit_ticket('tickets/{ticket}', '{request}')")
+}
+
+#[test]
+#[ignore = "requires local PostgreSQL server tools and an unprivileged user"]
+fn postgres_admission_uses_the_declared_resource_and_rejection() {
+    let db = Cluster::with_policy(
+        &pass_policy(),
+        &EXPECTED.replace("AlreadyCompleted", "NotAvailable"),
+        &FIXTURE.replace("ticket", "pass"),
+    );
+    let call = "SELECT outcome FROM gate.admit_pass('passes/a')";
+    assert_eq!(
+        db.sql("east", "SELECT outcome FROM gate.admit_pass('tickets/a')"),
+        "InvalidInput"
+    );
+    assert_eq!(db.sql("east", call), "Admit");
+    assert_eq!(db.sql("west", call), "NotAvailable");
+    assert_eq!(db.sql("admin", COUNTS), "1|1|1");
 }
 
 #[test]

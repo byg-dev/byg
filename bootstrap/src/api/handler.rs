@@ -268,6 +268,12 @@ pub(super) fn program(
         }
         errors
     })?;
+    if let Some(binding) = &parsed.admission {
+        let mut error =
+            invalid("an admission entry point cannot serve as a read handler").at(binding.line, 1);
+        error.file = Some(file.into());
+        return Err(vec![error]);
+    }
     let templates = generator().map_err(|error| vec![error])?;
     let binding =
         Binding::resolve(&templates, report, rpc, input, output).map_err(|error| vec![error])?;

@@ -54,6 +54,8 @@ impl From<std::io::Error> for Diagnostic {
 pub type Result<T> = std::result::Result<T, Diagnostic>;
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Program {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub admission: Option<crate::admission::Declaration>,
     #[serde(skip)]
     pub origins: BTreeMap<String, std::path::PathBuf>,
     pub imports: std::collections::BTreeSet<String>,

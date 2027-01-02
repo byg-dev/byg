@@ -8,6 +8,8 @@ use std::rc::Rc;
 
 #[derive(Default, Serialize)]
 pub struct Graph {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub admission: Option<crate::admission::Plan>,
     pub calls: BTreeMap<String, BTreeSet<String>>,
     #[serde(skip)]
     callers: BTreeMap<String, BTreeSet<String>>,
@@ -899,6 +901,9 @@ fn analyze_group(
             .at(f.line, 10)
             .located(p, n),
         ]);
+    }
+    if let Some(binding) = &p.admission {
+        graph.admission = Some(binding.verify(p).map_err(|e| vec![e])?);
     }
     passes.publish();
     Ok(graph)

@@ -929,8 +929,25 @@ function unavailable() returns Bool
 }
 
 fn arrays(harness: &Harness<'_>) {
+    // The Rust driver resolves the entry declaration before LLVM lowering.
+    // Exercise the same Byg binding generator with an independently specified
+    // signature, then feed the expanded source to both rebuilt emitters.
+    let generator = include_str!("../../../compiler/packages/bindings/admission.byg");
+    let driver = super::case(&format!(
+        r#"{generator}
+function main() returns Text
+    let failures = join([admission_failure("InvalidInput"), admission_failure("Conflict"), admission_failure("AlreadyCompleted")])
+    return admission_binding("decide", failures)"#
+    ));
+    let binding = invoke(driver.path(), &["run", "--release"], 0);
+    let policy = super::admission::POLICY
+        .strip_prefix("admit Ticket from tickets once using decide\n")
+        .expect("policy");
     harness.verify(
-        super::admission::POLICY,
+        &format!(
+            "{}{policy}",
+            binding["result"]["value"].as_str().expect("binding")
+        ),
         "",
         0,
         &format!("{}\n", super::admission::EXPECTED),

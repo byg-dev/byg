@@ -39,6 +39,7 @@ Use `byg doctor --json` for the host, compiler version, workspace status and che
 | `byg run examples/availability.byg` | Handle sold-out stock and propagate invalid input |
 | `byg run examples/check_in.byg` | Find a ticket by name and update its receipt in place |
 | `byg run examples/admission --release` | Compile the six decisions for the [PostgreSQL check-in tests](../examples/admission) |
+| `byg postgres examples/admission --dry-run` | Preview a generated admission transaction offline |
 | `byg run examples/box_office.byg` | Total the prices of three ticket records in an order |
 | `byg run examples/arrays.byg` | Iterate over fixed-size prices and check each value |
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
@@ -52,7 +53,8 @@ The default test engine interprets pure tests and reuses matching passes. `--nat
 ## Current grammar
 
 ```text
-file        := ["module" dotted_name NEWLINE] ("use" dotted_name NEWLINE)* (record | variant | function)+
+file        := ["module" dotted_name NEWLINE] ("use" dotted_name NEWLINE)* (record | variant | function | admission)+
+admission   := "admit" TypeName "from" collection "once" "using" name NEWLINE
 record      := "record" TypeName NEWLINE INDENT (name "as" type NEWLINE)+ DEDENT
 variant     := "variant" TypeName NEWLINE INDENT (Case ["as" type] NEWLINE)+ DEDENT
 function    := "function" name "(" [parameter ("," parameter)*] ")" "returns" type NEWLINE INDENT [capability] [failures] statement+ DEDENT
@@ -94,6 +96,18 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. Both compiler stages use [the same Byg UTF-8 state machine](../runtime/utf8.byg). The seed lowers `utf8_step` directly. The Byg compiler imports `standard.utf8` and computes a lookup table at compile time. Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
 Both compilers use [the same Byg function](../compiler/packages/frontend/precedence.byg) to rank arithmetic, comparison and logical operators. The Rust seed needs only equality and conjunction to parse that module. It also reads the [character rules](../compiler/packages/frontend/characters.byg). The reference evaluator also derives the byte classes and transitions from [the Byg lexer](../compiler/packages/frontend/lexer.byg). The Rust parser consumes those tables for user code. The Byg implementation of `next_token` returns both the spelling and its byte range. The original seed scanner reads the embedded compiler modules and serves as a comparison in tests. The default CLI still uses Rust for parsing, type checking and most LLVM lowering. Both compilers use [the Byg text backend](../compiler/packages/backend/text.byg) for the Text layout, byte operations, comparisons and UTF-8 slice checks. They also share the [bounded join runtime](../compiler/packages/backend/join.byg). The bootstrap rejects recursive layouts and calls, call chains over 64 functions, lines over 256 tokens and deeply nested expressions. Interpreter evaluation also has stack and step limits.
+
+## Generate a PostgreSQL admission transaction
+
+```byg
+admit Ticket from tickets once using decide
+```
+
+Declare one admission per executable source group. Use a single capitalized ASCII noun and a regular plural collection. The bootstrap limits the noun to 57 letters and reserves names used by the adapter. The named function must be local and pure, take `Bool` and `Request` by read, return `Admission` and declare only supported failures. The [example](../examples/admission) lists every allowed outcome and shows how to verify the generated SQL in a disposable cluster.
+
+The [Byg binding generator](../compiler/packages/bindings/admission.byg) supplies `Request` (Fresh, Retry, Changed), `Admission` (Admit, Replay), `outcome`, `admission_rows` and `main`. These names cannot be redeclared. The Rust driver expands the declaration before type checking and evaluates the six inputs before accepting a program. The standalone Byg emitter accepts the expanded program. It cannot yet parse the declaration directly.
+
+`byg postgres FILE` writes `.byg/postgres/<stem>.sql` beside the input. Selecting a directory uses `main.sql`. The [template](src/admission/postgres.sql.in) receives checked identifiers and decision labels. Neither the CLI nor the native program opens a database connection. See `byg postgres --help` for preview and drift checks.
 
 ## Compile a program with a compiler written in Byg
 

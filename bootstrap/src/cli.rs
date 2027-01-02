@@ -17,6 +17,7 @@ const HELP: &str = "Byg · native bootstrap
   byg api check DIR [--against BASE]  report API violations and missing evidence
   byg api docs DIR [--check]          generate or verify a Markdown API reference
   byg doctor                          verify the workspace lock and native toolchain
+  byg postgres FILE [--check | --dry-run]  generate an offline admission transaction
   byg lock [--check]                  pin or verify project inputs and tool binaries
   byg init [--dry-run]                create a standalone program here
   byg check [FILE]                    verify types and contracts' shape
@@ -72,6 +73,12 @@ Each directory is a local Protobuf import root. Only --loopback opens local sock
 The bootstrap lacks full conformance evidence, so api check always rejects.
 Use --json for one v1 result. Exit 0 success, 1 rejection, 2 usage, 3 tool error, 130 interrupted.";
         return Ok(json!({"text":API_HELP}));
+    }
+    if matches!(
+        args.as_slice(),
+        ["postgres", "--help"] | ["help", "postgres"]
+    ) {
+        return Ok(json!({"text":crate::admission::HELP}));
     }
     if matches!(args.as_slice(), ["doctor", "--help"] | ["help", "doctor"]) {
         const DOCTOR_HELP: &str = "byg doctor [--json]
@@ -184,6 +191,11 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
         return Err(vec![usage("expected cache status [FILE]")]);
     }
     let mut file = positional.next();
+    if cmd == "postgres"
+        && (file.is_none_or(str::is_empty) || args.len() > 3 || args.first() != Some(&"postgres"))
+    {
+        return Err(vec![usage("expected postgres FILE [--check | --dry-run]")]);
+    }
     let mut query = None;
     if cmd == "inspect"
         && let Some(kind @ ("symbol" | "callers" | "dependencies" | "affected" | "effects")) = file
@@ -198,6 +210,7 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
         || !matches!(
             cmd,
             "init"
+                | "postgres"
                 | "lock"
                 | "check"
                 | "cache"
@@ -219,6 +232,7 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
             && !matches!(
                 (cmd, *a),
                 ("init", "--dry-run")
+                    | ("postgres", "--check" | "--dry-run")
                     | ("test", "--native")
                     | ("build" | "run", "--release")
                     | ("docs" | "fmt" | "lock", "--check")
@@ -275,7 +289,7 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
         return Ok(json!({"files":files}));
     }
     let cache = Cache::new(context.lock);
-    let cache = if cmd == "cache" {
+    let cache = if cmd == "cache" || (cmd == "postgres" && args.contains(&"--dry-run")) {
         cache.preview()
     } else {
         cache
@@ -300,6 +314,12 @@ Exit 0 success, 1 workspace rejection, 2 usage, 3 tool error, 130 interrupted.";
         return Ok(result);
     }
     match cmd {
+        "postgres" => crate::admission::generate(
+            path,
+            &graph,
+            mode == Mode::Check,
+            args.contains(&"--dry-run"),
+        ),
         "check" | "inspect" => Ok(json!(graph)),
         "lint" => Ok(json!({"files":files})),
         "test" => tests(&program, &graph, &cache, engine, &files),
@@ -469,6 +489,12 @@ impl Program {
                 Self::directory(paths, "check", Mode::Check)
             })?;
         }
+        if cmd != "fmt"
+            && let Some(binding) = program.admission.take()
+        {
+            binding.expand(&mut program).map_err(|e| vec![e])?;
+            program.admission = Some(binding);
+        }
         Ok(program)
     }
 
@@ -508,6 +534,13 @@ impl Program {
                         ),
                     )]);
                 }
+            }
+            if let Some(mut binding) = parsed.admission {
+                binding.file = Some(path.clone());
+                if program.admission.is_some() {
+                    return Err(vec![binding.duplicate()]);
+                }
+                program.admission = Some(binding);
             }
             program.imports.extend(parsed.imports);
             program.records.extend(parsed.records);

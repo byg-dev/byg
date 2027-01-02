@@ -427,6 +427,35 @@ impl<'src> Tokens<'src> {
     }
 }
 
+fn admission(lines: &[(usize, &str)]) -> Result<crate::admission::Declaration> {
+    let (line, header) = lines[0];
+    let mut t = Tokens::new(line, header)?;
+    t.expect("admit")?;
+    let resource = t.case()?;
+    t.expect("from")?;
+    let collection = t.current().1;
+    if !collection.starts_with(|c: char| c.is_ascii_lowercase())
+        || !collection.bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return Err(t.error("expected a lower camel case collection name"));
+    }
+    t.index += 1;
+    t.expect("once")?;
+    t.expect("using")?;
+    let policy = t.name()?;
+    t.finish()?;
+    if lines.len() > 1 {
+        return Err(t.error("declare the admission policy in a separate function"));
+    }
+    Ok(crate::admission::Declaration {
+        resource,
+        collection: collection.into(),
+        policy,
+        line,
+        file: None,
+    })
+}
+
 fn function(lines: &[(usize, &str)]) -> Result<(String, Function)> {
     let (line, header) = lines[0];
     let mut t = Tokens::new(line, header)?;
@@ -777,6 +806,15 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
             .skip(1)
             .position(|(_, s)| !s.starts_with([' ', '\t']))
             .map_or(rest.len(), |i| i + 1);
+        if rest[0].1.starts_with("admit ") {
+            match admission(&rest[..end]) {
+                Ok(binding) if program.admission.is_none() => program.admission = Some(binding),
+                Ok(binding) => errors.push(binding.duplicate()),
+                Err(e) => errors.push(e),
+            }
+            rest = &rest[end..];
+            continue;
+        }
         if rest[0].1.starts_with("record ") || rest[0].1.starts_with("variant ") {
             match record(&rest[..end]) {
                 Ok((name, r)) => {
@@ -806,7 +844,11 @@ pub fn parse(source: &str) -> std::result::Result<Program, Vec<Diagnostic>> {
         }
         rest = &rest[end..];
     }
-    if program.functions.is_empty() && program.records.is_empty() && errors.is_empty() {
+    if program.admission.is_none()
+        && program.functions.is_empty()
+        && program.records.is_empty()
+        && errors.is_empty()
+    {
         errors.push(Diagnostic::new("BYG1005", "expected a function or record").at(1, 1))
     }
     if errors.is_empty() {

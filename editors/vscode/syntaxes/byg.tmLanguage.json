@@ -22,6 +22,18 @@
       ]
     },
     {
+      "match": "^(admit)\\s+([A-Z][A-Za-z0-9]*)\\s+(from)\\s+([a-z][A-Za-z0-9]*)\\s+(once)\\s+(using)\\s+([a-z][a-z0-9_]*)\\b",
+      "captures": {
+        "1": { "name": "keyword.control.byg" },
+        "2": { "name": "entity.name.type.byg" },
+        "3": { "name": "keyword.control.byg" },
+        "4": { "name": "entity.name.namespace.byg" },
+        "5": { "name": "storage.modifier.byg" },
+        "6": { "name": "keyword.control.byg" },
+        "7": { "name": "entity.name.function.call.byg" }
+      }
+    },
+    {
       "match": "\\b(function)\\s+([a-z][a-z0-9_]*)\\b",
       "captures": {
         "1": {

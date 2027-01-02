@@ -28,6 +28,12 @@ async function verify() {
     assert.equal(token.scopes.at(-1), expected + ".byg", word);
   };
   check("function price(change total as Integer) returns Integer", "price", "entity.name.function");
+  const admission = "admit Ticket from tickets once using decide";
+  check(admission, "admit", "keyword.control");
+  check(admission, "tickets", "entity.name.namespace");
+  check(admission, "once", "storage.modifier");
+  check(admission, "decide", "entity.name.function.call");
+  check("let once = true", "once", "variable.other");
   check("set totals[0] = 42", "42", "constant.numeric.integer");
   check("set rows[i].seats[j].price = 42", "price", "variable.other.property");
   check("for index, ticket in tickets", "index", "variable.other.constant.loop");
