@@ -1,8 +1,33 @@
-use super::{case, compare, invoke};
+use super::{case, compare, input_file, invoke, invoke_with_input};
 use serde_json::json;
 use std::fs;
 
 pub(super) const EXAMPLE: &str = include_str!("../../../examples/lists.byg");
+
+#[test]
+fn read_variable_length_input_with_standard_text() {
+    let d = case(include_str!("../../../examples/lines.byg"));
+    invoke(d.path(), &["fmt", "--check"], 0);
+    for args in [
+        &["interpret", "--", "color"][..],
+        &["run", "--", "color"],
+        &["run", "--release", "--", "color"],
+    ] {
+        for (text, expected) in [
+            ("", ""),
+            ("blank\ncolor=red=blue\n", ""),
+            ("color = blå\r\n\nfruit=lime\ncolor=green", "blå, green"),
+        ] {
+            let r = invoke_with_input(d.path(), args, 0, input_file(text.as_bytes()));
+            assert_eq!(r["result"]["value"], expected);
+        }
+    }
+    compare(
+        "use standard.text\nfunction main() returns Integer\n    return count(split(\"a\", \"\"))",
+        Err("BYG3001"),
+    );
+}
+
 pub(super) const BRANCH: &str = r#"function build(amount as Integer) returns List<Integer>
     variable items = List<Integer>()
     while count(items) < amount

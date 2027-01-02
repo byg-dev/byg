@@ -1,0 +1,12 @@
+use standard.text
+
+function main(key as Text) returns Text
+    needs input
+    variable values = List<Text>()
+    for line in lines(read_input())
+        let pair = split(line, "=")
+        if count(pair) == 2 and trim_ascii(pair[0]) == key
+            if count(values) > 0
+                set values = append(values, ", ")
+            set values = append(values, trim_ascii(pair[1]))
+    return join(values)

@@ -93,7 +93,7 @@ Binary operators associate to the left. From lowest to highest precedence they a
 - Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
 - Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.
 - Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. `slice(text, start, end)` takes a half-open range of byte offsets. Both endpoints must be character boundaries, in order and in range. Invalid slices produce BYG3005. Native text values hold a pointer and a byte length. Slices borrow their storage from immutable literals, process arguments or joined text. Embedded NUL is unsupported.
-- `join(parts)` combines an array of Text in order. The single-threaded native bootstrap allocates an 8 MiB region on first use and releases it after the program or individual test. Each join consumes its UTF-8 byte length plus one terminator. The interpreter enforces the same cumulative limit. Exhaustion produces BYG3008 (standalone exit 46). Prefer one join over repeated appends in a loop.
+- `join(parts)` combines an array or list of Text in order. The single-threaded native bootstrap allocates an 8 MiB region on first use and releases it after the program or individual test. Each join consumes its UTF-8 byte length plus one terminator. The interpreter enforces the same cumulative limit. Exhaustion produces BYG3008 (standalone exit 46). Prefer one join over repeated appends in a loop.
 - `require` checks a Boolean predicate when reached. Put `ensure` clauses before executable statements. They can refer to the parameters and `result`, and run on every successful return. These checks are dynamic.
 - `main` returns Integer, Bool or Text. It may declare positional Text parameters. Supply exactly that many arguments after `--` with `run` and `interpret`, or directly to the built executable. The separator preserves values like `--json`. A standalone executable rejects a wrong argument count or invalid UTF-8 with exit 2 before running user code. Both compiler stages use [the same Byg UTF-8 state machine](../runtime/utf8.byg). The seed lowers `utf8_step` directly. The Byg compiler imports `standard.utf8` and computes a lookup table at compile time. Standalone binaries print Boolean results as 0 or 1. Exit codes 41 through 44 indicate a failed precondition, arithmetic fault, invalid index or failed postcondition respectively.
 
@@ -177,11 +177,11 @@ Keep one statement per line and indent by four spaces. Rejected programs exit wi
 
 When upgrading an older compiler across a runtime change, use `sh compiler/rebuild.sh "$seed" "$work/rebuild" --runtime-seed`. This preserves a bridge compiled with the previous runtime in `bridge/` before comparing the next two passes byte for byte. The ordinary two-pass rebuild remains the default.
 
-### Replay the first standard input upgrade
+### Replay the standard input and list upgrades
 
-With the full Git history available, run `sh compiler/replay.sh "$(mktemp -d)/chain"`. This builds the pinned Rust seed, then uses Byg for each successive emitter. It disables the Byg cache, checks the transition from arguments to standard input, and compiles a byte counter with the final compiler. The output directory retains the source revisions, toolchain versions, binaries and SHA-256 checksums. Set `CARGO_NET_OFFLINE=true` if the locked Rust dependencies are already available locally.
+With the full Git history available, run `sh compiler/replay.sh "$(mktemp -d)/chain"`. This builds the pinned Rust seed, then uses Byg for each successive emitter with the Byg cache disabled. It checks the transition from arguments to standard input with a byte counter. Then it installs the runtime that supports lists and checks a native program that filters readings. The output directory retains the source revisions, toolchain versions, binaries and SHA-256 checksums. Set `CARGO_NET_OFFLINE=true` if the locked Rust dependencies are already available locally.
 
-This replays a fixed historical upgrade. To verify the current source, use the commands below.
+The pinned list compiler predates the first use of lists in `standard.text`. Run `sh compiler/rebuild.sh "$chain/collections/emitter" "$work/current"` with the replay directory as `$chain` and a fresh output location to continue to the current source without another Rust build.
 
 ### Rebuild the LLVM emitter with Byg
 
@@ -213,10 +213,21 @@ The compiler ships with Byg source for four standard modules. A `use` line after
 | --- | --- |
 | [`use standard.numbers`](../standard/numbers/numbers.byg) | `minimum`, `maximum`, `clamp`, `parse_integer`, `decimal` |
 | [`use standard.resources`](../standard/resources/resources.byg) | `valid_resource_id` checks lower-case labels, `matches_resource` checks paths such as `tickets/*` and `valid_uuid4` checks the format of a UUIDv4 request ID. |
-| [`use standard.text`](../standard/text/text.byg) | `is_empty`, `starts_with`, `ends_with`, `ascii_space`, `trim_ascii` |
+| [`use standard.text`](../standard/text/text.byg) | `is_empty`, `starts_with`, `ends_with`, `ascii_space`, `trim_ascii`, `split`, `lines` |
 | [`use standard.utf8`](../runtime/utf8.byg) | `utf8_step(state, byte)` advances one byte (0–255). Begin at 0, reject negative results and require state 0 at the end. |
 
 `decimal` formats any Integer as signed decimal text. `parse_integer` accepts ASCII decimal digits with an optional leading minus. It reports `InvalidInput` on overflow, non-digits or a missing number. `clamp` reports `InvalidInput` when the lower bound exceeds the upper bound. Text comparisons are byte-exact. `trim_ascii` removes spaces and ASCII bytes 9 through 13 at both ends.
+
+`split(text, separator)` returns a `List<Text>` with one field per segment. It matches the exact separator from left to right without overlap, keeping leading, adjacent and trailing empty fields. Empty input gives one empty field. An empty separator fails the precondition (`BYG3001`).
+
+`lines(text)` returns a `List<Text>` of lines separated by LF or CRLF. It keeps blank lines, a final unterminated line and any lone CR. Empty input gives no lines. A final line ending adds no extra line.
+
+The [key lookup example](../examples/lines.byg) reads one `key=value` pair per line, skips malformed lines and returns all values for the requested key in order.
+
+```sh
+printf 'color=blå\nfruit=lime\ncolor=green\n' | byg run examples/lines.byg -- color
+# blå, green
+```
 
 ## Shared code in a monorepo
 

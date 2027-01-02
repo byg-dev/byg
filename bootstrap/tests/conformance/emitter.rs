@@ -541,7 +541,7 @@ fn text_modules(harness: &Harness<'_>) {
     );
     harness.verify(concat!(include_str!("../../../standard/text/text.byg"),"\n",
         include_str!("../../../standard/text/text.test.byg"),
-        "\nfunction main() returns Bool\n    return test_spaces() and test_prefixes() and test_suffixes()"),
+        "\nfunction main() returns Bool\n    return test_spaces() and test_prefixes() and test_suffixes() and test_lines() and test_split()"),
         "",0,"1\n");
     harness.verify(concat!(include_str!("../../../compiler/packages/frontend/characters.byg"),
         "\nfunction main() returns Bool\n    return test_spelling() and word_character(90) and word_character(0) == false"),
