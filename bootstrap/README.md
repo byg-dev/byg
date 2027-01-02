@@ -154,6 +154,12 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 
 Keep one statement per line and indent by four spaces. Rejected programs exit with `InvalidInput` (65). Generated programs report failed preconditions (41), arithmetic faults (42), invalid indexes or slices (43), failed postconditions (44), clock errors (45), exhausted text storage (46) and invalid standard input (47). An uncaught declared failure uses its own exit code from 65 through 74. Resolve imports before handing the emitter one compilation unit.
 
+### Replay the first standard input upgrade
+
+With the full Git history available, run `sh compiler/replay.sh "$(mktemp -d)/chain"`. This builds the pinned Rust seed, then uses Byg for each successive emitter. It disables the Byg cache, checks the transition from arguments to standard input, and compiles a byte counter with the final compiler. The output directory retains the source revisions, toolchain versions, binaries and SHA-256 checksums. Set `CARGO_NET_OFFLINE=true` if the locked Rust dependencies are already available locally.
+
+This replays a fixed historical upgrade. To verify the current source, use the commands below.
+
 ### Rebuild the LLVM emitter with Byg
 
 From the repository root, build the compiler once with the Rust seed. Then use that executable to compile the emitter's complete Byg source. The rebuilt executable compiles the same source again. [The rebuild script](../compiler/rebuild.sh) compares the LLVM modules, object files and native executables byte for byte. It exits on any difference. Each comparison uses one host and toolchain. Different targets have different binaries.
