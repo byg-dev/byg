@@ -86,6 +86,7 @@ reserve Ticket
 - **A small edit can stay small.** Track dependencies down to individual definitions. Explain every reused result and widen verification whenever the evidence is incomplete.
 - **API compliance is mandatory.** Generate ConnectRPC services and clients from canonical Protobuf schemas. [Every applicable Google AIP rule](docs/API_CONFORMANCE.md) needs verification. A violation or missing evidence must block the build.
 - **People and agents get the same answer.** Every [`byg` command](docs/CLI.md) should present one structured result as readable terminal output or versioned JSON.
+- **Professional defaults should be automatic.** The [guided CLI builder](docs/CLI.md#guided-project-and-resource-creation) should design resources, relationships and services with standard types, fields and applicable API rules, leaving the author to decide the business logic. People can accept recommended choices; agents use the same planner as JSON.
 - **Documentation can keep up with code.** Generate Markdown and compatibility reports from the same facts the compiler checks. Leave design rationale to people.
 
 ## One platform from day one

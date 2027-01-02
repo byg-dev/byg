@@ -17,7 +17,7 @@ All 15 areas are in scope from day one. The numbers identify related work. Depen
 | 3. Runtime and memory | Ownership, layout, effects and task lifetimes | Verify borrowing, deterministic cleanup, cancellation, backpressure and bounded allocation under load. |
 | 4. Standard library | Core types, runtime and capability contracts | Exercise collections, time, numeric operations and I/O across targets. Run standalone tools without service dependencies. |
 | 5. Incremental build graph and caching | Stable definition identities, observed inputs and content digests | Compare clean and cached results after body, signature, schema, policy, fixture and toolchain edits. Explain every reuse decision. |
-| 6. [CLI](docs/CLI.md), formatter, linter and editors | Shared syntax, semantics and diagnostics | Compare terminal and JSON results, verify formatting preserves behavior and check editor fixes against rejected examples. |
+| 6. [CLI](docs/CLI.md), formatter, linter and editors | Shared syntax, semantics and diagnostics | Compare terminal and JSON results, including guided project and resource plans; verify formatting preserves behavior and check editor fixes against rejected examples. |
 | 7. Testing, verification and contracts | Reference interpreter, effects, simulation and dependency tracking | Replay failures by seed, distinguish proofs from runtime checks and compare affected tests with complete runs. |
 | 8. [Protobuf, Google AIPs and ConnectRPC](docs/API_CONFORMANCE.md) | Canonical descriptors, versioned rules and native transports | Reject noncompliance and unknown coverage. Exercise binary and JSON with independent clients. Verify each additional protocol separately. |
 | 9. Persistence, concurrency and workflows | Typed queries, task scopes, storage and messaging guarantees | Exercise isolation, migrations, multi-replica races, replay and cache outages against real providers. |
@@ -37,6 +37,8 @@ All 15 areas are in scope from day one. The numbers identify related work. Depen
 - [ ] Verify compatibility, migrations, release provenance, security, governance and sustained benchmarks across supported versions and targets.
 
 Develop tooling alongside each phase. Introduce [semantic linting](docs/DECISIONS.md#the-toolchain-must-explain-itself), editor diagnostics and a TextMate grammar with the first frontend. Generate Markdown from the first typed definitions. Add API pages with descriptor support and require `byg docs --check` in CI as each output becomes available. Changes should be visible in the [release review](docs/DOCUMENTATION.md).
+
+Build the [guided project and resource planner](docs/CLI.md#guided-project-and-resource-creation) alongside CLI, canonical schema, provider and verification work. Share a versioned catalog of recommended fields, types and applicable API rules. Verify identical plans for human and JSON input, compatible extensions, safe migrations, no-op regeneration and complete policy and conformance evidence. Measure time to a verified resource, not simply time to write generated files.
 
 Plan [README badges](docs/DOCUMENTATION.md#readme-badges) with project initialization, package metadata and release reporting. Each status must link to the evidence it describes.
 

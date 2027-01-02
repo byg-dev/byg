@@ -96,6 +96,12 @@ The platform provides auth enforcement, transaction machinery, retries, outbox d
 
 Existing systems can adopt one service at a time through Protobuf, ConnectRPC, gRPC, HTTP, events and carefully specified native library boundaries. Preserve the existing wire contract. Prioritize a small, well-defined native interface for reuse across languages before adding language-specific integrations.
 
+## Professional defaults are built into creation
+
+The [guided CLI builder](CLI.md#guided-project-and-resource-creation) is part of the platform, not an optional template library. Project, resource, service, field and relationship creation should offer the recommended configuration first. It derives standard types, fields, methods and infrastructure from checked rules, explains each choice and allows compatible extensions. People answer guided questions; agents provide the same decisions through versioned JSON.
+
+The compiler and planner share one semantic model and mandatory AIP rule catalog. Byg supplies repeatable engineering mechanics and refuses incomplete or incompatible contracts. The author supplies permissions, privacy, lifecycle and business policy. Preview the complete change, including compatibility and migration impact, before applying it. Generation must not overwrite authored behavior, authorize an operation or silently change live data.
+
 ## The schema is authoritative
 
 Apply Google AIPs, standard Google types, Protobuf and ConnectRPC together. For a new resource, generate a reviewable canonical schema once. For an existing service, consume its schema directly. Preserve imported options, field behavior, HTTP bindings and resource annotations through analysis and generation.
