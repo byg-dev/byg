@@ -43,7 +43,7 @@ pub fn identifier(name: &str) -> bool {
         && !RESERVED.contains(&name)
 }
 
-fn type_name(n: &str) -> bool {
+pub(crate) fn type_name(n: &str) -> bool {
     n.starts_with(|c: char| c.is_ascii_uppercase())
         && n.bytes().all(|c| c.is_ascii_alphanumeric())
         && !matches!(n, "Integer" | "Bool" | "Text" | "Array")

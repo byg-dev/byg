@@ -36,6 +36,7 @@ fn native_bootstrap_handoff() {
         seed: &seed,
         emitter: &emitter,
     };
+    generated_get(&harness);
     arithmetic_cases(&harness);
     for binary in [&seed, &emitter] {
         rejected_inputs(binary);
@@ -131,6 +132,49 @@ impl Harness<'_> {
             verify(&exe, opt);
         }
     }
+}
+
+// Compile the binding generator with the rebuilt emitter, run it, then compile
+// the generated records and entry point together with a real business function.
+fn generated_get(harness: &Harness<'_>) {
+    harness.verify(concat!(include_str!("../../../standard/resources/resources.byg"),"\n",
+        include_str!("../../../standard/resources/resources.test.byg"),
+        "\nfunction main() returns Bool\n    return test_resource_id() and test_invalid_resource_id() and test_resource_path() and test_invalid_resource_path()"),
+        "",0,"1\n");
+    let generator = concat!(
+        include_str!("../../../compiler/packages/bindings/get.byg"),
+        r#"
+function main() returns Text
+    let fields = get_field("name", "Text")
+    let records = get_records("GetTicketRequest", "Ticket", fields)
+    let frames = get_frame("name", "Text")
+    let entry = get_entry("GetTicketRequest", get_handler_name("Ticket"), "NotFound", frames)
+    return join([records, "\n", entry])
+"#
+    );
+    let adapter = std::cell::OnceCell::new();
+    harness.verify_with(generator, "", |exe, opt| {
+        let run = Command::new(exe).output().expect("run generator");
+        assert!(run.status.success(), "{opt}");
+        let source = String::from_utf8(run.stdout).expect("Byg source");
+        assert_eq!(adapter.get_or_init(|| source.clone()), &source);
+    });
+    let program = format!(
+        "{}\n{}\n{}",
+        include_str!("../../../standard/numbers/numbers.byg"),
+        super::api::HANDLER,
+        adapter.get().expect("generated source")
+    );
+    harness.verify_with(&program, "", |exe, opt| {
+        for (name, exit, expected) in [
+            ("tickets/seat-4", 0, "14:tickets/seat-4\n"),
+            ("tickets/seat-5", 66, ""),
+        ] {
+            let run = Command::new(exe).arg(name).output().expect("run handler");
+            assert_eq!(run.status.code(), Some(exit), "{opt} {name}");
+            assert_eq!(run.stdout, expected.as_bytes(), "{opt} {name}");
+        }
+    });
 }
 
 fn arithmetic_cases(harness: &Harness<'_>) {

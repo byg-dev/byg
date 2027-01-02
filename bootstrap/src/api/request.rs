@@ -5,7 +5,7 @@ use crate::interpreter::Interpreter;
 use crate::model::{Diagnostic, Result};
 use crate::{check, parser};
 use protox::prost::Message;
-use protox::prost_reflect::{DynamicMessage, Value};
+use protox::prost_reflect::{DynamicMessage, ReflectMessage, Value};
 use serde_json::json;
 use std::fmt::Write as _;
 
@@ -76,10 +76,16 @@ pub(super) fn hex(bytes: &[u8]) -> String {
 pub(super) fn preview(report: &Report, path: &str) -> Result<serde_json::Value> {
     let (rpc, request) = bind(report, path)?;
     let name = super::string(&request, "name");
+    let output = report
+        .pool
+        .get_message_by_name(&rpc.output)
+        .ok_or_else(invalid)?;
+    let handler = super::handler::preview(&request.descriptor(), &output)?;
     Ok(json!({
         "conformance": report.conformance,
         "descriptorSha256": report.descriptor_sha256,
         "input": rpc.input,
+        "handler":handler,
         "http": {"method": "GET", "path": path},
         "connect": {
             "method": "POST", "path": rpc.connect_path,

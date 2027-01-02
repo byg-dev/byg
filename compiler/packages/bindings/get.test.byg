@@ -1,0 +1,12 @@
+function test_get_name() returns Bool
+    return get_handler_name("Ticket") == "get_ticket" and get_handler_name("ReservedSeat2") == "get_reserved_seat2"
+
+function test_get_types() returns Bool
+    let fields = join([get_field("name", "Text"), get_field("active", "Bool")])
+    let records = get_records("GetTicketRequest", "Ticket", fields)
+    return records == "record GetTicketRequest\n    name as Text\n\nrecord Ticket\n    name as Text\n    active as Bool\n"
+
+function test_get_frames() returns Bool
+    require get_frame("name", "Text") == "byg_frame(answer.name)"
+    require get_frame("seats", "Integer") == "byg_frame(decimal(answer.seats))"
+    return get_frame("active", "Bool") == "byg_frame(byg_boolean(answer.active))"

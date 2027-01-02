@@ -143,7 +143,7 @@ clang -Wno-override-module -O3 "$work/availability.ll" -o "$work/availability"
 
 Expect `Sold out`. The `first/` and `second/` directories each contain `emitter.ll`, `emitter.o` and `emitter`. The script assembles a single source argument from the compiler, its two packages and three standard modules in a fixed order. It rejects unfamiliar imports. This step is specific to the emitter and subject to the host's command argument size limit. The workspace loader, CLI, incremental checks and reference interpreter still use Rust.
 
-Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted, seed-built and rebuilt emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs the text and number libraries and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
+Run `cargo test --locked --test conformance native_bootstrap_handoff` to verify the handoff. The test compares IR from the interpreted, seed-built and rebuilt emitters, links it at both optimization levels, and checks outputs against separate expectations. It exercises every byte for operator precedence and every state/byte pair for the UTF-8 runtime. It compiles the lexer with its character rules, runs the text, resource and number libraries and compiles the [literal encoder](../compiler/services/emit/literals.byg) with the number library. It also rebuilds both text runtime generators using the Byg compiler and checks that they reproduce the LLVM embedded in their own modules byte for byte.
 
 ## Standard modules
 
@@ -261,7 +261,7 @@ Use `byg inspect` with `symbol`, `callers`, `dependencies`, `effects` or `affect
 
 Byg can bind an HTTP path to a unary Connect request using local Protobuf descriptors. The [ticket fixture](tests/conformance/api.rs) models a `Ticket` whose only field is its resource name. Run the complete example and its rejection cases from the repository root with `cargo test --locked --test conformance api::`.
 
-For the fixture's schema, this is the whole handler in `handler.byg`. Byg supplies both records.
+For the fixture's schema, this is the whole handler in `handler.byg`. Byg supplies both records. `byg api request` exposes the generated declarations in `result.handler.records` and the expected function header in `result.handler.signature` with `--json`. A null handler means the wire request is available but the adapter cannot represent its types.
 
 ```byg
 function get_ticket(request as GetTicketRequest) returns Ticket
@@ -282,6 +282,8 @@ byg api docs contracts --check
 ```
 
 The first test returns `tickets/seat-4`. The second exits 1 with BYG3011, status code 5 and reason `NOT_FOUND`. Both exercise the interpreter, native debug and native release. A disagreement yields BYG3010. The CLI uses temporary executables and the local object cache. Every invocation resolves the route and encodes the messages again. Use only trusted handler source and toolchains.
+
+The [binding generator](../compiler/packages/bindings/get.byg) is written in Byg. The bootstrap interprets its templates against descriptor names and validated field kinds. The compiler rebuild test also compiles the generator, runs it and compiles the generated source together with the ticket handler. Rust still resolves descriptors, runs the checks and handles wire encoding.
 
 The handler file stands alone and can use embedded standard modules. Name the function with `get` followed by each capital in the resource name lowercased and prefixed by an underscore. The adapter reserves `main`, `byg_frame`, `byg_boolean` and the standard number functions. It accepts a proto3 request with just a string `name` and a flat resource with implicit-presence `string`, `bool`, `int32` or `int64` fields in field-number order. The business function must be pure and return the requested resource name. BYG5004 reports unsupported shapes or mismatches. JSON uses strings for 64-bit integers. Paths currently require lower-case label IDs and exclude query parameters and percent encoding.
 

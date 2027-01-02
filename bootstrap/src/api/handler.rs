@@ -8,7 +8,6 @@ use crate::{check, llvm, native, parser, workspace};
 use protox::prost::Message;
 use protox::prost_reflect::{DynamicMessage, Kind, MessageDescriptor, ReflectMessage, Value};
 use serde_json::{Value as Json, json};
-use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -16,63 +15,83 @@ fn invalid(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new("BYG5004", message)
 }
 
-// Frame each scalar by its UTF-8 byte length. Text can contain any delimiter.
-fn adapter(
-    input: &MessageDescriptor,
-    output: &MessageDescriptor,
-    handler: &str,
-    failures: &str,
-) -> Result<String> {
-    if input.fields().len() != 1 || input.fields().any(|f| f.supports_presence()) {
-        return Err(invalid(
-            "expected a Get request with just a proto3 string name",
-        ));
-    }
-    let mut source = format!(
-        "record {}\n    name as Text\nrecord {}\n",
-        input.name(),
-        output.name()
-    );
-    let mut frames = Vec::new();
-    let mut boolean = false;
-    for field in output.fields() {
-        let name = field.name();
-        let unsupported = || {
-            invalid(format!(
-                "unsupported Get response field {}",
-                field.full_name()
-            ))
-        };
-        if !parser::identifier(name) || field.is_list() || field.supports_presence() {
-            return Err(unsupported());
+// The Byg compiler package owns all source templates. The host resolves
+// descriptors and restricts projection to the wire kinds we can round-trip.
+struct Binding {
+    name: String,
+    records: String,
+    frames: String,
+    generator: Program,
+}
+
+impl Binding {
+    fn new(input: &MessageDescriptor, output: &MessageDescriptor) -> Result<Self> {
+        if input.fields().len() != 1 || input.fields().any(|f| f.supports_presence()) {
+            return Err(invalid(
+                "expected a Get request with just a proto3 string name",
+            ));
         }
-        let (ty, expr) = match field.kind() {
-            Kind::String => ("Text", format!("answer.{name}")),
-            Kind::Int32 | Kind::Int64 => ("Integer", format!("decimal(answer.{name})")),
-            Kind::Bool => {
-                boolean = true;
-                ("Bool", format!("byg_boolean(answer.{name})"))
+        if ![input.name(), output.name()]
+            .into_iter()
+            .all(parser::type_name)
+        {
+            return Err(invalid("expected PascalCase message names"));
+        }
+        let broken = || Diagnostic::new("BYG9007", "invalid embedded Get generator");
+        let generator = parser::parse(include_str!("../../../compiler/packages/bindings/get.byg"))
+            .map_err(|_| broken())?;
+        check::analyze(&generator, &Cache::disabled()).map_err(|_| broken())?;
+        let mut emit = Interpreter::new(&generator);
+        let name = emit.generate_text("get_handler_name", &[output.name()])?;
+        let mut fields = String::new();
+        let mut frames = Vec::new();
+        for field in output.fields() {
+            let unsupported = || {
+                invalid(format!(
+                    "unsupported Get response field {}",
+                    field.full_name()
+                ))
+            };
+            if !parser::identifier(field.name()) || field.is_list() || field.supports_presence() {
+                return Err(unsupported());
             }
-            _ => return Err(unsupported()),
-        };
-        writeln!(source, "    {name} as {ty}").expect("write string");
-        frames.push(format!("byg_frame({expr})"));
+            let ty = match field.kind() {
+                Kind::String => "Text",
+                Kind::Int32 | Kind::Int64 => "Integer",
+                Kind::Bool => "Bool",
+                _ => return Err(unsupported()),
+            };
+            let args = [field.name(), ty];
+            fields.push_str(&emit.generate_text("get_field", &args)?);
+            frames.push(emit.generate_text("get_frame", &args)?);
+        }
+        let records = emit.generate_text("get_records", &[input.name(), output.name(), &fields])?;
+        Ok(Self {
+            name,
+            records,
+            frames: frames.join(", "),
+            generator,
+        })
     }
-    if boolean {
-        source.push_str("function byg_boolean(flag as Bool) returns Text\n    if flag\n        return \"true\"\n    return \"false\"\n");
+
+    fn signature(&self, input: &MessageDescriptor, output: &MessageDescriptor) -> String {
+        format!(
+            "function {}(request as {}) returns {}",
+            self.name,
+            input.name(),
+            output.name()
+        )
     }
-    source.push_str("function byg_frame(text as Text) returns Text\n    return join([decimal(byte_count(text)), \":\", text])\nfunction main(name as Text) returns Text\n");
-    if !failures.is_empty() {
-        writeln!(source, "    fails {failures}").expect("write string");
+}
+
+pub(super) fn preview(input: &MessageDescriptor, output: &MessageDescriptor) -> Result<Json> {
+    match Binding::new(input, output) {
+        Ok(binding) => {
+            Ok(json!({"records":binding.records,"signature":binding.signature(input,output)}))
+        }
+        Err(error) if error.id == "BYG5004" => Ok(Json::Null),
+        Err(error) => Err(error),
     }
-    writeln!(
-        source,
-        "    let answer = {handler}({}(name = name))\n    return join([{}])",
-        input.name(),
-        frames.join(", ")
-    )
-    .expect("write string");
-    Ok(source)
 }
 
 fn program(
@@ -90,21 +109,14 @@ fn program(
         }
         errors
     })?;
-    let mut handler = String::from("get");
-    for c in output.name().chars() {
-        if c.is_ascii_uppercase() {
-            handler.push('_');
-        }
-        handler.push(c.to_ascii_lowercase());
-    }
+    let binding = Binding::new(input, output).map_err(|error| vec![error])?;
     let signature = || {
         vec![invalid(format!(
-            "expected function {handler}(request as {}) returns {}",
-            input.name(),
-            output.name()
+            "expected a pure {}",
+            binding.signature(input, output)
         ))]
     };
-    let f = parsed.functions.get(&handler).ok_or_else(signature)?;
+    let f = parsed.functions.get(&binding.name).ok_or_else(signature)?;
     if !matches!(f.params.as_slice(), [(_,Type::Record(n))] if n==input.name())
         || f.result != Type::Record(output.name().into())
         || f.needs_clock
@@ -118,7 +130,14 @@ fn program(
         .collect::<Vec<_>>()
         .join(", ");
     source.push('\n');
-    source.push_str(&adapter(input, output, &handler, &failures).map_err(|e| vec![e])?);
+    source.push_str(&binding.records);
+    let entry = Interpreter::new(&binding.generator)
+        .generate_text(
+            "get_entry",
+            &[input.name(), &binding.name, &failures, &binding.frames],
+        )
+        .map_err(|e| vec![e])?;
+    source.push_str(&entry);
     let mut p = parser::parse(&source)?;
     for key in p.records.keys().chain(p.functions.keys()) {
         p.origins.insert(key.clone(), file.into());

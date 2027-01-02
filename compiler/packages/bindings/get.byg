@@ -1,0 +1,42 @@
+module compiler.bindings
+
+# The descriptor reader supplies validated names. Request values never enter source.
+function get_handler_name(resource as Text) returns Text
+    let letters = "abcdefghijklmnopqrstuvwxyz"
+    variable name = "get"
+    variable index = 0
+    while index < byte_count(resource)
+        let code = byte_at(resource, index)
+        if code >= 65 and code <= 90
+            set name = join([name, "_", slice(letters, code - 65, code - 64)])
+        else
+            require code >= 97 and code <= 122 or code >= 48 and code <= 57
+            set name = join([name, slice(resource, index, index + 1)])
+        set index = index + 1
+    return name
+
+function get_records(request as Text, resource as Text, fields as Text) returns Text
+    return join(["record ", request, "\n    name as Text\n\nrecord ", resource, "\n", fields])
+
+function get_field(name as Text, kind as Text) returns Text
+    require kind == "Text" or kind == "Bool" or kind == "Integer"
+    return join(["    ", name, " as ", kind, "\n"])
+
+# The native and interpreted adapters return byte-counted text so that line
+# breaks and delimiters inside a field survive the process boundary.
+function get_frame(name as Text, kind as Text) returns Text
+    if kind == "Integer"
+        return join(["byg_frame(decimal(answer.", name, "))"])
+    if kind == "Bool"
+        return join(["byg_frame(byg_boolean(answer.", name, "))"])
+    require kind == "Text"
+    return join(["byg_frame(answer.", name, ")"])
+
+function get_entry(request as Text, handler as Text, failures as Text, frames as Text) returns Text
+    let helpers = "function byg_boolean(flag as Bool) returns Text\n    if flag\n        return \"true\"\n    return \"false\"\n\n"
+    let frame = "function byg_frame(text as Text) returns Text\n    return join([decimal(byte_count(text)), \":\", text])\n\n"
+    variable entry = "function main(name as Text) returns Text\n"
+    if failures != ""
+        set entry = join([entry, "    fails ", failures, "\n"])
+    let call = join(["    let answer = ", handler, "(", request, "(name = name))\n"])
+    return join([helpers, frame, entry, call, "    return join([", frames, "])\n"])

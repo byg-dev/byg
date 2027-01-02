@@ -198,6 +198,15 @@ fn request_matches_protoc_and_validates_resource_paths() {
     let d = dir.path();
     let run = |path: &str, status| invoke(d, &["api", "request", "contracts", path], status);
     let response = run("/v1/tickets/seat-4", 0);
+    let binding = &response["result"]["handler"];
+    assert_eq!(
+        binding["signature"],
+        "function get_ticket(request as GetTicketRequest) returns Ticket"
+    );
+    assert_eq!(
+        binding["records"],
+        "record GetTicketRequest\n    name as Text\n\nrecord Ticket\n    name as Text\n"
+    );
     let connect = &response["result"]["connect"];
     assert_eq!(connect["path"], "/byg.tickets.v1.TicketService/GetTicket");
     assert_eq!(connect["headers"]["connect-protocol-version"], "1");
@@ -349,7 +358,7 @@ fn unknown_imports_and_duplicate_declarations_cannot_escape_the_contract_root() 
     }
 }
 
-const HANDLER: &str = r#"function get_ticket(request as GetTicketRequest) returns Ticket
+pub(super) const HANDLER: &str = r#"function get_ticket(request as GetTicketRequest) returns Ticket
     fails NotFound
     require request.name == "tickets/seat-4" otherwise NotFound
     return Ticket(name = request.name)

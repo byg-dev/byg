@@ -61,21 +61,32 @@ impl<'a> Interpreter<'a> {
         }
     }
     pub fn compiler_text(&mut self, name: &str) -> Result<String> {
+        self.generate_text(name, &[])
+    }
+    pub fn generate_text(&mut self, name: &str, inputs: &[&str]) -> Result<String> {
+        use crate::model::{Access, Type};
         let invalid = || {
             Diagnostic::new(
                 "BYG9007",
-                "expected a pure text generator without parameters",
+                "expected a pure text generator matching the supplied parameters",
             )
         };
         let f = self.program.functions.get(name).ok_or_else(invalid)?;
-        if !f.params.is_empty()
+        if f.params.len() != inputs.len()
+            || f.params
+                .iter()
+                .any(|(name, ty)| *ty != Type::Text || f.access.get(name) != Some(&Access::Read))
             || f.needs_clock
             || !f.fails.is_empty()
             || f.result != crate::model::Type::Text
         {
             return Err(invalid());
         }
-        let Value::Text(value) = self.invoke(name, &[])? else {
+        let args = inputs
+            .iter()
+            .map(|text| Value::Text((*text).into()))
+            .collect::<Vec<_>>();
+        let Value::Text(value) = self.invoke(name, &args)? else {
             return Err(invalid());
         };
         Ok(value.to_string())
