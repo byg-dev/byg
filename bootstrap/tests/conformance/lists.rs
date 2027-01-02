@@ -5,19 +5,19 @@ use std::fs;
 pub(super) const EXAMPLE: &str = include_str!("../../../examples/lists.byg");
 
 pub(super) const PHRASES: &str = r#"function add_one(change items as List of Integer, value as Integer) returns Integer
-    add value + 1 to items
+    add value plus 1 to items
     return count(items)
 
 function main() returns Integer
-    variable to = empty list of Integer
-    let empty = to
-    let is = add_one(change to, 40)
-    let equals = 2
+    variable to is empty list of Integer
+    empty is to
+    is is add_one(change to, 40)
+    equals is 2
     require is equals 1 and count(empty) equals 0
     require equals is above -1 and equals is below 3
-    require equals is at least 1 + 1 and equals is at most 2
+    require equals is at least 1 plus 1 and equals is at most 2
     require "a" does not equal "b" and true equals true
-    add to[0] + count(to) to to
+    add to[0] plus count(to) to to
     require false or count(to) equals 2 and to[0] equals 41
     return to[1]
 "#;
@@ -40,7 +40,7 @@ function test_names() returns Bool
     return join(names(["one", "two"])) equals "oneList<Text>() to "
 "#;
     let after = r#"function names(items as Array of Text length 2) returns List of Text
-    variable kept = empty list of Text
+    variable kept is empty list of Text
     add items[0] to kept
     add join(["List<Text>()", " to "]) to kept # Array<Text, 2>
     return kept

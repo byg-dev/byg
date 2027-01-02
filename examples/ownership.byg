@@ -1,13 +1,13 @@
 function deposit(change balance as Integer, amount as Integer) returns Integer
-    ensure result == balance
-    set balance = balance + amount
+    ensure result equals balance
+    increase balance by amount
     return balance
 
 function finish(take balance as Integer) returns Integer
     return balance
 
 function main() returns Integer
-    variable balance = 40
-    let updated = deposit(change balance, 2)
-    require updated == balance
+    variable balance is 40
+    updated is deposit(change balance, 2)
+    require updated equals balance
     return finish(take balance)

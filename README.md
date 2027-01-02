@@ -43,7 +43,10 @@ function hold(stock as Inventory, quantity as Integer) returns Inventory
     require quantity is above 0
     require stock.available is at least quantity
     ensure total(result) equals total(stock)
-    return Inventory(available = stock.available - quantity, held = stock.held + quantity)
+    variable updated is stock
+    decrease updated.available by quantity
+    increase updated.held by quantity
+    return updated
 ```
 
 `byg inspect affected` traces the tests that depend on `hold`. After an edit, `byg cache status` explains which tests would run again. For a [multi-package example](bootstrap/README.md#shared-code-in-a-monorepo), trace a price change from a shared package through checkout.

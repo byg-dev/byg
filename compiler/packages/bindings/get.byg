@@ -5,17 +5,17 @@ function get_handler_name(resource as Text) returns Text
     return handler_name("get", resource)
 
 function handler_name(verb as Text, resource as Text) returns Text
-    let letters = "abcdefghijklmnopqrstuvwxyz"
-    variable name = verb
-    variable index = 0
+    letters is "abcdefghijklmnopqrstuvwxyz"
+    variable name is verb
+    variable index is 0
     while index < byte_count(resource)
-        let code = byte_at(resource, index)
+        code is byte_at(resource, index)
         if code >= 65 and code <= 90
-            set name = join([name, "_", slice(letters, code - 65, code - 64)])
+            set name to join([name, "_", slice(letters, code minus 65, code minus 64)])
         else
             require code >= 97 and code <= 122 or code >= 48 and code <= 57
-            set name = join([name, slice(resource, index, index + 1)])
-        set index = index + 1
+            set name to join([name, slice(resource, index, index plus 1)])
+        increase index by 1
     return name
 
 function get_records(request as Text, resource as Text, fields as Text) returns Text
@@ -36,35 +36,35 @@ function get_frame(name as Text, kind as Text) returns Text
     return join(["byg_frame(answer.", name, ")"])
 
 function binding_helpers() returns Text
-    let helpers = "function byg_boolean(flag as Bool) returns Text\n    if flag\n        return \"true\"\n    return \"false\"\n\n"
-    let frame = "function byg_frame(text as Text) returns Text\n    return join([decimal(byte_count(text)), \":\", text])\n\n"
+    helpers is "function byg_boolean(flag as Bool) returns Text\n    if flag\n        return \"true\"\n    return \"false\"\n\n"
+    frame is "function byg_frame(text as Text) returns Text\n    return join([decimal(byte_count(text)), \":\", text])\n\n"
     return join([helpers, frame])
 
 function get_entry(request as Text, handler as Text, failures as Text, frames as Text) returns Text
-    variable entry = "function main(name as Text) returns Text\n"
+    variable entry is "function main(name as Text) returns Text\n"
     if failures != ""
-        set entry = join([entry, "    fails ", failures, "\n"])
-    let call = join(["    let answer = ", handler, "(", request, "(name = name))\n"])
+        set entry to join([entry, "    fails ", failures, "\n"])
+    call is join(["    answer is ", handler, "(", request, "(name is name))\n"])
     return join([binding_helpers(), entry, call, "    return join([", frames, "])\n"])
 
 # The bounded List test provider materializes one ordered snapshot per call.
 # Each slot holds one framed row. No user values enter the generated source.
 function list_entry(resource as Text, scope as Text, failures as Text, frames as Text, limit as Text, array_handler as Text) returns Text
-    variable entry = "function main(page_size as Text) returns Text\n"
-    variable parent = ""
-    variable prefix = ""
+    variable entry is "function main(page_size as Text) returns Text\n"
+    variable parent is ""
+    variable prefix is ""
     if scope == "parent"
-        set entry = "function main(page_size as Text, parent as Text) returns Text\n"
-        set parent = "parent"
-        set prefix = "parent, "
-    let check = "    require parse_integer(page_size) >= 0 otherwise InvalidInput\n"
-    let allocate = join(["    variable rows = repeat(\"\", ", limit, ")\n"])
-    let encode = join(["        set rows[index] = join([", frames, "])\n"])
-    let finish = "    return join(rows)\n"
+        set entry to "function main(page_size as Text, parent as Text) returns Text\n"
+        set parent to "parent"
+        set prefix to "parent, "
+    check is "    require parse_integer(page_size) is at least 0 otherwise InvalidInput\n"
+    allocate is join(["    variable rows is repeat(\"\", ", limit, ")\n"])
+    encode is join(["        set rows[index] to join([", frames, "])\n"])
+    finish is "    return join(rows)\n"
     if array_handler != ""
-        let loop = join(["    for index, answer in ", array_handler, "(", parent, ")\n"])
+        loop is join(["    for index, answer in ", array_handler, "(", parent, ")\n"])
         return join([binding_helpers(), entry, "    fails ", failures, "\n", check, allocate, loop, encode, finish])
-    let size = join(["    let size = ", resource, "_count(", parent, ")\n"])
-    let prepare = "    require size >= 0 and size <= count(rows)\n    variable index = 0\n    while index < size\n"
-    let call = join(["        let answer = ", resource, "_at(", prefix, "index)\n"])
-    return join([binding_helpers(), entry, "    fails ", failures, "\n", check, size, allocate, prepare, call, encode, "        set index = index + 1\n", finish])
+    size is join(["    size is ", resource, "_count(", parent, ")\n"])
+    prepare is "    require size is at least 0 and size is at most count(rows)\n    variable index is 0\n    while index is below size\n"
+    call is join(["        answer is ", resource, "_at(", prefix, "index)\n"])
+    return join([binding_helpers(), entry, "    fails ", failures, "\n", check, size, allocate, prepare, call, encode, "        increase index by 1\n", finish])

@@ -34,7 +34,7 @@ function utf8_step(state as Integer, byte as Integer) returns Integer
         if state == 6 and byte < 144 or state == 7 and byte >= 144
             return -1
         return 2
-    return state - 1
+    return state minus 1
 
 function test_valid_scalar() returns Bool
     return utf8_step(utf8_step(utf8_step(utf8_step(0, 240), 159), 146), 153) == 0

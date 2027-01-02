@@ -18,6 +18,12 @@ Word comparisons use the existing precedence and type rules. For example, `if pr
 
 Old collection syntax remains readable by both compilers. The formatter migrates it after verifying that the program has the same syntax tree. The [bootstrap guide](../bootstrap/README.md#build-a-list-at-runtime) shows the supported forms.
 
+## Make each change of state visible
+
+`remaining is held minus 1` introduces a new fixed value. `decrease held by 1` changes the existing count. Byg infers types, checks access and lowers both forms to checked native arithmetic. The distinction between calculating and changing a value stays visible in the source.
+
+An adjustment resolves the target once, checks every index and evaluates the amount before committing the new integer. `decrease seats[row].held by count` is valid for a mutable integer field. `decrease held by true` fails type checking. Nothing in the spelling implies a lock or a particular inventory policy.
+
 ## Design and build the full platform together
 
 The product includes the compiler, runtime, CLI, package manager, API and storage layers, observability, testing, documentation and deployment from the outset. Define their shared contracts together, implement in dependency order and continuously verify the interactions. A change to an effect declaration, for instance, can change package grants, lint findings, test eligibility, generated Markdown and deployment requirements.

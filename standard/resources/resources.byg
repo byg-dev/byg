@@ -4,56 +4,56 @@ module standard.resources
 function valid_uuid4(id as Text) returns Bool
     if byte_count(id) != 36
         return false
-    variable index = 0
+    variable index is 0
     while index < 36
-        let code = byte_at(id, index)
+        code is byte_at(id, index)
         if index == 8 or index == 13 or index == 18 or index == 23
             if code != 45
                 return false
         else
-            let digit = code >= 48 and code <= 57
-            let upper = code >= 65 and code <= 70
-            let lower = code >= 97 and code <= 102
+            digit is code >= 48 and code <= 57
+            upper is code >= 65 and code <= 70
+            lower is code >= 97 and code <= 102
             if (digit or upper or lower) == false
                 return false
-        set index = index + 1
+        increase index by 1
     if byte_at(id, 14) != 52
         return false
-    let nibble = byte_at(id, 19)
+    nibble is byte_at(id, 19)
     return nibble == 56 or nibble == 57 or nibble == 65 or nibble == 66 or nibble == 97 or nibble == 98
 
 # AIP-122 user-specified resource IDs use a lower-case DNS label.
 function valid_resource_id(id as Text) returns Bool
-    let size = byte_count(id)
+    size is byte_count(id)
     if size == 0 or size > 63
         return false
-    variable index = 0
+    variable index is 0
     while index < size
-        let code = byte_at(id, index)
-        let letter = code >= 97 and code <= 122
-        let digit = code >= 48 and code <= 57
+        code is byte_at(id, index)
+        letter is code >= 97 and code <= 122
+        digit is code >= 48 and code <= 57
         if letter == false
             if index == 0
                 return false
-            if digit == false and (code != 45 or index + 1 == size)
+            if digit == false and (code != 45 or index plus 1 == size)
                 return false
-        set index = index + 1
+        increase index by 1
     return true
 
 # Match an alternating collection/ID path such as venues/*/tickets/*.
 function matches_resource(name as Text, shape as Text) returns Bool
-    variable index = 0
-    variable offset = 0
-    variable identifier = false
+    variable index is 0
+    variable offset is 0
+    variable identifier is false
     while index < byte_count(name) and offset < byte_count(shape)
-        let start = index
-        let first = offset
+        start is index
+        first is offset
         while index < byte_count(name) and byte_at(name, index) != 47
-            set index = index + 1
+            increase index by 1
         while offset < byte_count(shape) and byte_at(shape, offset) != 47
-            set offset = offset + 1
-        let segment = slice(name, start, index)
-        let expected = slice(shape, first, offset)
+            increase offset by 1
+        segment is slice(name, start, index)
+        expected is slice(shape, first, offset)
         if identifier
             if expected != "*" or valid_resource_id(segment) == false
                 return false
@@ -62,7 +62,7 @@ function matches_resource(name as Text, shape as Text) returns Bool
                 return false
         if index == byte_count(name) or offset == byte_count(shape)
             return identifier and index == byte_count(name) and offset == byte_count(shape)
-        set identifier = identifier == false
-        set index = index + 1
-        set offset = offset + 1
+        set identifier to identifier == false
+        increase index by 1
+        increase offset by 1
     return false

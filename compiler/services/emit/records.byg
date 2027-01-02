@@ -11,165 +11,165 @@ record Layouts
     code as Text
 
 function empty_layouts() returns Layouts
-    return Layouts(names = repeat("", 32), offsets = repeat(0, 33), fields = repeat("", 128), types = repeat("", 128), sizes = repeat(0, 32), size = 0, next = 0, code = "")
+    return Layouts(names is repeat("", 32), offsets is repeat(0, 33), fields is repeat("", 128), types is repeat("", 128), sizes is repeat(0, 32), size is 0, next is 0, code is "")
 
 function record_type(name as Text) returns Text
     fails InvalidInput
     require name != "" and uppercase(byte_at(name, 0)) otherwise InvalidInput
     require name != "Text" and name != "Bool" and name != "Integer" and name != "Array" and name != "List" otherwise InvalidInput
-    variable index = 1
+    variable index is 1
     while index < byte_count(name)
-        let byte = byte_at(name, index)
+        byte is byte_at(name, index)
         require uppercase(byte) or lowercase(byte) or digit(byte) otherwise InvalidInput
-        set index = index + 1
+        increase index by 1
     return join(["%record.", name])
 
 function layout_index(layouts as Layouts, kind as Text) returns Integer
-    variable index = 0
+    variable index is 0
     while index < layouts.size
         if layouts.names[index] == kind
             return index
-        set index = index + 1
+        increase index by 1
     return -1
 
 function add_layout(layouts as Layouts, source as Text, declaration as Line) returns Layouts
     fails InvalidInput
-    let name = next_token(declaration.text, declaration.first.end)
-    let ty = record_type(name.spelling)
+    name is next_token(declaration.text, declaration.first.end)
+    ty is record_type(name.spelling)
     require next_token(declaration.text, name.end).spelling == "" otherwise InvalidInput
     require layouts.size < count(layouts.names) and layout_index(layouts, ty) < 0 otherwise InvalidInput
-    variable names = layouts.names
-    variable offsets = layouts.offsets
-    variable fields = layouts.fields
-    variable types = layouts.types
-    let start = offsets[layouts.size]
-    variable end = start
-    variable index = declaration.next
-    variable definition = join([ty, " = type {"])
-    let tagged = declaration.first.spelling == "variant"
+    variable names is layouts.names
+    variable offsets is layouts.offsets
+    variable fields is layouts.fields
+    variable types is layouts.types
+    start is offsets[layouts.size]
+    variable end is start
+    variable index is declaration.next
+    variable definition is join([ty, " = type {"])
+    tagged is declaration.first.spelling == "variant"
     if tagged
         require end < count(fields) otherwise InvalidInput
-        set fields[end] = "$tag"
-        set types[end] = "i64"
-        set end = end + 1
-        set definition = join([definition, "i64"])
-    variable done = false
+        set fields[end] to "$tag"
+        set types[end] to "i64"
+        increase end by 1
+        set definition to join([definition, "i64"])
+    variable done is false
     while index < byte_count(source) and done == false
-        let line = source_line(source, index)
+        line is source_line(source, index)
         if line.first.spelling != "" and line.first.start == 0
-            set done = true
+            set done to true
         else
-            set index = line.next
+            set index to line.next
             if line.first.spelling != ""
                 require line.first.start == 4 and end < count(fields) otherwise InvalidInput
                 if tagged
                     require record_type(line.first.spelling) != "" otherwise InvalidInput
                 else
                     require binding_name(line.first.spelling) otherwise InvalidInput
-                variable prior = start
+                variable prior is start
                 while prior < end
                     require fields[prior] != line.first.spelling otherwise InvalidInput
-                    set prior = prior + 1
-                let separator = next_token(line.text, line.first.end)
-                variable storage = "i1"
+                    increase prior by 1
+                separator is next_token(line.text, line.first.end)
+                variable storage is "i1"
                 if tagged == false or separator.spelling != ""
                     require separator.spelling == "as" otherwise InvalidInput
-                    let item = declared_type(line.text, separator.end)
+                    item is declared_type(line.text, separator.end)
                     require next_token(line.text, item.end).spelling == "" otherwise InvalidInput
-                    set types[end] = item.kind
-                    set storage = item.kind
-                set fields[end] = line.first.spelling
+                    set types[end] to item.kind
+                    set storage to item.kind
+                set fields[end] to line.first.spelling
                 if end > start
-                    set definition = join([definition, ", "])
-                set definition = join([definition, storage])
-                set end = end + 1
-    require end > start and (tagged == false or end > start + 1) otherwise InvalidInput
-    set names[layouts.size] = ty
-    set offsets[layouts.size + 1] = end
-    let code = join([layouts.code, definition, "}\n"])
-    return Layouts(names = names, offsets = offsets, fields = fields, types = types, sizes = layouts.sizes, size = layouts.size + 1, next = index, code = code)
+                    set definition to join([definition, ", "])
+                set definition to join([definition, storage])
+                increase end by 1
+    require end > start and (tagged == false or end > start plus 1) otherwise InvalidInput
+    set names[layouts.size] to ty
+    set offsets[layouts.size plus 1] to end
+    code is join([layouts.code, definition, "}\n"])
+    return Layouts(names is names, offsets is offsets, fields is fields, types is types, sizes is layouts.sizes, size is layouts.size plus 1, next is index, code is code)
 
 # Resolve leaves first to check forward references, cycles and expanded size.
 function resolve_layouts(layouts as Layouts) returns Layouts
     fails InvalidInput
-    variable sizes = repeat(0, 32)
-    variable remaining = layouts.size
+    variable sizes is repeat(0, 32)
+    variable remaining is layouts.size
     while remaining > 0
-        let before = remaining
-        variable index = 0
+        before is remaining
+        variable index is 0
         while index < layouts.size
             if sizes[index] == 0
-                variable size = 0
-                variable field = layouts.offsets[index]
-                variable ready = true
-                while field < layouts.offsets[index + 1] and ready
-                    variable ty = layouts.types[field]
-                    variable length = 1
+                variable size is 0
+                variable field is layouts.offsets[index]
+                variable ready is true
+                while field < layouts.offsets[index plus 1] and ready
+                    variable ty is layouts.types[field]
+                    variable length is 1
                     if starts_with(ty, "[")
-                        let array = shape(ty)
-                        set ty = array.item
-                        set length = parse_integer(array.length)
+                        array is shape(ty)
+                        set ty to array.item
+                        set length to parse_integer(array.length)
                     if starts_with(ty, "{")
-                        let item = list_item(ty)
+                        item is list_item(ty)
                         if starts_with(item, "%record.")
-                            let dependency = layout_index(layouts, item)
+                            dependency is layout_index(layouts, item)
                             require dependency >= 0 otherwise InvalidInput
-                            set ready = sizes[dependency] > 0
+                            set ready to sizes[dependency] > 0
                     if starts_with(ty, "%record.")
-                        let child = layout_index(layouts, ty)
+                        child is layout_index(layouts, ty)
                         require child >= 0 otherwise InvalidInput
-                        set ready = sizes[child] > 0
-                        set size = size + sizes[child] * length
+                        set ready to sizes[child] > 0
+                        increase size by sizes[child] times length
                     else
-                        set size = size + length
+                        increase size by length
                     require size <= 1024 otherwise InvalidInput
-                    set field = field + 1
+                    increase field by 1
                 if ready
-                    set sizes[index] = size
-                    set remaining = remaining - 1
-            set index = index + 1
+                    set sizes[index] to size
+                    decrease remaining by 1
+            increase index by 1
         require before != remaining otherwise InvalidInput
-    return Layouts(names = layouts.names, offsets = layouts.offsets, fields = layouts.fields, types = layouts.types, sizes = sizes, size = layouts.size, next = layouts.next, code = layouts.code)
+    return Layouts(names is layouts.names, offsets is layouts.offsets, fields is layouts.fields, types is layouts.types, sizes is sizes, size is layouts.size, next is layouts.next, code is layouts.code)
 
 function fits_layout(layouts as Layouts, item as Text, length as Integer) returns Bool
     if length < 1 or length > 1024
         return false
     if item == "i64" or item == "i1" or item == "%byg.text"
         return true
-    let index = layout_index(layouts, item)
-    return index >= 0 and layouts.sizes[index] * length <= 1024
+    index is layout_index(layouts, item)
+    return index >= 0 and layouts.sizes[index] times length <= 1024
 
 function valid_type(layouts as Layouts, ty as Text) returns Bool
     fails InvalidInput
     if starts_with(ty, "{")
         return fits_layout(layouts, list_item(ty), 1)
     if starts_with(ty, "[")
-        let array = shape(ty)
+        array is shape(ty)
         return fits_layout(layouts, array.item, parse_integer(array.length))
     return fits_layout(layouts, ty, 1)
 
 function select_field(layouts as Layouts, ty as Text, value as Text, field as Text, id as Text, address as Bool) returns Fragment
     fails InvalidInput
-    let layout = layout_index(layouts, ty)
+    layout is layout_index(layouts, ty)
     require layout >= 0 and is_variant(layouts, layout) == false otherwise InvalidInput
-    let start = layouts.offsets[layout]
-    variable index = start
-    while index < layouts.offsets[layout + 1]
+    start is layouts.offsets[layout]
+    variable index is start
+    while index < layouts.offsets[layout plus 1]
         if layouts.fields[index] == field
-            let name = join(["%field", id])
+            name is join(["%field", id])
             if address
-                let pointer = join(["  ", name, " = getelementptr ", ty, ", ", ty, "* ", value, ", i32 0, i32 ", decimal(index - start), "\n"])
-                return Fragment(code = pointer, operand = name, kind = layouts.types[index])
-            let code = join(["  ", name, " = extractvalue ", ty, " ", value, ", ", decimal(index - start), "\n"])
-            return Fragment(code = code, operand = name, kind = layouts.types[index])
-        set index = index + 1
+                pointer is join(["  ", name, " = getelementptr ", ty, ", ", ty, "* ", value, ", i32 0, i32 ", decimal(index minus start), "\n"])
+                return Fragment(code is pointer, operand is name, kind is layouts.types[index])
+            code is join(["  ", name, " = extractvalue ", ty, " ", value, ", ", decimal(index minus start), "\n"])
+            return Fragment(code is code, operand is name, kind is layouts.types[index])
+        increase index by 1
     fail InvalidInput
 
 function field_start(layouts as Layouts, layout as Integer, position as Integer, text as Text, start as Integer) returns Integer
     fails InvalidInput
-    let index = layouts.offsets[layout] + position
-    require index < layouts.offsets[layout + 1] otherwise InvalidInput
-    let name = next_token(text, start)
-    let equals = next_token(text, name.end)
+    index is layouts.offsets[layout] plus position
+    require index < layouts.offsets[layout plus 1] otherwise InvalidInput
+    name is next_token(text, start)
+    equals is next_token(text, name.end)
     require name.spelling == layouts.fields[index] and (equals.spelling == "=" or equals.spelling == "is") otherwise InvalidInput
     return equals.end

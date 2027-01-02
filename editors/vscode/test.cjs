@@ -57,6 +57,14 @@ async function verify() {
   check("if cost equals 2", "equals", "keyword.operator");
   check("let list = empty list of Text", "Text", "support.type");
   check("return equals(3)", "equals", "entity.name.function.call");
+  check("remaining is held minus 1", "remaining", "variable.other.constant");
+  check("remaining is held minus 1", "is", "keyword.operator.assignment");
+  check("remaining is held minus 1", "minus", "keyword.operator");
+  check("    variable held is 3", "held", "variable.other");
+  check("    decrease ticket.held by 1", "decrease", "keyword.control");
+  check("    increase total by 3", "by", "keyword.operator");
+  check("    return amount divided by 3", "divided by", "keyword.operator");
+  check("    return times(3)", "times", "entity.name.function.call");
   check("return append(names, name)", "append", "support.function");
   check("use standard.text", "standard.text", "entity.name.namespace");
   check("match attempt charge(take account)", "take", "storage.modifier");

@@ -3,6 +3,6 @@ use standard.text
 
 function main(input as Text) returns Integer
     fails InvalidInput
-    let quantity = parse_integer(trim_ascii(input))
-    require quantity > 0 otherwise InvalidInput
-    return quantity * 14
+    quantity is parse_integer(trim_ascii(input))
+    require quantity is above 0 otherwise InvalidInput
+    return quantity times 14

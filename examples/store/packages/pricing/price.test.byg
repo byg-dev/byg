@@ -1,6 +1,6 @@
 function test_price() returns Bool
     match attempt total(2)
         Success(value)
-            return value == 28
+            return value equals 28
         InvalidInput
             return false

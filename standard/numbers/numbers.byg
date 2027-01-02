@@ -19,42 +19,42 @@ function clamp(value as Integer, lower as Integer, upper as Integer) returns Int
 # Accumulate negative digits so the most negative Integer remains representable.
 function parse_integer(text as Text) returns Integer
     fails InvalidInput
-    let size = byte_count(text)
+    size is byte_count(text)
     require size > 0 otherwise InvalidInput
-    let negative = byte_at(text, 0) == 45
-    variable index = 0
-    variable last_digit = 7
+    negative is byte_at(text, 0) == 45
+    variable index is 0
+    variable last_digit is 7
     if negative
-        set index = 1
-        set last_digit = 8
+        set index to 1
+        set last_digit to 8
     require index < size otherwise InvalidInput
-    variable value = 0
+    variable value is 0
     while index < size
-        let digit = byte_at(text, index) - 48
+        digit is byte_at(text, index) minus 48
         require digit >= 0 and digit <= 9 otherwise InvalidInput
         require value >= -922337203685477580 otherwise InvalidInput
         if value == -922337203685477580
             require digit <= last_digit otherwise InvalidInput
-        set value = value * 10 - digit
-        set index = index + 1
+        set value to value times 10 minus digit
+        increase index by 1
     if negative
         return value
-    return 0 - value
+    return 0 minus value
 
 # Keep the accumulator nonpositive so the minimum Integer is printable.
 function decimal(number as Integer) returns Text
     if number == 0
         return "0"
-    variable value = number
+    variable value is number
     if value > 0
-        set value = 0 - value
-    variable result_text = ""
+        set value to 0 minus value
+    variable result_text is ""
     while value < 0
-        let quotient = value / 10
-        let digit = quotient * 10 - value
-        let character = slice("0123456789", digit, digit + 1)
-        set result_text = join([character, result_text])
-        set value = quotient
+        quotient is value divided by 10
+        digit is quotient times 10 minus value
+        character is slice("0123456789", digit, digit plus 1)
+        set result_text to join([character, result_text])
+        set value to quotient
     if number < 0
         return join(["-", result_text])
     return result_text

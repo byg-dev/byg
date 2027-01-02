@@ -4,11 +4,11 @@ function message() returns Text
 
 function main() returns Integer
     needs input
-    let text = message()
-    if text == read_input()
+    text is message()
+    if text equals read_input()
         return byte_count(text)
     return -1
 
 function test_empty_input() returns Bool
     needs input
-    return message() == ""
+    return message() equals ""

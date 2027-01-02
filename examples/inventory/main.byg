@@ -1,3 +1,3 @@
 function main() returns Integer
-    let stock = Inventory(available = 45, held = 0)
+    stock is Inventory(available is 45, held is 0)
     return hold(stock, 3).available

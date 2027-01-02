@@ -4,29 +4,29 @@ use packages.backend
 # range between adjacent offsets. Resolve leaves before their callers and
 # bound the longest chain with the same limit as the Rust seed.
 function acyclic(size as Integer, offsets as Array of Integer length 257, edges as Array of Integer length 1024) returns Bool
-    variable depths = repeat(0, 256)
-    variable remaining = size
+    variable depths is repeat(0, 256)
+    variable remaining is size
     while remaining > 0
-        let before = remaining
-        variable caller = 0
+        before is remaining
+        variable caller is 0
         while caller < size
             if depths[caller] == 0
-                variable edge = offsets[caller]
-                variable depth = 1
-                while edge < offsets[caller + 1] and depth > 0
-                    let child = depths[edges[edge]]
+                variable edge is offsets[caller]
+                variable depth is 1
+                while edge < offsets[caller plus 1] and depth > 0
+                    child is depths[edges[edge]]
                     if child == 0
-                        set depth = 0
+                        set depth to 0
                     else
                         if child >= depth
-                            set depth = child + 1
-                    set edge = edge + 1
+                            set depth to child plus 1
+                    increase edge by 1
                 if depth > 64
                     return false
                 if depth > 0
-                    set depths[caller] = depth
-                    set remaining = remaining - 1
-            set caller = caller + 1
+                    set depths[caller] to depth
+                    decrease remaining by 1
+            increase caller by 1
         if remaining == before
             return false
     return true
@@ -40,51 +40,51 @@ function main(source as Text) returns Text
 
 function compile(source as Text) returns Text
     fails InvalidInput
-    variable spans = repeat(FunctionSpan(header = 0, body = 0, end = 0), 256)
-    variable context = Context(layouts = empty_layouts(), failures = repeat("", 256), capabilities = repeat("", 256))
-    let functions = declarations(source, change spans, change context)
-    variable offsets = repeat(0, 257)
-    variable edges = repeat(0, 1024)
-    variable size = 0
+    variable spans is repeat(FunctionSpan(header is 0, body is 0, end is 0), 256)
+    variable context is Context(layouts is empty_layouts(), failures is repeat("", 256), capabilities is repeat("", 256))
+    functions is declarations(source, change spans, change context)
+    variable offsets is repeat(0, 257)
+    variable edges is repeat(0, 1024)
+    variable size is 0
     # Reserve space for the runtime, layouts and entry point so the
     # module only needs to be assembled once.
-    variable definitions = repeat("", 259)
-    variable needs_clock = false
-    variable needs_input = false
-    variable index = 0
+    variable definitions is repeat("", 259)
+    variable needs_clock is false
+    variable needs_input is false
+    variable index is 0
     while index < functions.size
         if contains_tags(context.capabilities[index], "c")
-            set needs_clock = true
+            set needs_clock to true
         if contains_tags(context.capabilities[index], "i")
-            set needs_input = true
-        variable calls = repeat(false, 256)
-        set definitions[index + 2] = lower_function(source, functions, context, index, spans[index], change calls)
-        variable target = 0
+            set needs_input to true
+        variable calls is repeat(false, 256)
+        set definitions[index plus 2] to lower_function(source, functions, context, index, spans[index], change calls)
+        variable target is 0
         while target < functions.size
             if calls[target]
                 require size < count(edges) otherwise InvalidInput
-                set edges[size] = target
-                set size = size + 1
-            set target = target + 1
-        set index = index + 1
-        set offsets[index] = size
+                set edges[size] to target
+                increase size by 1
+            increase target by 1
+        increase index by 1
+        set offsets[index] to size
     require acyclic(functions.size, offsets, edges) otherwise InvalidInput
     if needs_clock
-        set definitions[1] = clock_runtime()
+        set definitions[1] to clock_runtime()
     if needs_input
         # Text arguments already include the validator when arity is positive.
         if functions.arity == 0
-            set definitions[1] = join([definitions[1], utf8_validator()])
-        set definitions[1] = join([definitions[1], input_runtime()])
-    set definitions[1] = join([definitions[1], context.layouts.code])
+            set definitions[1] to join([definitions[1], utf8_validator()])
+        set definitions[1] to join([definitions[1], input_runtime()])
+    set definitions[1] to join([definitions[1], context.layouts.code])
     if functions.entry >= 0
         return emit_module(change definitions, functions.outputs[functions.entry], context.failures[functions.entry], functions.arity)
     return emit_module(change definitions, "", "", 0)
 
 function test_precedence() returns Bool
     fails InvalidInput
-    let source = "function main() returns Integer\n    return 10 + 3 * -2"
-    let ir = compile(source)
+    source is "function main() returns Integer\n    return 10 + 3 * -2"
+    ir is compile(source)
     return byte_count(ir) > 0
 
 function test_invalid_input() returns Bool

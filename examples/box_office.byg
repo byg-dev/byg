@@ -6,23 +6,23 @@ record Order
     tickets as Array of Ticket length 3
 
 function seats() returns Array of Ticket length 3
-    let floor = Ticket(section = "Floor", price = 12)
-    let balcony = Ticket(section = "Balcony", price = 18)
+    floor is Ticket(section is "Floor", price is 12)
+    balcony is Ticket(section is "Balcony", price is 18)
     return [floor, floor, balcony]
 
 function total(tickets as Array of Ticket length 3) returns Integer
-    variable amount = 0
+    variable amount is 0
     for ticket in tickets
-        set amount = amount + ticket.price
+        increase amount by ticket.price
     return amount
 
 function main() returns Integer
-    let order = Order(tickets = seats())
+    order is Order(tickets is seats())
     require order.tickets[2].section equals "Balcony"
     return total(order.tickets)
 
 function test_upgrade() returns Bool
-    variable tickets = seats()
-    let original = tickets
-    set tickets[0] = tickets[2]
+    variable tickets is seats()
+    original is tickets
+    set tickets[0] to tickets[2]
     return total(original) equals 42 and total(tickets) equals 48

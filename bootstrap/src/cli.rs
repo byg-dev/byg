@@ -35,7 +35,7 @@ const HELP: &str = "Byg · native bootstrap
   byg ir [FILE]                       print generated LLVM IR
   byg test [FILE] [--native]          check test_ functions and optionally both native profiles
   byg docs [FILE] [--check]           generate or verify Markdown in .byg/docs
-  byg fmt [FILE] [--check]            normalize whitespace
+  byg fmt [FILE] [--check]            normalize syntax and spacing
   byg lint [FILE]                     check semantics and formatting
 
 FILE can be a directory. Defaults to the workspace or main.byg. Example: byg run examples/tickets.byg --release

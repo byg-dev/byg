@@ -8,16 +8,16 @@ function test_spaces() returns Bool
     return is_empty(trim_ascii("  \t\n")) and trim_ascii(" ø æ å\r") == "ø æ å"
 
 function test_split() returns Bool
-    let parts = split("ø💙💙b💙", "💙")
-    let empty = split("", ",")
-    let overlap = split("aaa", "aa")
-    let retry = split("aaaaabæ", "aaab")
+    parts is split("ø💙💙b💙", "💙")
+    empty is split("", ",")
+    overlap is split("aaa", "aa")
+    retry is split("aaaaabæ", "aaab")
     require count(parts) == 4 and parts[0] == "ø" and parts[1] == "" and parts[2] == "b" and parts[3] == ""
     require count(empty) == 1 and empty[0] == ""
     require count(overlap) == 2 and overlap[0] == "" and overlap[1] == "a"
     return count(retry) == 2 and retry[0] == "aa" and retry[1] == "æ"
 
 function test_lines() returns Bool
-    let rows = lines("\nø\r\n\nlast\r")
+    rows is lines("\nø\r\n\nlast\r")
     require count(rows) == 4 and rows[0] == "" and rows[1] == "ø" and rows[2] == "" and rows[3] == "last\r"
     return count(lines("")) == 0 and count(lines("a\r\n")) == 1 and count(lines("\n\n")) == 2

@@ -226,6 +226,12 @@ function main(method as Text) returns Text
 }
 
 fn arithmetic_cases(harness: &Harness<'_>) {
+    use super::adjustments;
+    harness.verify(adjustments::COUNTERS, "", 0, "42\n");
+    harness.verify(adjustments::BOUNDS, "", 43, "");
+    for source in adjustments::OVERFLOW {
+        harness.verify(source, "", 42, "");
+    }
     for (declarations, expression, expected) in [
         ("", "40 + 6 / 3", Some(42)),
         ("", "(4 + 3) * (10 - 4)", Some(42)),
@@ -252,6 +258,9 @@ fn arithmetic_cases(harness: &Harness<'_>) {
 }
 
 fn rejected_inputs(emitter: &Path) {
+    for source in super::adjustments::INVALID {
+        reject_module(emitter, source);
+    }
     for source in super::lists::INVALID {
         reject_module(emitter, source);
     }

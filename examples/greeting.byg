@@ -5,5 +5,5 @@ function main(name as Text) returns Text
     return greet(name)
 
 function test_greeting() returns Bool
-    let text = greet("Byg")
-    return text == "Hello, Byg!" and slice(text, 7, 11) == "Byg!"
+    text is greet("Byg")
+    return text equals "Hello, Byg!" and slice(text, 7, 11) equals "Byg!"

@@ -106,7 +106,7 @@ fn admission_generation_tracks_checked_decisions_and_rejects_drift() {
 
 #[test]
 fn admission_cache_follows_the_policy_and_all_reachable_helpers() {
-    let policy = POLICY.replace("require used == false", "require can_enter(used)");
+    let policy = POLICY.replace("require used equals false", "require can_enter(used)");
     let dir = case(&policy);
     let d = dir.path();
     let helpers = d.join("helpers.byg");
@@ -199,7 +199,7 @@ fn admission_rejects_invalid_bindings_and_unsafe_decisions_before_codegen() {
             "BYG6003",
         ),
         (
-            POLICY.replace("require used == false", "require true"),
+            POLICY.replace("require used equals false", "require true"),
             "BYG6003",
         ),
     ] {

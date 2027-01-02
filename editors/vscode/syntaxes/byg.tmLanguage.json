@@ -67,6 +67,29 @@
       }
     },
     {
+      "match": "^\\s*(?!add\\b|increase\\b|decrease\\b|return\\b|require\\b|if\\b|ensure\\b|while\\b|set\\b|match\\b|variable\\b|let\\b)([a-z][a-z0-9_]*)\\s+(is)\\b",
+      "captures": {
+        "1": { "name": "variable.other.constant.byg" },
+        "2": { "name": "keyword.operator.assignment.byg" }
+      }
+    },
+    {
+      "match": "^\\s*(variable)\\s+([a-z][a-z0-9_]*)\\s+(is)\\b",
+      "captures": {
+        "1": { "name": "storage.type.byg" },
+        "2": { "name": "variable.other.byg" },
+        "3": { "name": "keyword.operator.assignment.byg" }
+      }
+    },
+    {
+      "name": "keyword.control.byg",
+      "match": "^\\s*\\K(increase|decrease)(?=\\s)"
+    },
+    {
+      "name": "keyword.operator.byg",
+      "match": "\\b(divided\\s+by|(?:plus|minus|times|by)(?=\\s+[^\\s=]))\\b"
+    },
+    {
       "name": "constant.language.boolean.byg",
       "match": "\\b(true|false)\\b"
     },
@@ -99,6 +122,10 @@
     {
       "name": "keyword.operator.byg",
       "match": "\\b(?:is\\s+(?:above|below|at\\s+(?:least|most))|does\\s+not\\s+equal|equals(?=\\s+[^\\s=#])(?!\\s+(?:as|is|does|equals)\\b))\\b"
+    },
+    {
+      "name": "keyword.operator.assignment.byg",
+      "match": "\\bis\\b(?=\\s+[^\\s=])"
     },
     {
       "name": "support.type.byg",

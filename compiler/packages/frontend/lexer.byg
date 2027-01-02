@@ -71,55 +71,55 @@ record Token
 function next_token(line as Text, offset as Integer) returns Token
     fails InvalidInput
     ensure result.end >= offset
-    let size = byte_count(line)
+    size is byte_count(line)
     require offset >= 0 and offset <= size otherwise InvalidInput
-    variable state = 0
-    variable start = offset
+    variable state is 0
+    variable start is offset
     while start < size and byte_at(line, start) == 32
-        set start = start + 1
-    variable index = start
+        increase start by 1
+    variable index is start
     while index < size
-        let byte = byte_at(line, index)
-        variable next = 1
+        byte is byte_at(line, index)
+        variable next is 1
         if state == 1
             if word_character(byte) == false
-                set next = 7
+                set next to 7
         else
-            set next = transition(state, byte_class(byte))
+            set next to transition(state, byte_class(byte))
         if next == 9
-            return Token(spelling = "", start = size, end = size)
+            return Token(spelling is "", start is size, end is size)
         require next != 10 otherwise InvalidInput
         if next == 7
-            return Token(spelling = slice(line, start, index), start = start, end = index)
-        set index = index + 1
+            return Token(spelling is slice(line, start, index), start is start, end is index)
+        increase index by 1
         if next == 6
-            return Token(spelling = slice(line, start, index), start = start, end = index)
+            return Token(spelling is slice(line, start, index), start is start, end is index)
         if next == 8
-            set start = index
+            set start to index
         else
-            set state = next
+            set state to next
     require state == 0 or state == 1 or state == 4 otherwise InvalidInput
-    return Token(spelling = slice(line, start, index), start = start, end = index)
+    return Token(spelling is slice(line, start, index), start is start, end is index)
 
 function token_count(line as Text) returns Integer
     fails InvalidInput
-    variable index = 0
-    variable total = 0
+    variable index is 0
+    variable total is 0
     while index < byte_count(line)
-        let token = next_token(line, index)
+        token is next_token(line, index)
         if token.spelling == ""
             return total
         require token.end > index
-        set total = total + 1
-        set index = token.end
+        increase total by 1
+        set index to token.end
     return total
 
 function test_spans() returns Bool
     fails InvalidInput
-    let line = "  title != \"ø#\" # note"
-    let name = next_token(line, 0)
-    let comparison = next_token(line, name.end)
-    let value = next_token(line, comparison.end)
+    line is "  title != \"ø#\" # note"
+    name is next_token(line, 0)
+    comparison is next_token(line, name.end)
+    value is next_token(line, comparison.end)
     return name.start == 2 and name.spelling == "title" and comparison.spelling == "!=" and value.spelling == "\"ø#\"" and value.end == 16
 
 function test_tokens() returns Bool

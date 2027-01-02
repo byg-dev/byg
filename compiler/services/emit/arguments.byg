@@ -4,51 +4,51 @@ use standard.utf8
 # Rust seed lowers directly. Byte '0' means invalid, '1' through '8' encode
 # states zero through seven. Check the state before indexing another row.
 function utf8_table() returns Text
-    variable rows = repeat("", 8)
-    variable state = 0
+    variable rows is repeat("", 8)
+    variable state is 0
     while state < count(rows)
-        variable cells = repeat("", 256)
-        variable byte = 0
+        variable cells is repeat("", 256)
+        variable byte is 0
         while byte < count(cells)
-            let next = utf8_step(state, byte)
-            set cells[byte] = slice("012345678", next + 1, next + 2)
-            set byte = byte + 1
-        set rows[state] = join(cells)
-        set state = state + 1
+            next is utf8_step(state, byte)
+            set cells[byte] to slice("012345678", next plus 1, next plus 2)
+            increase byte by 1
+        set rows[state] to join(cells)
+        increase state by 1
     return join(["@utf8 = private constant [2048 x i8] c\"", join(rows), "\"\n"])
 
 function utf8_validator() returns Text
-    let entry = "declare i64 @strlen(i8*)\ndefine internal i1 @runtime.valid(i8* %text) {\nentry:\n  br label %scan\n"
-    let current = "scan:\n  %ptr = phi i8* [%text, %entry], [%next, %more]\n  %state = phi i64 [0, %entry], [%updated, %more]\n"
-    let end = "  %byte = load i8, i8* %ptr\n  %end = icmp eq i8 %byte, 0\n  br i1 %end, label %done, label %more\n"
-    let offset = "more:\n  %column = zext i8 %byte to i64\n  %row = shl i64 %state, 8\n  %index = add i64 %row, %column\n"
-    let load = "  %cell = getelementptr [2048 x i8], [2048 x i8]* @utf8, i64 0, i64 %index\n  %encoded = load i8, i8* %cell\n"
-    let update = "  %code = zext i8 %encoded to i64\n  %updated = sub i64 %code, 49\n  %next = getelementptr i8, i8* %ptr, i64 1\n"
-    let check = "  %invalid = icmp slt i64 %updated, 0\n  br i1 %invalid, label %bad, label %scan\nbad:\n  ret i1 false\n"
-    let done = "done:\n  %complete = icmp eq i64 %state, 0\n  ret i1 %complete\n}\n"
+    entry is "declare i64 @strlen(i8*)\ndefine internal i1 @runtime.valid(i8* %text) {\nentry:\n  br label %scan\n"
+    current is "scan:\n  %ptr = phi i8* [%text, %entry], [%next, %more]\n  %state = phi i64 [0, %entry], [%updated, %more]\n"
+    end is "  %byte = load i8, i8* %ptr\n  %end = icmp eq i8 %byte, 0\n  br i1 %end, label %done, label %more\n"
+    offset is "more:\n  %column = zext i8 %byte to i64\n  %row = shl i64 %state, 8\n  %index = add i64 %row, %column\n"
+    load is "  %cell = getelementptr [2048 x i8], [2048 x i8]* @utf8, i64 0, i64 %index\n  %encoded = load i8, i8* %cell\n"
+    update is "  %code = zext i8 %encoded to i64\n  %updated = sub i64 %code, 49\n  %next = getelementptr i8, i8* %ptr, i64 1\n"
+    check is "  %invalid = icmp slt i64 %updated, 0\n  br i1 %invalid, label %bad, label %scan\nbad:\n  ret i1 false\n"
+    done is "done:\n  %complete = icmp eq i64 %state, 0\n  ret i1 %complete\n}\n"
     return join([utf8_table(), entry, current, end, offset, load, update, check, done])
 
 function argument(id as Text) returns Text
-    let ptr = join(["  %ptr", id, " = getelementptr i8*, i8** %argv, i64 ", id, "\n  %arg", id, " = load i8*, i8** %ptr", id, "\n"])
-    let check = join(["  %valid", id, " = call i1 @runtime.valid(i8* %arg", id, ")\n  br i1 %valid", id, ", label %input", id, ", label %usage\ninput", id, ":\n"])
-    let size = join(["  %len", id, " = call i64 @strlen(i8* %arg", id, ")\n"])
-    let data = join(["  %data", id, " = insertvalue %byg.text undef, i8* %arg", id, ", 0\n"])
-    let text = join(["  %text", id, " = insertvalue %byg.text %data", id, ", i64 %len", id, ", 1\n"])
+    ptr is join(["  %ptr", id, " = getelementptr i8*, i8** %argv, i64 ", id, "\n  %arg", id, " = load i8*, i8** %ptr", id, "\n"])
+    check is join(["  %valid", id, " = call i1 @runtime.valid(i8* %arg", id, ")\n  br i1 %valid", id, ", label %input", id, ", label %usage\ninput", id, ":\n"])
+    size is join(["  %len", id, " = call i64 @strlen(i8* %arg", id, ")\n"])
+    data is join(["  %data", id, " = insertvalue %byg.text undef, i8* %arg", id, ", 0\n"])
+    text is join(["  %text", id, " = insertvalue %byg.text %data", id, ", i64 %len", id, ", 1\n"])
     return join([ptr, check, size, data, text])
 
 function entry_arguments(arity as Integer, change parameters as Text) returns Text
-    variable validator = ""
+    variable validator is ""
     if arity > 0
-        set validator = utf8_validator()
-    let opening = join(["define i32 @main(i32 %argc, i8** %argv) {\n  %arity = icmp eq i32 %argc, ", decimal(arity + 1), "\n"])
-    let check = "  br i1 %arity, label %input0, label %usage\nusage:\n  ret i32 2\ninput0:\n"
-    variable inputs = repeat("", 64)
-    variable index = 0
+        set validator to utf8_validator()
+    opening is join(["define i32 @main(i32 %argc, i8** %argv) {\n  %arity = icmp eq i32 %argc, ", decimal(arity plus 1), "\n"])
+    check is "  br i1 %arity, label %input0, label %usage\nusage:\n  ret i32 2\ninput0:\n"
+    variable inputs is repeat("", 64)
+    variable index is 0
     while index < arity
-        let id = decimal(index + 1)
+        id is decimal(index plus 1)
         if index > 0
-            set parameters = join([parameters, ", "])
-        set parameters = join([parameters, "%byg.text %text", id])
-        set inputs[index] = argument(id)
-        set index = index + 1
+            set parameters to join([parameters, ", "])
+        set parameters to join([parameters, "%byg.text %text", id])
+        set inputs[index] to argument(id)
+        increase index by 1
     return join([validator, opening, check, join(inputs)])

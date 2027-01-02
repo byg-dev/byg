@@ -9,14 +9,14 @@ function decide(used as Bool, request as Request) returns Admission
             require used otherwise Conflict
             return Admission.Replay
         Fresh
-            require used == false otherwise AlreadyCompleted
+            require used equals false otherwise AlreadyCompleted
             return Admission.Admit
 
 function test_retry() returns Bool
-    return outcome(true, Request.Retry) == "Replay" and outcome(false, Request.Retry) == "Conflict"
+    return outcome(true, Request.Retry) equals "Replay" and outcome(false, Request.Retry) equals "Conflict"
 
 function test_competing_scanner() returns Bool
-    return outcome(false, Request.Fresh) == "Admit" and outcome(true, Request.Fresh) == "AlreadyCompleted"
+    return outcome(false, Request.Fresh) equals "Admit" and outcome(true, Request.Fresh) equals "AlreadyCompleted"
 
 function test_changed_intent() returns Bool
-    return outcome(false, Request.Changed) == "InvalidInput" and outcome(true, Request.Changed) == "InvalidInput"
+    return outcome(false, Request.Changed) equals "InvalidInput" and outcome(true, Request.Changed) equals "InvalidInput"

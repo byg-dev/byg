@@ -2,21 +2,21 @@ module tickets
 
 # Calculate remaining inventory for an already authorized request.
 function remaining(available as Integer, quantity as Integer) returns Integer
-    require quantity > 0
-    require quantity <= available
-    return available - quantity
+    require quantity is above 0
+    require quantity is at most available
+    return available minus quantity
 
 function can_reserve(available as Integer, quantity as Integer) returns Bool
-    return quantity > 0 and quantity <= available
+    return quantity is above 0 and quantity is at most available
 
 function main() returns Integer
-    let seats = 43
+    seats is 43
     if can_reserve(seats, 1)
         return remaining(seats, 1)
     return seats
 
 function test_last_ticket() returns Bool
-    return remaining(1, 1) == 0
+    return remaining(1, 1) equals 0
 
 function test_sold_out() returns Bool
-    return can_reserve(0, 1) == false
+    return can_reserve(0, 1) equals false

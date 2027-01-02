@@ -18,15 +18,15 @@ function admission_failure(reason as Text) returns Text
     return join(["        ", reason, "\n            return \"", reason, "\"\n"])
 
 function admission_binding(policy as Text, failures as Text) returns Text
-    let history = "variant Request\n    Fresh\n    Retry\n    Changed\n\n"
-    let actions = "variant Admission\n    Admit\n    Replay\n\n"
-    let header = "function outcome(used as Bool, request as Request) returns Text\n"
-    let call = join(["    match attempt ", policy, "(used, request)\n"])
-    let success = "        Success(action)\n            match action\n                Admit\n                    return \"Admit\"\n                Replay\n                    return \"Replay\"\n"
-    let rows = "\nfunction admission_rows(used as Bool, flag as Text) returns Text\n"
-    let fresh = "flag, \",Fresh,\", outcome(used, Request.Fresh)"
-    let retry = "flag, \",Retry,\", outcome(used, Request.Retry)"
-    let changed = "flag, \",Changed,\", outcome(used, Request.Changed)"
-    let values = join(["    return join([", fresh, ", \"\\n\", ", retry, ", \"\\n\", ", changed, "])\n\n"])
-    let entry = "function main() returns Text\n    return join([admission_rows(false, \"false\"), \"\\n\", admission_rows(true, \"true\")])\n"
+    history is "variant Request\n    Fresh\n    Retry\n    Changed\n\n"
+    actions is "variant Admission\n    Admit\n    Replay\n\n"
+    header is "function outcome(used as Bool, request as Request) returns Text\n"
+    call is join(["    match attempt ", policy, "(used, request)\n"])
+    success is "        Success(action)\n            match action\n                Admit\n                    return \"Admit\"\n                Replay\n                    return \"Replay\"\n"
+    rows is "\nfunction admission_rows(used as Bool, flag as Text) returns Text\n"
+    fresh is "flag, \",Fresh,\", outcome(used, Request.Fresh)"
+    retry is "flag, \",Retry,\", outcome(used, Request.Retry)"
+    changed is "flag, \",Changed,\", outcome(used, Request.Changed)"
+    values is join(["    return join([", fresh, ", \"\\n\", ", retry, ", \"\\n\", ", changed, "])\n\n"])
+    entry is "function main() returns Text\n    return join([admission_rows(false, \"false\"), \"\\n\", admission_rows(true, \"true\")])\n"
     return join([history, actions, header, call, success, failures, rows, values, entry])

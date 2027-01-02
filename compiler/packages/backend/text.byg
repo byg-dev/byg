@@ -9,33 +9,33 @@ function text_layout_ir() returns Text
     return "declare i32 @memcmp(i8*, i8*, i64)\n%byg.text = type {i8*, i64}\n@textfmt = private constant [6 x i8] c\"%.*s\\0A\\00\"\n\n"
 
 function text_compare_ir() returns Text
-    let entry = "define internal i32 @runtime.compare(%byg.text %a, %byg.text %b) {\n"
-    let equal_lengths = "  %alen = extractvalue %byg.text %a, 1\n  %blen = extractvalue %byg.text %b, 1\n"
-    let branch = "  %same = icmp eq i64 %alen, %blen\n  br i1 %same, label %compare, label %different\n"
-    let compare = "compare:\n  %left = extractvalue %byg.text %a, 0\n  %right = extractvalue %byg.text %b, 0\n  %cmp = call i32 @memcmp(i8* %left, i8* %right, i64 %alen)\n  ret i32 %cmp\n"
-    let mismatch = "different:\n  ret i32 1\n}\n\n; Text storage ends with a sentinel byte, including joined text.\n; Even at the end of a slice, the next byte is addressable.\n\n"
+    entry is "define internal i32 @runtime.compare(%byg.text %a, %byg.text %b) {\n"
+    equal_lengths is "  %alen = extractvalue %byg.text %a, 1\n  %blen = extractvalue %byg.text %b, 1\n"
+    branch is "  %same = icmp eq i64 %alen, %blen\n  br i1 %same, label %compare, label %different\n"
+    compare is "compare:\n  %left = extractvalue %byg.text %a, 0\n  %right = extractvalue %byg.text %b, 0\n  %cmp = call i32 @memcmp(i8* %left, i8* %right, i64 %alen)\n  ret i32 %cmp\n"
+    mismatch is "different:\n  ret i32 1\n}\n\n; Text storage ends with a sentinel byte, including joined text.\n; Even at the end of a slice, the next byte is addressable.\n\n"
     return join([entry, equal_lengths, branch, compare, mismatch])
 
 function text_slice_ir() returns Text
-    let entry = "define internal %byg.text @runtime.slice(%byg.text %text, i64 %start, i64 %end) {\n"
-    let check_range = "  %size = extractvalue %byg.text %text, 1\n  %ordered = icmp ule i64 %start, %end\n  %within = icmp ule i64 %end, %size\n  %safe = and i1 %ordered, %within\n  br i1 %safe, label %check, label %bounds\n"
-    let pointers = "check:\n  %base = extractvalue %byg.text %text, 0\n  %first = getelementptr i8, i8* %base, i64 %start\n  %after = getelementptr i8, i8* %base, i64 %end\n"
-    let boundary_bytes = "  %a = load i8, i8* %first\n  %b = load i8, i8* %after\n"
-    let prefixes = "  %prefix_a = and i8 %a, -64\n  %prefix_b = and i8 %b, -64\n"
-    let is_continuation = "  %mid_a = icmp eq i8 %prefix_a, -128\n  %mid_b = icmp eq i8 %prefix_b, -128\n"
-    let branch = "  %split = or i1 %mid_a, %mid_b\n  br i1 %split, label %bounds, label %valid\n"
-    let bounds = "bounds:\n  call void @exit(i32 43)\n  unreachable\n"
-    let valid = "valid:\n  %length = sub i64 %end, %start\n"
-    let value = "  %part = insertvalue %byg.text undef, i8* %first, 0\n  %result = insertvalue %byg.text %part, i64 %length, 1\n  ret %byg.text %result\n}\n\n"
+    entry is "define internal %byg.text @runtime.slice(%byg.text %text, i64 %start, i64 %end) {\n"
+    check_range is "  %size = extractvalue %byg.text %text, 1\n  %ordered = icmp ule i64 %start, %end\n  %within = icmp ule i64 %end, %size\n  %safe = and i1 %ordered, %within\n  br i1 %safe, label %check, label %bounds\n"
+    pointers is "check:\n  %base = extractvalue %byg.text %text, 0\n  %first = getelementptr i8, i8* %base, i64 %start\n  %after = getelementptr i8, i8* %base, i64 %end\n"
+    boundary_bytes is "  %a = load i8, i8* %first\n  %b = load i8, i8* %after\n"
+    prefixes is "  %prefix_a = and i8 %a, -64\n  %prefix_b = and i8 %b, -64\n"
+    is_continuation is "  %mid_a = icmp eq i8 %prefix_a, -128\n  %mid_b = icmp eq i8 %prefix_b, -128\n"
+    branch is "  %split = or i1 %mid_a, %mid_b\n  br i1 %split, label %bounds, label %valid\n"
+    bounds is "bounds:\n  call void @exit(i32 43)\n  unreachable\n"
+    valid is "valid:\n  %length = sub i64 %end, %start\n"
+    value is "  %part = insertvalue %byg.text undef, i8* %first, 0\n  %result = insertvalue %byg.text %part, i64 %length, 1\n  ret %byg.text %result\n}\n\n"
     return join([entry, check_range, pointers, boundary_bytes, prefixes, is_continuation, branch, bounds, valid, value])
 
 function text_byte_count_ir() returns Text
     return "define internal i64 @runtime.byte_count(%byg.text %text) {\n  %size = extractvalue %byg.text %text, 1\n  ret i64 %size\n}\n\n"
 
 function text_byte_at_ir() returns Text
-    let entry = "define internal i64 @runtime.byte_at(%byg.text %text, i64 %index) {\n"
-    let check = "  %size = extractvalue %byg.text %text, 1\n  %valid = icmp ult i64 %index, %size\n  br i1 %valid, label %read, label %bounds\n"
-    let bounds = "bounds:\n  call void @exit(i32 43)\n  unreachable\n"
-    let address = "read:\n  %base = extractvalue %byg.text %text, 0\n  %ptr = getelementptr i8, i8* %base, i64 %index\n"
-    let value = "  %byte = load i8, i8* %ptr\n  %value = zext i8 %byte to i64\n  ret i64 %value\n}\n\n"
+    entry is "define internal i64 @runtime.byte_at(%byg.text %text, i64 %index) {\n"
+    check is "  %size = extractvalue %byg.text %text, 1\n  %valid = icmp ult i64 %index, %size\n  br i1 %valid, label %read, label %bounds\n"
+    bounds is "bounds:\n  call void @exit(i32 43)\n  unreachable\n"
+    address is "read:\n  %base = extractvalue %byg.text %text, 0\n  %ptr = getelementptr i8, i8* %base, i64 %index\n"
+    value is "  %byte = load i8, i8* %ptr\n  %value = zext i8 %byte to i64\n  ret i64 %value\n}\n\n"
     return join([entry, check, bounds, address, value])

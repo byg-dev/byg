@@ -14,14 +14,14 @@ function name_part(code as Integer) returns Bool
     return lowercase(code) or digit(code) or code == 95
 
 function valid_spelling(name as Text) returns Bool
-    let size = byte_count(name)
+    size is byte_count(name)
     if size == 0 or lowercase(byte_at(name, 0)) == false
         return false
-    variable index = 1
+    variable index is 1
     while index < size
         if name_part(byte_at(name, index)) == false
             return false
-        set index = index + 1
+        increase index by 1
     return true
 
 function test_spelling() returns Bool

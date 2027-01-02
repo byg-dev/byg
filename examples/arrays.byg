@@ -1,8 +1,8 @@
 function total(prices as Array of Integer length 3) returns Integer
-    variable sum = 0
+    variable sum is 0
     for price in prices
         require price is at least 0
-        set sum = sum + price
+        increase sum by price
     return sum
 
 function main() returns Integer

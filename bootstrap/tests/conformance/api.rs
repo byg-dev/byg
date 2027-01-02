@@ -1073,7 +1073,7 @@ fn admit_request_binds_only_the_resource_path_and_declared_body() {
     assert_eq!(invoke(d, &test, 1)["diagnostics"][0]["id"], "BYG6004");
     fs::write(
         d.join("policy.byg"),
-        policy.replace("require used == false", "require true"),
+        policy.replace("require used equals false", "require true"),
     )
     .expect("unsafe");
     assert_eq!(invoke(d, &test, 1)["diagnostics"][0]["id"], "BYG6003");
@@ -1207,7 +1207,7 @@ fn admission_loopback_requires_explicit_opt_in_and_checked_inputs() {
     );
     fs::write(
         d.join("policy.byg"),
-        super::admission::POLICY.replace("require used == false", "require true"),
+        super::admission::POLICY.replace("require used equals false", "require true"),
     )
     .expect("bad policy");
     assert_eq!(
@@ -1279,7 +1279,7 @@ fn postgres_admission_cli_checks_writes_replays_validation_and_rejections() {
     }
     let closed = super::admission::POLICY
         .replace("AlreadyCompleted", "NotAvailable")
-        .replace("require used == false", "require false");
+        .replace("require used equals false", "require false");
     fs::write(d.join("policy.byg"), closed).expect("closed policy");
     let rejected = run("{}", 1);
     let error = &rejected["diagnostics"][0];

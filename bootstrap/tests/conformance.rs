@@ -326,7 +326,7 @@ fn formatter_preserves_groups_and_is_idempotent() {
     invoke(d, &["fmt", "--check"], 0);
     assert_eq!(
         fs::read_to_string(d.join("main.byg")).expect("file"),
-        "# sample\nfunction main() returns Integer\n    return (3 + 4) * -2 # x\n"
+        "# sample\nfunction main() returns Integer\n    return (3 plus 4) times -2 # x\n"
     );
     assert_eq!(invoke(d, &["interpret"], 0)["result"]["value"], -14);
 }
@@ -526,7 +526,7 @@ fn match_covers_each_variant_and_extracts_typed_payloads() {
             "NotAvailable(value)\n            return",
         ),
         src.replace("Decision.NotAvailable", "Decision.NotAvailable(4)"),
-        src.replace("available - requested", "false"),
+        src.replace("available minus requested", "false"),
         src.replace(
             "NotAvailable\n            return",
             "Reserved(other)\n            return",
@@ -1885,6 +1885,9 @@ mod api;
 
 #[path = "conformance/emitter.rs"]
 mod emitter;
+
+#[path = "conformance/adjustments.rs"]
+mod adjustments;
 
 #[path = "conformance/lists.rs"]
 mod lists;

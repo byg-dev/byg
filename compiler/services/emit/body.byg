@@ -3,365 +3,365 @@
 function adjust_integer(action as Text, offset as Integer, destination as Text, amount as Fragment) returns Text
     fails InvalidInput
     require amount.kind == "i64" otherwise InvalidInput
-    variable symbol = "+"
+    variable symbol is "+"
     if action == "decrease"
-        set symbol = "-"
-    let before = join(["%before", decimal(offset)])
-    let load = join(["  ", before, " = load i64, i64* ", destination, "\n"])
-    let adjusted = combine(symbol, offset, before, amount.operand, "i64")
+        set symbol to "-"
+    before is join(["%before", decimal(offset)])
+    load is join(["  ", before, " = load i64, i64* ", destination, "\n"])
+    adjusted is combine(symbol, offset, before, amount.operand, "i64")
     return join([load, adjusted.code, store_value(adjusted, destination)])
 
 # An if keeps the number of visible bindings and a pair of LLVM destinations.
 # A value created inside a branch can never escape to its sibling or parent.
 function lower_function(source as Text, functions as Functions, context as Context, caller as Integer, span as FunctionSpan, change calls as Array of Bool length 256) returns Text
     fails InvalidInput
-    let declaration = source_line(source, span.header)
-    let signature = header(declaration, context.layouts)
-    variable names = signature.parameters.names
-    variable values = signature.parameters.values
-    variable types = signature.parameters.types
-    variable mutable = signature.parameters.mutable
-    variable owned = signature.parameters.owned
-    variable moved = ""
-    variable entry_moves = repeat("", 40)
-    variable branch_moves = repeat("", 40)
-    variable size = signature.parameters.size
-    variable blocks = repeat("", 40)
-    variable labels = repeat("", 40)
-    variable payloads = repeat("", 40)
-    variable matched = repeat("", 40)
-    variable layouts = repeat(-1, 40)
-    variable scopes = repeat(0, 40)
-    variable alternative = repeat(false, 40)
-    variable returned = repeat(false, 40)
-    variable depth = 0
-    variable terminated = false
-    variable empty = true
-    variable globals = ""
-    variable slots = ""
-    variable code = ""
-    let tags = context.failures[caller]
-    let output = outcome_type(signature.output, tags)
-    variable contracts = true
-    variable post = ""
-    let opening = function_opening(signature, output)
-    variable index = span.body
+    declaration is source_line(source, span.header)
+    signature is header(declaration, context.layouts)
+    variable names is signature.parameters.names
+    variable values is signature.parameters.values
+    variable types is signature.parameters.types
+    variable mutable is signature.parameters.mutable
+    variable owned is signature.parameters.owned
+    variable moved is ""
+    variable entry_moves is repeat("", 40)
+    variable branch_moves is repeat("", 40)
+    variable size is signature.parameters.size
+    variable blocks is repeat("", 40)
+    variable labels is repeat("", 40)
+    variable payloads is repeat("", 40)
+    variable matched is repeat("", 40)
+    variable layouts is repeat(-1, 40)
+    variable scopes is repeat(0, 40)
+    variable alternative is repeat(false, 40)
+    variable returned is repeat(false, 40)
+    variable depth is 0
+    variable terminated is false
+    variable empty is true
+    variable globals is ""
+    variable slots is ""
+    variable code is ""
+    tags is context.failures[caller]
+    output is outcome_type(signature.output, tags)
+    variable contracts is true
+    variable post is ""
+    opening is function_opening(signature, output)
+    variable index is span.body
     # Collect constants, entry-block slots and instructions separately.
     # Reserve the first four positions for the prefix and earlier batches.
-    variable constants = repeat("", 256)
-    variable allocations = repeat("", 256)
-    variable lines = repeat("", 261)
-    variable used = 0
+    variable constants is repeat("", 256)
+    variable allocations is repeat("", 256)
+    variable lines is repeat("", 261)
+    variable used is 0
     while index < span.end
-        let line = source_line(source, index)
-        set index = line.next
-        variable action = line.first.spelling
+        line is source_line(source, index)
+        set index to line.next
+        variable action is line.first.spelling
         if action != ""
-            let indent = line.first.start
+            indent is line.first.start
             require indent >= 4 otherwise InvalidInput
-            let level = indent / 4 - 1
-            require level <= depth and indent == (level + 1) * 4 otherwise InvalidInput
-            while depth > level and (action != "else" or depth > level + 1)
+            level is indent divided by 4 minus 1
+            require level <= depth and indent == (level plus 1) times 4 otherwise InvalidInput
+            while depth > level and (action != "else" or depth > level plus 1)
                 require empty == false otherwise InvalidInput
-                set depth = depth - 1
-                set size = scopes[depth]
-                let id = labels[depth]
-                set moved = outer_moves(moved, size)
+                decrease depth by 1
+                set size to scopes[depth]
+                id is labels[depth]
+                set moved to outer_moves(moved, size)
                 if blocks[depth] == "if"
                     # Only paths reaching the join contribute moves.
                     if terminated
-                        set moved = branch_moves[depth]
+                        set moved to branch_moves[depth]
                     else
                         if returned[depth] == false
-                            set moved = merge_moves(moved, branch_moves[depth])
+                            set moved to merge_moves(moved, branch_moves[depth])
                     if terminated == false
-                        set code = join([code, "  br label %end", id, "\n"])
+                        set code to join([code, "  br label %end", id, "\n"])
                     if alternative[depth] == false
-                        set code = join([code, "else", id, ":\n  br label %end", id, "\n"])
-                    set terminated = terminated and alternative[depth] and returned[depth]
+                        set code to join([code, "else", id, ":\n  br label %end", id, "\n"])
+                    set terminated to terminated and alternative[depth] and returned[depth]
                     if terminated == false
-                        set code = join([code, "end", id, ":\n"])
+                        set code to join([code, "end", id, ":\n"])
                 else
                     if blocks[depth] == "match" or blocks[depth] == "@case"
                         require terminated otherwise InvalidInput
-                        set moved = entry_moves[depth]
+                        set moved to entry_moves[depth]
                     else
                         require terminated or contains_tags(entry_moves[depth], moved) otherwise InvalidInput
-                        set moved = entry_moves[depth]
+                        set moved to entry_moves[depth]
                         if terminated == false
-                            set code = join([code, "  br label %step", id, "\n"])
-                        set code = join([code, "end", id, ":\n"])
-                        set terminated = false
-            if level > 0 and blocks[level - 1] == "match"
-                set action = "@case"
-                set terminated = false
+                            set code to join([code, "  br label %step", id, "\n"])
+                        set code to join([code, "end", id, ":\n"])
+                        set terminated to false
+            if level > 0 and blocks[level minus 1] == "match"
+                set action to "@case"
+                set terminated to false
             if action == "else"
-                require depth == level + 1 and blocks[level] == "if" and empty == false and alternative[level] == false otherwise InvalidInput
+                require depth == level plus 1 and blocks[level] == "if" and empty == false and alternative[level] == false otherwise InvalidInput
                 require next_token(line.text, line.first.end).spelling == "" otherwise InvalidInput
-                set alternative[level] = true
-                set returned[level] = terminated
-                set size = scopes[level]
-                set branch_moves[level] = outer_moves(moved, size)
-                set moved = entry_moves[level]
+                set alternative[level] to true
+                set returned[level] to terminated
+                set size to scopes[level]
+                set branch_moves[level] to outer_moves(moved, size)
+                set moved to entry_moves[level]
                 if terminated == false
-                    set code = join([code, "  br label %end", labels[level], "\n"])
-                set code = join([code, "else", labels[level], ":\n"])
-                set terminated = false
-                set empty = true
+                    set code to join([code, "  br label %end", labels[level], "\n"])
+                set code to join([code, "else", labels[level], ":\n"])
+                set terminated to false
+                set empty to true
             else
                 require terminated == false otherwise InvalidInput
-                set empty = false
-                let id = decimal(line.start)
-                variable access = repeat(0, 64)
-                let bindings = Bindings(names = names, values = values, types = types, mutable = mutable, owned = owned, size = size)
+                set empty to false
+                id is decimal(line.start)
+                variable access is repeat(0, 64)
+                bindings is Bindings(names is names, values is values, types is types, mutable is mutable, owned is owned, size is size)
                 if action == "if" or action == "while" or action == "for" or action == "match" or action == "@case"
                     require depth < count(labels) otherwise InvalidInput
-                    set labels[depth] = id
-                    set scopes[depth] = size
-                    set blocks[depth] = action
-                    set alternative[depth] = false
-                    set returned[depth] = false
-                    set depth = depth + 1
-                    set empty = true
+                    set labels[depth] to id
+                    set scopes[depth] to size
+                    set blocks[depth] to action
+                    set alternative[depth] to false
+                    set returned[depth] to false
+                    increase depth by 1
+                    set empty to true
                 if action != "require" and action != "ensure"
-                    set contracts = false
+                    set contracts to false
                 if action == "for" or action == "fail" or action == "ensure" or action == "match" or action == "@case"
                     if action == "match"
-                        let first = next_token(line.text, line.first.end)
+                        first is next_token(line.text, line.first.end)
                         if first.spelling == "attempt"
-                            let name = next_token(line.text, first.end)
-                            let target = find_function(functions, name.spelling)
+                            name is next_token(line.text, first.end)
+                            target is find_function(functions, name.spelling)
                             require target >= 0 and context.failures[target] != "" otherwise InvalidInput
                             require next_token(line.text, name.end).spelling == "(" otherwise InvalidInput
-                            let pair = expression(line, name.start, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
-                            set payloads[level] = functions.outputs[target]
-                            set matched[level] = join([pair.kind, " ", pair.operand])
-                            set layouts[level] = -1
-                            set code = join([code, dispatch(source, line, context.failures[target], pair, context.layouts, -1)])
+                            pair is expression(line, name.start, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
+                            set payloads[level] to functions.outputs[target]
+                            set matched[level] to join([pair.kind, " ", pair.operand])
+                            set layouts[level] to -1
+                            set code to join([code, dispatch(source, line, context.failures[target], pair, context.layouts, -1)])
                         else
-                            let item = expression(line, line.first.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
-                            let layout = layout_index(context.layouts, item.kind)
+                            item is expression(line, line.first.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
+                            layout is layout_index(context.layouts, item.kind)
                             require layout >= 0 otherwise InvalidInput
-                            set matched[level] = join([item.kind, " ", item.operand])
-                            set layouts[level] = layout
-                            set code = join([code, dispatch(source, line, "", item, context.layouts, layout)])
+                            set matched[level] to join([item.kind, " ", item.operand])
+                            set layouts[level] to layout
+                            set code to join([code, dispatch(source, line, "", item, context.layouts, layout)])
                     if action == "@case"
-                        let layout = layouts[level - 1]
-                        variable position = 1
-                        variable ty = ""
+                        layout is layouts[level minus 1]
+                        variable position is 1
+                        variable ty is ""
                         if layout >= 0
-                            let field = case_index(context.layouts, layout, line.first.spelling)
-                            set position = field - context.layouts.offsets[layout]
-                            set ty = context.layouts.types[field]
+                            field is case_index(context.layouts, layout, line.first.spelling)
+                            set position to field minus context.layouts.offsets[layout]
+                            set ty to context.layouts.types[field]
                         else
                             if line.first.spelling == "Success"
-                                set ty = payloads[level - 1]
-                        let binding = case_binding(line, ty != "")
-                        set code = join([code, "case", id, ":\n"])
+                                set ty to payloads[level minus 1]
+                        binding is case_binding(line, ty != "")
+                        set code to join([code, "case", id, ":\n"])
                         if binding != ""
                             require size < count(names) and lookup(bindings, binding) == -1 otherwise InvalidInput
-                            let name = join(["%payload", id])
-                            set code = join([code, "  ", name, " = extractvalue ", matched[level - 1], ", ", decimal(position), "\n"])
-                            set names[size] = binding
-                            set values[size] = name
-                            set types[size] = ty
-                            set mutable[size] = false
-                            set owned[size] = true
-                            set size = size + 1
+                            name is join(["%payload", id])
+                            set code to join([code, "  ", name, " = extractvalue ", matched[level minus 1], ", ", decimal(position), "\n"])
+                            set names[size] to binding
+                            set values[size] to name
+                            set types[size] to ty
+                            set mutable[size] to false
+                            set owned[size] to true
+                            increase size by 1
                     if action == "fail"
-                        set code = join([code, fail_statement(line, line.first.end, tags, output)])
-                        set terminated = true
+                        set code to join([code, fail_statement(line, line.first.end, tags, output)])
+                        set terminated to true
                     if action == "ensure"
                         require contracts and level == 0 and size < count(names) otherwise InvalidInput
-                        set names[size] = "result"
-                        set values[size] = "%result"
-                        set types[size] = signature.output
-                        set mutable[size] = false
-                        let scope = Bindings(names = names, values = values, types = types, mutable = mutable, owned = owned, size = size + 1)
-                        let check = expression(line, line.first.end, scope, functions, context, caller, change calls, change globals, change slots, change access, change moved)
+                        set names[size] to "result"
+                        set values[size] to "%result"
+                        set types[size] to signature.output
+                        set mutable[size] to false
+                        scope is Bindings(names is names, values is values, types is types, mutable is mutable, owned is owned, size is size plus 1)
+                        check is expression(line, line.first.end, scope, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                         require check.kind == "i1" otherwise InvalidInput
-                        variable parameter = 0
+                        variable parameter is 0
                         while parameter < size
                             if access[parameter] != 0
-                                set owned[parameter] = false
-                            set parameter = parameter + 1
-                        let failure = "  call void @exit(i32 44)\n  unreachable\n"
-                        set post = join([post, check.code, contract_check(id, check.operand, failure)])
+                                set owned[parameter] to false
+                            increase parameter by 1
+                        failure is "  call void @exit(i32 44)\n  unreachable\n"
+                        set post to join([post, check.code, contract_check(id, check.operand, failure)])
                     if action == "for"
-                        variable name = next_token(line.text, line.first.end)
-                        variable keyword = next_token(line.text, name.end)
+                        variable name is next_token(line.text, line.first.end)
+                        variable keyword is next_token(line.text, name.end)
                         if keyword.spelling == ","
                             require binding_name(name.spelling) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
-                            require size + 1 < count(names) otherwise InvalidInput
-                            set names[size] = name.spelling
-                            set values[size] = join(["%i", id])
-                            set types[size] = "i64"
-                            set mutable[size] = false
-                            set owned[size] = false
-                            set size = size + 1
-                            set name = next_token(line.text, keyword.end)
-                            require name.spelling != names[size - 1] otherwise InvalidInput
-                            set keyword = next_token(line.text, name.end)
+                            require size plus 1 < count(names) otherwise InvalidInput
+                            set names[size] to name.spelling
+                            set values[size] to join(["%i", id])
+                            set types[size] to "i64"
+                            set mutable[size] to false
+                            set owned[size] to false
+                            increase size by 1
+                            set name to next_token(line.text, keyword.end)
+                            require name.spelling != names[size minus 1] otherwise InvalidInput
+                            set keyword to next_token(line.text, name.end)
                         require binding_name(name.spelling) and keyword.spelling == "in" otherwise InvalidInput
                         require size < count(names) and lookup(bindings, name.spelling) == -1 otherwise InvalidInput
-                        let items = expression(line, keyword.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
-                        let loop = iteration(items, id, change slots)
-                        set names[size] = name.spelling
-                        set values[size] = loop.operand
-                        set types[size] = loop.kind
-                        set mutable[size] = false
-                        set owned[size] = false
-                        set size = size + 1
-                        set code = join([code, loop.code])
+                        items is expression(line, keyword.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
+                        loop is iteration(items, id, change slots)
+                        set names[size] to name.spelling
+                        set values[size] to loop.operand
+                        set types[size] to loop.kind
+                        set mutable[size] to false
+                        set owned[size] to false
+                        increase size by 1
+                        set code to join([code, loop.code])
                 else
-                    variable start = line.first.end
-                    variable binding = ""
-                    variable destination = ""
-                    variable expected = ""
+                    variable start is line.first.end
+                    variable binding is ""
+                    variable destination is ""
+                    variable expected is ""
                     if action != "add" and action != "increase" and action != "decrease" and binding_name(action)
-                        let separator = next_token(line.text, start)
+                        separator is next_token(line.text, start)
                         require separator.spelling == "is" otherwise InvalidInput
-                        set binding = action
-                        set action = "let"
-                        set start = separator.end
+                        set binding to action
+                        set action to "let"
+                        set start to separator.end
                     if binding == "" and (action == "let" or action == "variable" or action == "set" or action == "increase" or action == "decrease")
-                        let name = next_token(line.text, start)
+                        name is next_token(line.text, start)
                         require binding_name(name.spelling) otherwise InvalidInput
-                        variable equals = next_token(line.text, name.end)
+                        variable equals is next_token(line.text, name.end)
                         if action == "set" or action == "increase" or action == "decrease"
-                            let position = lookup(bindings, name.spelling)
+                            position is lookup(bindings, name.spelling)
                             require position >= 0 and mutable[position] otherwise InvalidInput
                             if action != "set"
                                 require moved == "" or contains_tags(moved, move_id(position)) == false otherwise InvalidInput
-                                set access[position] = 1
-                            set destination = values[position]
-                            set expected = types[position]
+                                set access[position] to 1
+                            set destination to values[position]
+                            set expected to types[position]
                             while equals.spelling == "[" or equals.spelling == "."
                                 require moved == "" or contains_tags(moved, move_id(position)) == false otherwise InvalidInput
-                                set access[position] = 1
-                                let offset = decimal(line.start + equals.start)
+                                set access[position] to 1
+                                offset is decimal(line.start plus equals.start)
                                 if equals.spelling == "."
-                                    let field = next_token(line.text, equals.end)
-                                    let selected = select_field(context.layouts, expected, destination, field.spelling, offset, true)
-                                    set code = join([code, selected.code])
-                                    set destination = selected.operand
-                                    set expected = selected.kind
-                                    set equals = next_token(line.text, field.end)
+                                    field is next_token(line.text, equals.end)
+                                    selected is select_field(context.layouts, expected, destination, field.spelling, offset, true)
+                                    set code to join([code, selected.code])
+                                    set destination to selected.operand
+                                    set expected to selected.kind
+                                    set equals to next_token(line.text, field.end)
                                 else
-                                    let part = index_line(line, equals.end)
-                                    let index_value = expression(part, equals.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
+                                    part is index_line(line, equals.end)
+                                    index_value is expression(part, equals.end, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
                                     require index_value.kind == "i64" otherwise InvalidInput
-                                    let element = checked_element(offset, expected, destination, index_value.operand)
-                                    set code = join([code, index_value.code, element.code])
-                                    set destination = element.operand
-                                    set expected = element.kind
-                                    set equals = next_token(line.text, part.next)
+                                    element is checked_element(offset, expected, destination, index_value.operand)
+                                    set code to join([code, index_value.code, element.code])
+                                    set destination to element.operand
+                                    set expected to element.kind
+                                    set equals to next_token(line.text, part.next)
                         if action == "increase" or action == "decrease"
                             require equals.spelling == "by" and expected == "i64" otherwise InvalidInput
                         else
                             require equals.spelling == "=" or (action == "variable" and equals.spelling == "is") or (action == "set" and equals.spelling == "to") otherwise InvalidInput
-                        set start = equals.end
-                        set binding = name.spelling
+                        set start to equals.end
+                        set binding to name.spelling
                     if action == "while"
-                        set code = join([code, "  br label %step", id, "\nstep", id, ":\n"])
-                    variable statement = line
+                        set code to join([code, "  br label %step", id, "\nstep", id, ":\n"])
+                    variable statement is line
                     if action == "add"
-                        let name = addition_target(line)
-                        let position = lookup(bindings, name.spelling)
+                        name is addition_target(line)
+                        position is lookup(bindings, name.spelling)
                         require position >= 0 and mutable[position] otherwise InvalidInput
                         require moved == "" or contains_tags(moved, move_id(position)) == false otherwise InvalidInput
-                        set access[position] = 1
-                        set binding = name.spelling
-                        set expected = types[position]
-                        set destination = values[position]
-                        set statement = Line(text = slice(line.text, 0, name.start), start = line.start, next = line.next, first = line.first)
-                    variable failure = "  call void @exit(i32 41)\n  unreachable\n"
+                        set access[position] to 1
+                        set binding to name.spelling
+                        set expected to types[position]
+                        set destination to values[position]
+                        set statement to Line(text is slice(line.text, 0, name.start), start is line.start, next is line.next, first is line.first)
+                    variable failure is "  call void @exit(i32 41)\n  unreachable\n"
                     if action == "require"
-                        let otherwise_word = otherwise_token(line)
+                        otherwise_word is otherwise_token(line)
                         if otherwise_word.spelling != ""
-                            set failure = fail_statement(line, otherwise_word.end, tags, output)
-                            set statement = Line(text = slice(line.text, 0, otherwise_word.start), start = line.start, next = line.next, first = line.first)
-                    let item = expression(statement, start, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
-                    set code = join([code, item.code])
-                    let ty = item.kind
+                            set failure to fail_statement(line, otherwise_word.end, tags, output)
+                            set statement to Line(text is slice(line.text, 0, otherwise_word.start), start is line.start, next is line.next, first is line.first)
+                    item is expression(statement, start, bindings, functions, context, caller, change calls, change globals, change slots, change access, change moved)
+                    set code to join([code, item.code])
+                    ty is item.kind
                     if action == "increase" or action == "decrease"
-                        set code = join([code, adjust_integer(action, line.start, destination, item)])
+                        set code to join([code, adjust_integer(action, line.start, destination, item)])
                     if action == "add"
                         require list_item(expected) == ty otherwise InvalidInput
-                        let before = join(["%before", id])
-                        let load = join(["  ", before, " = load ", expected, ", ", expected, "* ", destination, "\n"])
-                        let result_list = append_list(id, expected, before, ty, item.operand)
-                        set code = join([code, load, result_list.code, store_value(result_list, destination)])
+                        before is join(["%before", id])
+                        load is join(["  ", before, " = load ", expected, ", ", expected, "* ", destination, "\n"])
+                        result_list is append_list(id, expected, before, ty, item.operand)
+                        set code to join([code, load, result_list.code, store_value(result_list, destination)])
                     if action == "let" or action == "variable"
                         require size < count(names) and lookup(bindings, binding) == -1 otherwise InvalidInput
-                        set names[size] = binding
-                        set types[size] = ty
-                        set owned[size] = true
-                        set mutable[size] = action == "variable"
+                        set names[size] to binding
+                        set types[size] to ty
+                        set owned[size] to true
+                        set mutable[size] to action == "variable"
                         if action == "variable"
-                            let slot = join(["%slot", id])
-                            set slots = join([slots, "  ", slot, " = alloca ", ty, "\n"])
-                            set code = join([code, store_value(item, slot)])
-                            set values[size] = slot
+                            slot is join(["%slot", id])
+                            set slots to join([slots, "  ", slot, " = alloca ", ty, "\n"])
+                            set code to join([code, store_value(item, slot)])
+                            set values[size] to slot
                         else
-                            set values[size] = item.operand
-                        set size = size + 1
+                            set values[size] to item.operand
+                        increase size by 1
                     if action == "set"
                         require expected == ty otherwise InvalidInput
                         if moved != ""
-                            set moved = restore_binding(moved, lookup(bindings, binding))
-                        set code = join([code, store_value(item, destination)])
+                            set moved to restore_binding(moved, lookup(bindings, binding))
+                        set code to join([code, store_value(item, destination)])
                     if action == "return"
                         require ty == signature.output otherwise InvalidInput
                         if post == ""
-                            set code = join([code, success_return(id, ty, item.operand, tags)])
+                            set code to join([code, success_return(id, ty, item.operand, tags)])
                         else
-                            set code = join([code, store_value(item, "%return_slot"), "  br label %post\n"])
-                        set terminated = true
+                            set code to join([code, store_value(item, "%return_slot"), "  br label %post\n"])
+                        set terminated to true
                     if action == "if" or action == "while"
                         require ty == "i1" otherwise InvalidInput
-                        variable miss = "else"
+                        variable miss is "else"
                         if action == "while"
-                            set miss = "end"
-                        set code = join([code, "  br i1 ", item.operand, ", label %then", id, ", label %", miss, id, "\nthen", id, ":\n"])
+                            set miss to "end"
+                        set code to join([code, "  br i1 ", item.operand, ", label %then", id, ", label %", miss, id, "\nthen", id, ":\n"])
                     if action == "require"
                         require ty == "i1" otherwise InvalidInput
-                        set code = join([code, contract_check(id, item.operand, failure)])
+                        set code to join([code, contract_check(id, item.operand, failure)])
                     require binding != "" or action == "return" or action == "if" or action == "while" or action == "require" otherwise InvalidInput
                 if depth > level
-                    set entry_moves[level] = moved
-                    set branch_moves[level] = moved
-            set constants[used] = globals
-            set allocations[used] = slots
-            set globals = ""
-            set slots = ""
-            set lines[used + 4] = code
-            set used = used + 1
-            set code = ""
+                    set entry_moves[level] to moved
+                    set branch_moves[level] to moved
+            set constants[used] to globals
+            set allocations[used] to slots
+            set globals to ""
+            set slots to ""
+            set lines[used plus 4] to code
+            increase used by 1
+            set code to ""
             if used == count(constants)
-                let previous = join(lines)
-                set lines = repeat("", 261)
-                set lines[3] = previous
-                set globals = join(constants)
-                set slots = join(allocations)
-                set constants = repeat("", 256)
-                set allocations = repeat("", 256)
-                set used = 0
+                previous is join(lines)
+                set lines to repeat("", 261)
+                set lines[3] to previous
+                set globals to join(constants)
+                set slots to join(allocations)
+                set constants to repeat("", 256)
+                set allocations to repeat("", 256)
+                set used to 0
     require terminated otherwise InvalidInput
     while depth > 0
-        set depth = depth - 1
+        decrease depth by 1
         require blocks[depth] == "@case" or blocks[depth] == "match" or (alternative[depth] and returned[depth]) otherwise InvalidInput
     if post != ""
-        let ty = signature.output
-        set slots = join([slots, "  %return_slot = alloca ", ty, "\n"])
-        let load = join(["post:\n  %result = load ", ty, ", ", ty, "* %return_slot\n"])
-        set code = join([code, load, post, success_return("post", ty, "%result", tags)])
-    set constants[used] = globals
-    set allocations[used] = slots
-    set lines[0] = join(constants)
-    set lines[1] = opening
-    set lines[2] = join(allocations)
-    set lines[260] = join([code, "}\n"])
+        ty is signature.output
+        set slots to join([slots, "  %return_slot = alloca ", ty, "\n"])
+        load is join(["post:\n  %result = load ", ty, ", ", ty, "* %return_slot\n"])
+        set code to join([code, load, post, success_return("post", ty, "%result", tags)])
+    set constants[used] to globals
+    set allocations[used] to slots
+    set lines[0] to join(constants)
+    set lines[1] to opening
+    set lines[2] to join(allocations)
+    set lines[260] to join([code, "}\n"])
     return join(lines)
 
 function store_value(item as Fragment, slot as Text) returns Text

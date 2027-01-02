@@ -2,9 +2,9 @@ use standard.text
 
 function main(key as Text) returns Text
     needs input
-    variable values = empty list of Text
+    variable values is empty list of Text
     for line in lines(read_input())
-        let pair = split(line, "=")
+        pair is split(line, "=")
         if count(pair) equals 2 and trim_ascii(pair[0]) equals key
             if count(values) is above 0
                 add ", " to values

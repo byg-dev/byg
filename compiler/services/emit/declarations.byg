@@ -10,13 +10,13 @@ record Line
 
 function source_line(source as Text, start as Integer) returns Line
     fails InvalidInput
-    let size = byte_count(source)
-    variable end = start
+    size is byte_count(source)
+    variable end is start
     while end < size and byte_at(source, end) != 10
         require byte_at(source, end) != 13 otherwise InvalidInput
-        set end = end + 1
-    let text = slice(source, start, end)
-    return Line(text = text, start = start, next = end + 1, first = next_token(text, 0))
+        increase end by 1
+    text is slice(source, start, end)
+    return Line(text is text, start is start, next is end plus 1, first is next_token(text, 0))
 
 function binding_name(name as Text) returns Bool
     if valid_spelling(name) == false
@@ -42,31 +42,31 @@ record ParsedType
 
 function declared_type(text as Text, start as Integer) returns ParsedType
     fails InvalidInput
-    let name = next_token(text, start)
+    name is next_token(text, start)
     if name.spelling != "Array" and name.spelling != "List"
-        return ParsedType(kind = element_type(name.spelling), end = name.end)
-    let opening = next_token(text, name.end)
+        return ParsedType(kind is element_type(name.spelling), end is name.end)
+    opening is next_token(text, name.end)
     require opening.spelling == "of" or opening.spelling == "<" otherwise InvalidInput
-    let item = next_token(text, opening.end)
+    item is next_token(text, opening.end)
     if name.spelling == "List"
-        let kind = join(["{", element_type(item.spelling), "*, i64}"])
+        kind is join(["{", element_type(item.spelling), "*, i64}"])
         if opening.spelling == "of"
-            return ParsedType(kind = kind, end = item.end)
-        let closing = next_token(text, item.end)
+            return ParsedType(kind is kind, end is item.end)
+        closing is next_token(text, item.end)
         require closing.spelling == ">" otherwise InvalidInput
-        return ParsedType(kind = kind, end = closing.end)
-    let separator = next_token(text, item.end)
-    let length = next_token(text, separator.end)
-    variable end = length.end
+        return ParsedType(kind is kind, end is closing.end)
+    separator is next_token(text, item.end)
+    length is next_token(text, separator.end)
+    variable end is length.end
     if opening.spelling == "of"
         require separator.spelling == "length" otherwise InvalidInput
     else
-        let closing = next_token(text, length.end)
+        closing is next_token(text, length.end)
         require separator.spelling == "," and closing.spelling == ">" otherwise InvalidInput
-        set end = closing.end
-    let size = parse_integer(length.spelling)
+        set end to closing.end
+    size is parse_integer(length.spelling)
     require size >= 1 and size <= 1024 otherwise InvalidInput
-    return ParsedType(kind = array_type(decimal(size), element_type(item.spelling)), end = end)
+    return ParsedType(kind is array_type(decimal(size), element_type(item.spelling)), end is end)
 
 record Bindings
     names as Array of Text length 64
@@ -77,11 +77,11 @@ record Bindings
     size as Integer
 
 function lookup(bindings as Bindings, name as Text) returns Integer
-    variable index = 0
+    variable index is 0
     while index < bindings.size
         if bindings.names[index] == name
             return index
-        set index = index + 1
+        increase index by 1
     return -1
 
 record Header
@@ -95,71 +95,71 @@ function header(line as Line, layouts as Layouts) returns Header
     fails InvalidInput
     require line.first.spelling == "function" and line.first.start == 0 otherwise InvalidInput
     require byte_count(line.text) <= 256 or token_count(line.text) <= 256 otherwise InvalidInput
-    let name = next_token(line.text, line.first.end)
+    name is next_token(line.text, line.first.end)
     require binding_name(name.spelling) otherwise InvalidInput
     for builtin in ["byte_count", "byte_at", "slice", "count", "join", "repeat", "unix_seconds", "read_input", "append"]
         require name.spelling != builtin otherwise InvalidInput
-    let opening = next_token(line.text, name.end)
+    opening is next_token(line.text, name.end)
     require opening.spelling == "(" otherwise InvalidInput
-    variable names = repeat("", 64)
-    variable types = repeat("", 64)
-    variable values = repeat("", 64)
-    variable mutable = repeat(false, 64)
-    variable owned = repeat(false, 64)
-    variable size = 0
-    variable definition = ""
-    variable inputs = ""
-    variable token = next_token(line.text, opening.end)
+    variable names is repeat("", 64)
+    variable types is repeat("", 64)
+    variable values is repeat("", 64)
+    variable mutable is repeat(false, 64)
+    variable owned is repeat(false, 64)
+    variable size is 0
+    variable definition is ""
+    variable inputs is ""
+    variable token is next_token(line.text, opening.end)
     while token.spelling != ")"
         require size < count(names) otherwise InvalidInput
         if token.spelling == "change" or token.spelling == "take"
-            set mutable[size] = token.spelling == "change"
-            set owned[size] = token.spelling == "take"
-            set token = next_token(line.text, token.end)
+            set mutable[size] to token.spelling == "change"
+            set owned[size] to token.spelling == "take"
+            set token to next_token(line.text, token.end)
         require binding_name(token.spelling) otherwise InvalidInput
-        variable previous = 0
+        variable previous is 0
         while previous < size
             require names[previous] != token.spelling otherwise InvalidInput
-            set previous = previous + 1
-        let separator = next_token(line.text, token.end)
+            increase previous by 1
+        separator is next_token(line.text, token.end)
         require separator.spelling == "as" otherwise InvalidInput
-        let kind = declared_type(line.text, separator.end)
-        let ty = kind.kind
+        kind is declared_type(line.text, separator.end)
+        ty is kind.kind
         require valid_type(layouts, ty) otherwise InvalidInput
-        let value = join(["%p", decimal(size)])
-        set names[size] = token.spelling
-        set types[size] = ty
-        set values[size] = value
-        variable parameter = ty
+        value is join(["%p", decimal(size)])
+        set names[size] to token.spelling
+        set types[size] to ty
+        set values[size] to value
+        variable parameter is ty
         if mutable[size]
-            set parameter = join([ty, "*"])
+            set parameter to join([ty, "*"])
         if owned[size]
-            set inputs = join([inputs, "!"])
-        set inputs = join([inputs, parameter])
-        set definition = join([definition, parameter, " ", value])
-        set size = size + 1
-        set token = next_token(line.text, kind.end)
+            set inputs to join([inputs, "!"])
+        set inputs to join([inputs, parameter])
+        set definition to join([definition, parameter, " ", value])
+        increase size by 1
+        set token to next_token(line.text, kind.end)
         if token.spelling != ")"
             require token.spelling == "," otherwise InvalidInput
-            set token = next_token(line.text, token.end)
+            set token to next_token(line.text, token.end)
             require token.spelling != ")" otherwise InvalidInput
-            set definition = join([definition, ", "])
-    let returns_word = next_token(line.text, token.end)
+            set definition to join([definition, ", "])
+    returns_word is next_token(line.text, token.end)
     require returns_word.spelling == "returns" otherwise InvalidInput
-    let result_type = declared_type(line.text, returns_word.end)
-    let output = result_type.kind
+    result_type is declared_type(line.text, returns_word.end)
+    output is result_type.kind
     require valid_type(layouts, output) otherwise InvalidInput
     require next_token(line.text, result_type.end).spelling == "" otherwise InvalidInput
     if name.spelling == "main"
         require output == "i64" or output == "i1" or output == "%byg.text" otherwise InvalidInput
-        variable parameter = 0
+        variable parameter is 0
         while parameter < size
             require types[parameter] == "%byg.text" and mutable[parameter] == false and owned[parameter] == false otherwise InvalidInput
-            set parameter = parameter + 1
+            increase parameter by 1
     if starts_with(name.spelling, "test_")
         require output == "i1" and size == 0 otherwise InvalidInput
-    let parameters = Bindings(names = names, values = values, types = types, mutable = mutable, owned = owned, size = size)
-    return Header(name = name.spelling, parameters = parameters, inputs = inputs, output = output, definition = definition)
+    parameters is Bindings(names is names, values is values, types is types, mutable is mutable, owned is owned, size is size)
+    return Header(name is name.spelling, parameters is parameters, inputs is inputs, output is output, definition is definition)
 
 # Separate signatures from layouts and effects so each table fits the
 # same 1,024-slot record limit as user programs. Both use the same index.
@@ -177,23 +177,23 @@ record Context
     capabilities as Array of Text length 256
 
 function find_function(functions as Functions, name as Text) returns Integer
-    variable index = 0
+    variable index is 0
     while index < functions.size
         if functions.names[index] == name
             return index
-        set index = index + 1
+        increase index by 1
     return -1
 
 function valid_module(line as Line) returns Bool
     fails InvalidInput
-    variable part = next_token(line.text, line.first.end)
+    variable part is next_token(line.text, line.first.end)
     while binding_name(part.spelling)
-        let separator = next_token(line.text, part.end)
+        separator is next_token(line.text, part.end)
         if separator.spelling == ""
             return true
         if separator.spelling != "."
             return false
-        set part = next_token(line.text, separator.end)
+        set part to next_token(line.text, separator.end)
     return false
 
 record FunctionSpan
@@ -205,61 +205,61 @@ record FunctionSpan
 # compiled without main and linked into a separate verification harness.
 function declarations(source as Text, change spans as Array of FunctionSpan length 256, change context as Context) returns Functions
     fails InvalidInput
-    variable names = repeat("", 256)
-    variable inputs = repeat("", 256)
-    variable outputs = repeat("", 256)
-    variable layouts = empty_layouts()
-    variable size = 0
-    variable entry = -1
-    variable arity = 0
-    variable named = false
-    variable index = 0
+    variable names is repeat("", 256)
+    variable inputs is repeat("", 256)
+    variable outputs is repeat("", 256)
+    variable layouts is empty_layouts()
+    variable size is 0
+    variable entry is -1
+    variable arity is 0
+    variable named is false
+    variable index is 0
     while index < byte_count(source)
         # Only headers contribute to this pass. Indented statements are
         # tokenized and checked when their enclosing function is lowered.
         if size > 0 and byte_at(source, index) == 32
             while index < byte_count(source) and byte_at(source, index) != 10
-                set index = index + 1
-            set index = index + 1
+                increase index by 1
+            increase index by 1
         else
-            let line = source_line(source, index)
-            set index = line.next
+            line is source_line(source, index)
+            set index to line.next
             if line.first.spelling != ""
                 if line.first.start == 0
-                    if size > 0 and spans[size - 1].end == byte_count(source)
-                        set spans[size - 1].end = line.start
+                    if size > 0 and spans[size minus 1].end == byte_count(source)
+                        set spans[size minus 1].end to line.start
                     if line.first.spelling == "record" or line.first.spelling == "variant"
-                        set layouts = add_layout(layouts, source, line)
-                        set index = layouts.next
+                        set layouts to add_layout(layouts, source, line)
+                        set index to layouts.next
                     else
                         if line.first.spelling == "module"
                             require named == false and size == 0 and layouts.size == 0 and valid_module(line) otherwise InvalidInput
-                            set named = true
+                            set named to true
                         else
                             require line.first.spelling == "function" and size < count(names) otherwise InvalidInput
-                            let clause = effects(source, line.next)
-                            set context.capabilities[size] = clause.capabilities
-                            set context.failures[size] = clause.tags
-                            set spans[size] = FunctionSpan(header = line.start, body = clause.body, end = byte_count(source))
-                            set size = size + 1
+                            clause is effects(source, line.next)
+                            set context.capabilities[size] to clause.capabilities
+                            set context.failures[size] to clause.tags
+                            set spans[size] to FunctionSpan(header is line.start, body is clause.body, end is byte_count(source))
+                            increase size by 1
                 else
                     require size > 0 otherwise InvalidInput
     require size > 0 otherwise InvalidInput
-    set layouts = resolve_layouts(layouts)
-    set index = 0
+    set layouts to resolve_layouts(layouts)
+    set index to 0
     while index < size
-        let signature = header(source_line(source, spans[index].header), layouts)
-        variable prior = 0
+        signature is header(source_line(source, spans[index].header), layouts)
+        variable prior is 0
         while prior < index
             require names[prior] != signature.name otherwise InvalidInput
-            set prior = prior + 1
+            increase prior by 1
         if signature.name == "main"
-            set entry = index
-            set arity = signature.parameters.size
-        set names[index] = signature.name
-        set inputs[index] = signature.inputs
-        set outputs[index] = signature.output
-        set index = index + 1
+            set entry to index
+            set arity to signature.parameters.size
+        set names[index] to signature.name
+        set inputs[index] to signature.inputs
+        set outputs[index] to signature.output
+        increase index by 1
     require named or entry >= 0 otherwise InvalidInput
-    set context.layouts = layouts
-    return Functions(names = names, inputs = inputs, outputs = outputs, size = size, entry = entry, arity = arity)
+    set context.layouts to layouts
+    return Functions(names is names, inputs is inputs, outputs is outputs, size is size, entry is entry, arity is arity)

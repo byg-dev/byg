@@ -1,18 +1,18 @@
 function test_admission_fresh() returns Bool
-    let open = admission_allows(false, "Fresh", "Admit") and admission_allows(false, "Fresh", "NotAvailable")
-    let closed = admission_allows(true, "Fresh", "AlreadyCompleted") and admission_allows(true, "Fresh", "NotAvailable")
+    open is admission_allows(false, "Fresh", "Admit") and admission_allows(false, "Fresh", "NotAvailable")
+    closed is admission_allows(true, "Fresh", "AlreadyCompleted") and admission_allows(true, "Fresh", "NotAvailable")
     return open and closed and admission_allows(true, "Fresh", "Admit") == false
 
 function test_admission_history() returns Bool
-    let retry = admission_allows(true, "Retry", "Replay") and admission_allows(false, "Retry", "Conflict")
-    let changed = admission_allows(true, "Changed", "InvalidInput") and admission_allows(false, "Changed", "InvalidInput")
+    retry is admission_allows(true, "Retry", "Replay") and admission_allows(false, "Retry", "Conflict")
+    changed is admission_allows(true, "Changed", "InvalidInput") and admission_allows(false, "Changed", "InvalidInput")
     return retry and changed and admission_allows(false, "Retry", "Replay") == false and admission_allows(true, "Unknown", "InvalidInput") == false
 
 function test_admission_failure() returns Bool
     return admission_failure("Conflict") == "        Conflict\n            return \"Conflict\"\n"
 
 function test_admission_policy_reference() returns Bool
-    let errors = admission_failure("InvalidInput")
-    let a = admission_binding("decide", errors)
-    let b = admission_binding("check_entry", errors)
-    return byte_count(b) == byte_count(a) + 5
+    errors is admission_failure("InvalidInput")
+    a is admission_binding("decide", errors)
+    b is admission_binding("check_entry", errors)
+    return byte_count(b) == byte_count(a) plus 5

@@ -4,7 +4,7 @@ use standard.numbers
 
 function main(input as Text) returns Integer
     fails InvalidInput, NotAvailable
-    let quantity = parse_integer(input)
-    require quantity > 0 otherwise InvalidInput
+    quantity is parse_integer(input)
+    require quantity is above 0 otherwise InvalidInput
     require in_stock(quantity) otherwise NotAvailable
     return total(quantity)

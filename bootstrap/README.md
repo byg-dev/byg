@@ -47,7 +47,7 @@ Use `byg doctor --json` for the host, compiler version, workspace status and che
 | `byg run examples/loops.byg` | Scoped variables, iteration and nested conditionals |
 | `byg test examples/inventory --native` | Multiple files, immutable records and runtime contracts |
 | `byg run examples/decision.byg` | A closed variant and exhaustive handling of every case |
-| `byg run compiler -- 'let seats = [1, 2]'` | Count the tokens on a source line with a Byg program |
+| `byg run compiler -- 'seats is [1, 2]'` | Count the tokens on a source line with a Byg program |
 | `(cd compiler && byg test --native)` | Check the lexer, operator rules and Byg-written LLVM emitter |
 
 The default test engine interprets pure tests and reuses matching passes. `--native` runs each test again from source. It compiles the suite at `-O0` and `-O3` and caches each object by compiler, workspace, Clang profile and the ordered tests with their transitive dependencies. An edit outside those dependencies can reuse both objects. Every invocation relinks and runs both binaries. In JSON, `result.codegen.reused` lists reused profiles. The separate `result.reused` list stays empty because every test ran. A test must return true in all three modes. The Rust conformance suite adds separate expected outputs and diagnostics.
@@ -69,8 +69,11 @@ type        := element | "Array of" element "length" length | "List of" element
 empty_list  := "empty list of" element
 comparison  := "equals" | "does not equal" | "is above" | "is below" | "is at least" | "is at most"
 block       := INDENT statement+ DEDENT
-statement   := ("let" | "variable") name "=" expression NEWLINE
-             | "set" name ("." name | "[" expression "]")* "=" expression NEWLINE
+target      := name ("." name | "[" expression "]")*
+arithmetic  := "plus" | "minus" | "times" | "divided by"
+statement   := ["variable"] name "is" expression NEWLINE
+             | "set" target "to" expression NEWLINE
+             | ("increase" | "decrease") target "by" expression NEWLINE
              | "add" expression "to" name NEWLINE
              | ("return" | "ensure") expression NEWLINE
              | "require" expression ["otherwise" reason] NEWLINE
@@ -88,14 +91,14 @@ Binary operators associate to the left. From lowest to highest precedence they a
 
 `is above` and `is below` exclude the boundary. `is at least` and `is at most` include it. Write `price is at least 10 and price is below 20` to include 10 and exclude 20. Use `equals` and `does not equal` for integers, text and booleans. The symbolic spellings still work. These phrases have the same precedence and short-circuit behavior as their symbolic equivalents.
 
-- `let` creates an immutable binding. `variable` bindings and `change` parameters accept `set`. Names belong to their block. Conditions are Boolean and every function path must return.
+- `name is value` introduces an immutable binding. `variable` bindings and `change` parameters accept `set`, `increase` and `decrease`. Names belong to their block. Conditions are Boolean and every function path must return.
 - `[12, 14, 16]` has type `Array of Integer length 3`. All elements must have the same type. Use `count(prices)` for its length and `prices[0]` for its first element. Negative and out-of-range indexes fail with BYG3005. The length is part of the type and must be 1 through 1024, subject to the token limit for literals.
 - `Array of Ticket length 3` holds three tickets. Read a field with `tickets[0].price` or iterate with `for ticket in tickets`. Arrays can hold records and variants, including values that contain array fields. Directly nested arrays such as `Array<Array of Integer length 2, 3>` are unsupported.
 - Each record or array can contain at most 1,024 scalar fields after expansion. A two-field ticket fits 512 times. A 513th ticket exceeds the limit and produces BYG2011. A variant includes its tag and storage for every case.
 - `repeat(value, length)` evaluates the value once, then fills a fixed array with that value. The length must be a literal from 1 through 1024.
-- `set ticket.price = amount` changes one field. You can combine fields and indexes, as in `set rows[i].seats[j].price = amount`. The root must be a `variable` or a `change` parameter. Each index is evaluated and checked once, left to right, before the new value is evaluated. A failed check prevents the write. The assigned type must match exactly.
+- `set ticket.price to amount` changes one field. You can combine fields and indexes, as in `set rows[i].seats[j].price to amount`. The root must be a `variable` or a `change` parameter. Each index is evaluated and checked once, left to right, before the new value is evaluated. A failed check prevents the write. The assigned type must match exactly.
 - `for price in prices` evaluates the array or list once, then binds each element in order. Use `for index, price in prices` to get the zero-based `Integer` index too. Both names are immutable and local to the loop. Reassigning the source variable does not change the remaining elements. Include a return after the loop even if the body can return.
-- Construct a record with every named field in declaration order, for example `Inventory(available = 1, held = 0)`. Access fields with a dot. Record types are distinct even when their fields match.
+- Construct a record with every named field in declaration order, for example `Inventory(available is 1, held is 0)`. Access fields with a dot. Record types are distinct even when their fields match.
 - Construct a variant with `Decision.Reserved(3)` or `Decision.NotAvailable`. Each match arm returns a value. Each case must occur exactly once and only its arm can bind its payload. The current native layout stores a tag and a slot per alternative.
 - Text literals use double quotes and JSON escapes. Text comparison supports equality and inequality. `byte_count` and `byte_at` operate on UTF-8 bytes. `slice(text, start, end)` takes a half-open range of byte offsets. Both endpoints must be character boundaries, in order and in range. Invalid slices produce BYG3005. Native text values hold a pointer and a byte length. Slices borrow their storage from immutable literals, process arguments or joined text. Embedded NUL is unsupported.
 - `join(parts)` combines an array or list of Text in order. The single-threaded native bootstrap allocates an 8 MiB region on first use and releases it after the program or individual test. Each join consumes its UTF-8 byte length plus one terminator. The interpreter enforces the same cumulative limit. Exhaustion produces BYG3008 (standalone exit 46). Prefer one join over repeated appends in a loop.
@@ -106,18 +109,34 @@ Both compilers use [the same Byg function](../compiler/packages/frontend/precede
 
 The reference interpreter allows four million expression steps for an explicit `byg interpret` run and one million for embedded evaluations and tests. Exceeding the limit produces `BYG9002`. Native execution has no interpreter step counter.
 
+## Change a count or keep the original
+
+```byg
+variable held is 4
+remaining is held minus 1
+require held equals 4
+decrease held by 1
+require held equals remaining
+```
+
+A name introduced with `is` is fixed. Here `remaining` is 3. Only the `decrease` statement changes `held`. To replace a count outright, write `set held to 0`. Use `increase held by quantity` to add the entire amount. Expressions use ordinary precedence, so `2 plus 3 times 4` is 14 and `(2 plus 3) times 4` is 20. Integer division uses `divided by`.
+
+An adjustment requires a mutable Integer and an Integer amount. Both are signed. To reject a negative amount or prevent a count falling below zero, declare the business rule with `require`. The [inventory example](../examples/inventory/inventory.byg) checks both limits before moving stock. For `decrease rows[index].held by quantity`, each index is evaluated once and checked before the amount. An out-of-bounds index fails with `BYG3005`. Arithmetic overflow fails with `BYG3002` before storing the result. These are local changes to values. They provide no distributed transaction or locking guarantee.
+
+The parser accepts older assignments and arithmetic symbols. The formatter converts bindings, record fields, arithmetic and simple updates to words. It preserves grouping and never merges two index evaluations into one. The names `add`, `increase` and `decrease` at the beginning of a statement introduce commands. Use a different name for a new immutable binding there.
+
 ## Build a list at runtime
 
 ```byg
 function positive(values as List of Integer) returns List of Integer
-    variable kept = empty list of Integer
+    variable kept is empty list of Integer
     for value in values
         if value is above 0
             add value to kept
     return kept
 ```
 
-`add value to kept` updates a list declared with `variable` or passed with `change`. An earlier copy keeps its original contents. To keep both versions by name, write `let longer = append(kept, value)`. `count`, zero-based indexing, and both forms of `for` work on lists. `join` accepts a `List of Text`, including an empty one. The [readings example](../examples/lists.byg) shows how to filter a list of records.
+`add value to kept` updates a list declared with `variable` or passed with `change`. An earlier copy keeps its original contents. To keep both versions by name, write `longer is append(kept, value)`. `count`, zero-based indexing, and both forms of `for` work on lists. `join` accepts a `List of Text`, including an empty one. The [readings example](../examples/lists.byg) shows how to filter a list of records.
 
 Run `byg fmt --check` to check a file without writing it. `byg fmt` rewrites legacy collection types, empty constructors and simple assignments like `set kept = append(kept, value)`. It checks that both spellings parse to the same program before writing. It leaves comparison style to the author.
 
@@ -170,7 +189,7 @@ clang -Wno-override-module -O3 "$out/inventory.ll" -o "$out/inventory"
 | Types | Integer, Bool, Text, fixed arrays, variable-length lists, records and variants. Functions accept read-only, exclusive `change` and consuming `take` parameters |
 | Entry point | `main` accepts positional Text arguments and returns a scalar. Invalid UTF-8 or wrong arity exits with code 2 |
 | Expressions | Signed literals, escaped UTF-8 text, arithmetic, comparisons, short-circuit logic, nested calls and forward references |
-| Statements | `let`, `variable`, `set`, `add`, `require`, `if`, `else`, `while`, `for` over an array or list snapshot, and `return` |
+| Statements | `is`, `variable`, `set`, `increase`, `decrease`, `add`, `require`, `if`, `else`, `while`, `for` over an array or list snapshot, and `return` |
 | Effects | `needs clock`, `needs input` or `needs clock, input` with transitive checks and pure contracts |
 | Contracts and failures | `require`, `ensure`, `fails`, `fail`, `otherwise`, propagation and exhaustive `match attempt` |
 | Text operations | `byte_count`, `byte_at`, `slice`, `join` and equality |
@@ -186,9 +205,9 @@ When upgrading an older compiler across a runtime change, use `sh compiler/rebui
 
 ### Replay the standard input, list and syntax upgrades
 
-With the full Git history available, run `sh compiler/replay.sh "$(mktemp -d)/chain"`. This builds the pinned Rust seed, then uses Byg for each successive emitter with the Byg cache disabled. It checks the transition from arguments to standard input with a byte counter. Then it installs the runtime that supports lists and checks a native program that filters readings. The output directory retains the source revisions, toolchain versions, binaries and SHA-256 checksums. Set `CARGO_NET_OFFLINE=true` if the locked Rust dependencies are already available locally.
+With the full Git history available, run `sh compiler/replay.sh "$(mktemp -d)/chain"`. This builds the pinned Rust seed, then uses Byg for each successive emitter with the Byg cache disabled. It checks the transition from arguments to standard input with a byte counter. Then it installs the runtime that supports lists and checks a native program that filters readings. The final two revisions reduce temporary text allocations and teach the emitter word arithmetic before the compiler starts using it. The script runs a native example that checks both a calculation and a change to the original count. The output directory retains the source revisions, toolchain versions, binaries and SHA-256 checksums. Set `CARGO_NET_OFFLINE=true` if the locked Rust dependencies are already available locally.
 
-The last pinned compiler understands word-based syntax while its own source still uses the original spelling. The replay verifies it by filtering positive numbers. Run `sh compiler/rebuild.sh "$chain/readable/emitter" "$work/current"` with the replay directory as `$chain` and a fresh output location to continue to the current source without another Rust build.
+Two more revisions assemble expression instructions once and introduce arithmetic phrases. The replay compiles and runs a count adjustment before building the current source. Run `sh compiler/rebuild.sh "$chain/words/emitter" "$work/current"` with the replay directory as `$chain` and a fresh output location to continue to the current source without another Rust build.
 
 ### Rebuild the LLVM emitter with Byg
 
@@ -261,15 +280,15 @@ A workspace check, test, documentation run or impact query parses a shared packa
 
 ```byg
 function increment(change number as Integer) returns Integer
-    set number = number + 1
+    increase number by 1
     return number
 
 function finish(take number as Integer) returns Integer
     return number
 
 function main() returns Integer
-    variable count = 41
-    let updated = increment(change count)
+    variable count is 41
+    updated is increment(change count)
     require updated equals count
     return finish(take count)
 ```
@@ -284,13 +303,13 @@ The loop reads a snapshot. To change the original collection, use the index to w
 for index, ticket in tickets
     if ticket.name equals name
         require ticket.admitted_at equals 0 otherwise AlreadyCompleted
-        set tickets[index].scanned_by = scanner
-        set tickets[index].request_id = request_id
-        set tickets[index].admitted_at = now
+        set tickets[index].scanned_by to scanner
+        set tickets[index].request_id to request_id
+        set tickets[index].admitted_at to now
         return tickets[index]
 ```
 
-Here, `set ticket.scanned_by = scanner` would fail with BYG2012 because the loop binding is read-only. After `take tickets`, writing a single field cannot restore the consumed array. Assign a whole new array first.
+Here, `set ticket.scanned_by to scanner` would fail with BYG2012 because the loop binding is read-only. After `take tickets`, writing a single field cannot restore the consumed array. Assign a whole new array first.
 
 [Ticket check-in](../examples/check_in.byg) combines a mutable ticket array with typed failures. Run `byg test examples/check_in.byg --native` to check a retry, an attempt to reuse a request ID for another ticket and a second scan. It processes one request at a time in memory. Restarting loses the receipts. It provides no coordination between replicas.
 
@@ -377,7 +396,7 @@ For the fixture's schema, this is the whole handler in `handler.byg`. Byg suppli
 function get_ticket(request as GetTicketRequest) returns Ticket
     fails NotFound
     require request.name equals "tickets/seat-4" otherwise NotFound
-    return Ticket(name = request.name)
+    return Ticket(name is request.name)
 ```
 
 With the schema under `contracts/`, run these commands from its parent directory.
@@ -428,9 +447,9 @@ For a fixed collection, return the records in order. Save this example as `ticke
 
 ```byg
 function list_tickets() returns Array of Ticket length 3
-    let first = Ticket(name = "tickets/seat-4")
-    let second = Ticket(name = "tickets/seat-5")
-    let third = Ticket(name = "tickets/seat-6")
+    first is Ticket(name is "tickets/seat-4")
+    second is Ticket(name is "tickets/seat-5")
+    third is Ticket(name is "tickets/seat-6")
     return [first, second, third]
 
 function get_ticket(request as GetTicketRequest) returns Ticket
@@ -450,8 +469,8 @@ function ticket_count() returns Integer
     return 3
 
 function ticket_at(index as Integer) returns Ticket
-    let names = ["tickets/seat-4", "tickets/seat-5", "tickets/seat-6"]
-    return Ticket(name = names[index])
+    names is ["tickets/seat-4", "tickets/seat-5", "tickets/seat-6"]
+    return Ticket(name is names[index])
 ```
 
 The generated API reference includes the expected Byg signatures and the test provider's page limits. `byg api request` exposes the same limits in `result.handler.pagination` with `--json`. For List, `result.handler.arraySignatureExample` shows a one-row example. Set the length to the actual number of rows. A signature describes the contract expected by the compiler. It does not certify that a handler has been implemented or verified.

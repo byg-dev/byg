@@ -1110,19 +1110,25 @@ pub fn canonical(source: &str) -> Result<String> {
             let words = readable_statement(tokens);
             let mut previous_value = false;
             for (i, &token) in words.iter().enumerate() {
-                let phrase = matches!(
+                let declaration = matches!(
                     &words[..i],
-                    [.., "is", "above" | "below"]
-                        | [.., "is", "at", "least" | "most"]
-                        | [.., "does", "not", "equal"]
-                        | ["add"]
-                        | [.., "divided", "by"]
-                        | ["increase" | "decrease", .., "by"]
-                        | ["set", .., "to"]
-                ) || matches!(
-                    last,
-                    "equals" | "is" | "plus" | "minus" | "times" | "divided"
-                ) && previous_value;
+                    [_, "is", "above" | "below"] | ["variable", _, "is", "above" | "below"]
+                );
+                let phrase = !declaration
+                    && matches!(
+                        &words[..i],
+                        [.., "is", "above" | "below"]
+                            | [.., "is", "at", "least" | "most"]
+                            | [.., "does", "not", "equal"]
+                            | ["add"]
+                            | [.., "divided", "by"]
+                            | ["increase" | "decrease", _, .., "by"]
+                            | ["set", _, .., "to"]
+                    )
+                    || matches!(
+                        last,
+                        "equals" | "is" | "plus" | "minus" | "times" | "divided"
+                    ) && previous_value;
                 let end_value = !phrase && ends_value(last);
                 if !(last.is_empty()
                     || negative

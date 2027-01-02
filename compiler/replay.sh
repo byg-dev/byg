@@ -19,6 +19,8 @@ extract bridge a21fa658d5ce9688afe1ba2d7ad9e30dcc0c85f3
 extract stream 2b14df93e19facfedfb4c0131f58c719715e467f
 extract lists 62a4d52441a783c5e6fdb7b01584947ed8c30d74
 extract syntax 81f73fd9cd4619079cc471fb6268617bda77ca5a
+extract fragments b9f8751b969d4841babca9685445a2db6a254898
+extract arithmetic 10a282cca84eb7719024e0472a676349db3b9d08
 
 cd "$out/seed"
 rustc -Vv > "$out/toolchain.txt"
@@ -69,6 +71,23 @@ clang -Wno-override-module -O3 positive.ll -o positive
 ./positive > positive.txt
 printf '42\n' > expected-positive.txt
 cmp expected-positive.txt positive.txt
+
+# The previous emitter needs the fragment accumulator before it can compile
+# the larger grammar in the same 8 MiB region. Both stages still read old code.
+sh fragments/compiler/rebuild.sh readable/emitter compact
+sh arithmetic/compiler/rebuild.sh compact/emitter words
+cat > arithmetic.byg <<'BYG'
+function main() returns Integer
+    variable held is 43
+    remaining is held minus 1
+    decrease held by 1
+    require remaining equals held
+    return remaining
+BYG
+words/emitter - < arithmetic.byg > arithmetic.ll
+clang -Wno-override-module -O3 arithmetic.ll -o check-arithmetic
+./check-arithmetic > arithmetic.txt
+cmp expected-positive.txt arithmetic.txt
 
 set -- ./*/emitter.byg ./*/second/emitter.ll ./*/second/emitter.o ./*/second/emitter
 if command -v sha256sum >/dev/null 2>&1; then

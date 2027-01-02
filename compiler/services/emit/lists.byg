@@ -1,51 +1,51 @@
 # Take the final two tokens so a field, variable or string can contain "to".
 function addition_target(line as Line) returns Token
     fails InvalidInput
-    variable separator = line.first
-    variable name = line.first
-    variable next = next_token(line.text, name.end)
+    variable separator is line.first
+    variable name is line.first
+    variable next is next_token(line.text, name.end)
     while next.spelling != ""
-        set separator = name
-        set name = next
-        set next = next_token(line.text, next.end)
+        set separator to name
+        set name to next
+        set next to next_token(line.text, next.end)
     require separator.spelling == "to" and binding_name(name.spelling) otherwise InvalidInput
-    return Token(spelling = name.spelling, start = separator.start, end = name.end)
+    return Token(spelling is name.spelling, start is separator.start, end is name.end)
 
 # A list is an immutable prefix of typed storage. Use the actual LLVM stride,
 # including any padding in records, for growth and prefix copies.
 function list_item(ty as Text) returns Text
     fails InvalidInput
     require starts_with(ty, "{") and ends_with(ty, "*, i64}") otherwise InvalidInput
-    return slice(ty, 1, byte_count(ty) - 7)
+    return slice(ty, 1, byte_count(ty) minus 7)
 
 function list_parts(id as Text, ty as Text, value as Text) returns Text
-    let data = join(["  %data", id, " = extractvalue ", ty, " ", value, ", 0\n"])
-    let length = join(["  %length", id, " = extractvalue ", ty, " ", value, ", 1\n"])
+    data is join(["  %data", id, " = extractvalue ", ty, " ", value, ", 0\n"])
+    length is join(["  %length", id, " = extractvalue ", ty, " ", value, ", 1\n"])
     return join([data, length])
 
 function append_list(id as Text, ty as Text, value as Text, item as Text, added as Text) returns Fragment
-    let bytes = join(["  %bytes", id, " = bitcast ", item, "* %data", id, " to i8*\n"])
-    let stride = join(["ptrtoint (", item, "* getelementptr (", item, ", ", item, "* null, i64 1) to i64)"])
-    let call = join(["  %grown", id, " = call i8* @runtime.grow(i8* %bytes", id, ", i64 %length", id, ", i64 ", stride, ")\n"])
-    let cast = join(["  %buffer", id, " = bitcast i8* %grown", id, " to ", item, "*\n"])
-    let position = join(["  %last", id, " = getelementptr ", item, ", ", item, "* %buffer", id, ", i64 %length", id, "\n"])
-    let store = join(["  store ", item, " ", added, ", ", item, "* %last", id, "\n"])
-    let length = join(["  %size", id, " = add i64 %length", id, ", 1\n"])
-    let base = join(["  %base", id, " = insertvalue ", ty, " undef, ", item, "* %buffer", id, ", 0\n"])
-    let name = join(["%v", id])
-    let output_value = join(["  ", name, " = insertvalue ", ty, " %base", id, ", i64 %size", id, ", 1\n"])
-    let code = join([list_parts(id, ty, value), bytes, call, cast, position, store, length, base, output_value])
-    return Fragment(code = code, operand = name, kind = ty)
+    bytes is join(["  %bytes", id, " = bitcast ", item, "* %data", id, " to i8*\n"])
+    stride is join(["ptrtoint (", item, "* getelementptr (", item, ", ", item, "* null, i64 1) to i64)"])
+    call is join(["  %grown", id, " = call i8* @runtime.grow(i8* %bytes", id, ", i64 %length", id, ", i64 ", stride, ")\n"])
+    cast is join(["  %buffer", id, " = bitcast i8* %grown", id, " to ", item, "*\n"])
+    position is join(["  %last", id, " = getelementptr ", item, ", ", item, "* %buffer", id, ", i64 %length", id, "\n"])
+    store is join(["  store ", item, " ", added, ", ", item, "* %last", id, "\n"])
+    length is join(["  %size", id, " = add i64 %length", id, ", 1\n"])
+    base is join(["  %base", id, " = insertvalue ", ty, " undef, ", item, "* %buffer", id, ", 0\n"])
+    name is join(["%v", id])
+    output_value is join(["  ", name, " = insertvalue ", ty, " %base", id, ", i64 %size", id, ", 1\n"])
+    code is join([list_parts(id, ty, value), bytes, call, cast, position, store, length, base, output_value])
+    return Fragment(code is code, operand is name, kind is ty)
 
 function list_pointer(id as Text, item as Text, index as Text) returns Text
     return join(["  %ptr", id, " = getelementptr ", item, ", ", item, "* %data", id, ", i64 ", index, "\n"])
 
 function list_read(id as Text, ty as Text, value as Text, index as Text) returns Fragment
     fails InvalidInput
-    let item = list_item(ty)
-    let check = join(["  %valid", id, " = icmp ult i64 ", index, ", %length", id, "\n  br i1 %valid", id, ", label %read", id, ", label %bounds", id, "\n"])
-    let bounds = join(["bounds", id, ":\n  call void @exit(i32 43)\n  unreachable\nread", id, ":\n"])
-    let name = join(["%v", id])
-    let load = join(["  ", name, " = load ", item, ", ", item, "* %ptr", id, "\n"])
-    let code = join([list_parts(id, ty, value), check, bounds, list_pointer(id, item, index), load])
-    return Fragment(code = code, operand = name, kind = item)
+    item is list_item(ty)
+    check is join(["  %valid", id, " = icmp ult i64 ", index, ", %length", id, "\n  br i1 %valid", id, ", label %read", id, ", label %bounds", id, "\n"])
+    bounds is join(["bounds", id, ":\n  call void @exit(i32 43)\n  unreachable\nread", id, ":\n"])
+    name is join(["%v", id])
+    load is join(["  ", name, " = load ", item, ", ", item, "* %ptr", id, "\n"])
+    code is join([list_parts(id, ty, value), check, bounds, list_pointer(id, item, index), load])
+    return Fragment(code is code, operand is name, kind is item)

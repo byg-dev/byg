@@ -3,15 +3,15 @@ variant Decision
     NotAvailable
 
 function decide(available as Integer, requested as Integer) returns Decision
-    require requested > 0
-    if requested > available
+    require requested is above 0
+    if requested is above available
         return Decision.NotAvailable
-    return Decision.Reserved(available - requested)
+    return Decision.Reserved(available minus requested)
 
 function describe(decision as Decision) returns Text
     match decision
         Reserved(remaining)
-            if remaining == 0
+            if remaining equals 0
                 return "Last ticket reserved"
             return "Reserved"
         NotAvailable
@@ -21,4 +21,4 @@ function main() returns Text
     return describe(decide(1, 1))
 
 function test_no_tickets() returns Bool
-    return describe(decide(0, 1)) == "Sold out"
+    return describe(decide(0, 1)) equals "Sold out"

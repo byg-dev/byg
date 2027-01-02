@@ -4,34 +4,34 @@ module compiler.join
 # Keep the 8 MiB region in sync with the reference evaluator. Each result
 # includes a sentinel so slices can inspect their end boundary.
 function join_runtime() returns Text
-    let capacity = "8388608"
-    let storage = "@runtime.storage = internal global i8* null\n@runtime.used = internal global i64 0\ndeclare i8* @malloc(i64)\ndeclare void @free(i8*)\ndeclare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1 immarg)\n\n"
-    let clear = "define internal void @runtime.clear() {\n  %storage = load i8*, i8** @runtime.storage\n  call void @free(i8* %storage)\n  call void @runtime.clear_lists()\n  store i8* null, i8** @runtime.storage\n  store i64 0, i64* @runtime.used\n  ret void\n}\n\n"
-    let entry = "define internal %byg.text @runtime.join(%byg.text* %items, i64 %count) {\nentry:\n  %current = load i8*, i8** @runtime.storage\n  %empty = icmp eq i8* %current, null\n  br i1 %empty, label %allocate, label %begin\n"
-    let allocate = join(["allocate:\n  %block = call i8* @malloc(i64 ", capacity, ")\n  %failed = icmp eq i8* %block, null\n  store i8* %block, i8** @runtime.storage\n  br i1 %failed, label %limit, label %begin\n"])
-    let begin = join(["begin:\n  %storage = load i8*, i8** @runtime.storage\n  %start = load i64, i64* @runtime.used\n  %full = icmp uge i64 %start, ", capacity, "\n  br i1 %full, label %limit, label %check\ncheck:\n  %none = icmp eq i64 %count, 0\n  br i1 %none, label %finish, label %copy\n"])
-    let copy = join(["copy:\n  %i = phi i64 [0, %check], [%next, %append]\n  %offset = phi i64 [%start, %check], [%end, %append]\n  %slot = getelementptr %byg.text, %byg.text* %items, i64 %i\n  %part = load %byg.text, %byg.text* %slot\n  %size = extractvalue %byg.text %part, 1\n  %room = sub i64 ", capacity, ", %offset\n  %fits = icmp ult i64 %size, %room\n  br i1 %fits, label %append, label %limit\n"])
-    let append = "append:\n  %from = extractvalue %byg.text %part, 0\n  %to = getelementptr i8, i8* %storage, i64 %offset\n  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %to, i8* %from, i64 %size, i1 false)\n  %end = add i64 %offset, %size\n  %next = add i64 %i, 1\n  %done = icmp eq i64 %next, %count\n  br i1 %done, label %finish, label %copy\n"
-    let finish = "finish:\n  %final = phi i64 [%start, %check], [%end, %append]\n  %terminator = getelementptr i8, i8* %storage, i64 %final\n  store i8 0, i8* %terminator\n  %used = add i64 %final, 1\n  store i64 %used, i64* @runtime.used\n  %ptr = getelementptr i8, i8* %storage, i64 %start\n  %len = sub i64 %final, %start\n  %base = insertvalue %byg.text undef, i8* %ptr, 0\n  %result = insertvalue %byg.text %base, i64 %len, 1\n  ret %byg.text %result\n"
-    let limit = "limit:\n  call void @exit(i32 46)\n  unreachable\n}\n"
+    capacity is "8388608"
+    storage is "@runtime.storage = internal global i8* null\n@runtime.used = internal global i64 0\ndeclare i8* @malloc(i64)\ndeclare void @free(i8*)\ndeclare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1 immarg)\n\n"
+    clear is "define internal void @runtime.clear() {\n  %storage = load i8*, i8** @runtime.storage\n  call void @free(i8* %storage)\n  call void @runtime.clear_lists()\n  store i8* null, i8** @runtime.storage\n  store i64 0, i64* @runtime.used\n  ret void\n}\n\n"
+    entry is "define internal %byg.text @runtime.join(%byg.text* %items, i64 %count) {\nentry:\n  %current = load i8*, i8** @runtime.storage\n  %empty = icmp eq i8* %current, null\n  br i1 %empty, label %allocate, label %begin\n"
+    allocate is join(["allocate:\n  %block = call i8* @malloc(i64 ", capacity, ")\n  %failed = icmp eq i8* %block, null\n  store i8* %block, i8** @runtime.storage\n  br i1 %failed, label %limit, label %begin\n"])
+    begin is join(["begin:\n  %storage = load i8*, i8** @runtime.storage\n  %start = load i64, i64* @runtime.used\n  %full = icmp uge i64 %start, ", capacity, "\n  br i1 %full, label %limit, label %check\ncheck:\n  %none = icmp eq i64 %count, 0\n  br i1 %none, label %finish, label %copy\n"])
+    copy is join(["copy:\n  %i = phi i64 [0, %check], [%next, %append]\n  %offset = phi i64 [%start, %check], [%end, %append]\n  %slot = getelementptr %byg.text, %byg.text* %items, i64 %i\n  %part = load %byg.text, %byg.text* %slot\n  %size = extractvalue %byg.text %part, 1\n  %room = sub i64 ", capacity, ", %offset\n  %fits = icmp ult i64 %size, %room\n  br i1 %fits, label %append, label %limit\n"])
+    append is "append:\n  %from = extractvalue %byg.text %part, 0\n  %to = getelementptr i8, i8* %storage, i64 %offset\n  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %to, i8* %from, i64 %size, i1 false)\n  %end = add i64 %offset, %size\n  %next = add i64 %i, 1\n  %done = icmp eq i64 %next, %count\n  br i1 %done, label %finish, label %copy\n"
+    finish is "finish:\n  %final = phi i64 [%start, %check], [%end, %append]\n  %terminator = getelementptr i8, i8* %storage, i64 %final\n  store i8 0, i8* %terminator\n  %used = add i64 %final, 1\n  store i64 %used, i64* @runtime.used\n  %ptr = getelementptr i8, i8* %storage, i64 %start\n  %len = sub i64 %final, %start\n  %base = insertvalue %byg.text undef, i8* %ptr, 0\n  %result = insertvalue %byg.text %base, i64 %len, 1\n  ret %byg.text %result\n"
+    limit is "limit:\n  call void @exit(i32 46)\n  unreachable\n}\n"
     return join([storage, clear, entry, allocate, begin, copy, append, finish, limit, list_runtime()])
 
 # The descriptor contains a typed pointer and an immutable logical length.
 # The two words before the pointer store the initialized length and capacity.
 # Only extend an initialized prefix in place when no later element exists.
 function list_runtime() returns Text
-    let storage = "@lists.base = internal global i8* null\n@lists.used = internal global i64 0\n"
-    let clear = "define internal void @runtime.clear_lists() {\n  %base = load i8*, i8** @lists.base\n  call void @free(i8* %base)\n  store i8* null, i8** @lists.base\n  store i64 0, i64* @lists.used\n  ret void\n}\n"
-    let entry = "define internal i8* @runtime.grow(i8* %old, i64 %length, i64 %stride) {\nentry:\n  %next = add i64 %length, 1\n  %empty = icmp eq i64 %length, 0\n  br i1 %empty, label %reserve, label %inspect\n"
-    let inspect = "inspect:\n  %data = bitcast i8* %old to i64*\n  %tail = getelementptr i64, i64* %data, i64 -2\n  %limit = getelementptr i64, i64* %data, i64 -1\n"
-    let check = "  %used = load i64, i64* %tail\n  %capacity = load i64, i64* %limit\n  %latest = icmp eq i64 %used, %length\n  %fits = icmp ult i64 %length, %capacity\n  %reuse = and i1 %latest, %fits\n"
-    let extend = "  br i1 %reuse, label %extend, label %reserve\nextend:\n  store i64 %next, i64* %tail\n  ret i8* %old\n"
-    let reserve = "reserve:\n  %base = load i8*, i8** @lists.base\n  %missing = icmp eq i8* %base, null\n  br i1 %missing, label %allocate, label %begin\n"
-    let allocate = "allocate:\n  %memory = call i8* @malloc(i64 8388608)\n  %failed = icmp eq i8* %memory, null\n  store i8* %memory, i8** @lists.base\n  br i1 %failed, label %full, label %begin\n"
-    let begin = "begin:\n  %double = mul i64 %length, 2\n  %small = icmp ult i64 %double, 4\n  %size = select i1 %small, i64 4, i64 %double\n  %bytes = mul i64 %stride, %size\n"
-    let align = "  %padded = add i64 %bytes, 23\n  %aligned = and i64 %padded, -8\n  %start = load i64, i64* @lists.used\n  %end = add i64 %start, %aligned\n  %ok = icmp ule i64 %end, 8388608\n"
-    let full = "  br i1 %ok, label %init, label %full\nfull:\n  call void @exit(i32 48)\n  unreachable\n"
-    let init = "init:\n  store i64 %end, i64* @lists.used\n  %region = load i8*, i8** @lists.base\n  %header = getelementptr i8, i8* %region, i64 %start\n  %len = bitcast i8* %header to i64*\n"
-    let save = "  store i64 %next, i64* %len\n  %cap = getelementptr i64, i64* %len, i64 1\n  store i64 %size, i64* %cap\n  %result = getelementptr i8, i8* %header, i64 16\n  br i1 %empty, label %done, label %copy\n"
-    let copy = "copy:\n  %prefix = mul i64 %stride, %length\n  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %result, i8* %old, i64 %prefix, i1 false)\n  br label %done\ndone:\n  ret i8* %result\n}\n"
+    storage is "@lists.base = internal global i8* null\n@lists.used = internal global i64 0\n"
+    clear is "define internal void @runtime.clear_lists() {\n  %base = load i8*, i8** @lists.base\n  call void @free(i8* %base)\n  store i8* null, i8** @lists.base\n  store i64 0, i64* @lists.used\n  ret void\n}\n"
+    entry is "define internal i8* @runtime.grow(i8* %old, i64 %length, i64 %stride) {\nentry:\n  %next = add i64 %length, 1\n  %empty = icmp eq i64 %length, 0\n  br i1 %empty, label %reserve, label %inspect\n"
+    inspect is "inspect:\n  %data = bitcast i8* %old to i64*\n  %tail = getelementptr i64, i64* %data, i64 -2\n  %limit = getelementptr i64, i64* %data, i64 -1\n"
+    check is "  %used = load i64, i64* %tail\n  %capacity = load i64, i64* %limit\n  %latest = icmp eq i64 %used, %length\n  %fits = icmp ult i64 %length, %capacity\n  %reuse = and i1 %latest, %fits\n"
+    extend is "  br i1 %reuse, label %extend, label %reserve\nextend:\n  store i64 %next, i64* %tail\n  ret i8* %old\n"
+    reserve is "reserve:\n  %base = load i8*, i8** @lists.base\n  %missing = icmp eq i8* %base, null\n  br i1 %missing, label %allocate, label %begin\n"
+    allocate is "allocate:\n  %memory = call i8* @malloc(i64 8388608)\n  %failed = icmp eq i8* %memory, null\n  store i8* %memory, i8** @lists.base\n  br i1 %failed, label %full, label %begin\n"
+    begin is "begin:\n  %double = mul i64 %length, 2\n  %small = icmp ult i64 %double, 4\n  %size = select i1 %small, i64 4, i64 %double\n  %bytes = mul i64 %stride, %size\n"
+    align is "  %padded = add i64 %bytes, 23\n  %aligned = and i64 %padded, -8\n  %start = load i64, i64* @lists.used\n  %end = add i64 %start, %aligned\n  %ok = icmp ule i64 %end, 8388608\n"
+    full is "  br i1 %ok, label %init, label %full\nfull:\n  call void @exit(i32 48)\n  unreachable\n"
+    init is "init:\n  store i64 %end, i64* @lists.used\n  %region = load i8*, i8** @lists.base\n  %header = getelementptr i8, i8* %region, i64 %start\n  %len = bitcast i8* %header to i64*\n"
+    save is "  store i64 %next, i64* %len\n  %cap = getelementptr i64, i64* %len, i64 1\n  store i64 %size, i64* %cap\n  %result = getelementptr i8, i8* %header, i64 16\n  br i1 %empty, label %done, label %copy\n"
+    copy is "copy:\n  %prefix = mul i64 %stride, %length\n  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %result, i8* %old, i64 %prefix, i1 false)\n  br label %done\ndone:\n  ret i8* %result\n}\n"
     return join([storage, clear, entry, inspect, check, extend, reserve, allocate, begin, align, full, init, save, copy])

@@ -6,7 +6,10 @@ function hold(stock as Inventory, quantity as Integer) returns Inventory
     require quantity is above 0
     require stock.available is at least quantity
     ensure total(result) equals total(stock)
-    return Inventory(available = stock.available - quantity, held = stock.held + quantity)
+    variable updated is stock
+    decrease updated.available by quantity
+    increase updated.held by quantity
+    return updated
 
 function total(stock as Inventory) returns Integer
-    return stock.available + stock.held
+    return stock.available plus stock.held

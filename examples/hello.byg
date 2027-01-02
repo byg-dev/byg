@@ -1,5 +1,5 @@
 function greeting(language as Text) returns Text
-    if language == "da"
+    if language equals "da"
         return "Hej, verden!"
     return "Hello, world!"
 
@@ -7,4 +7,4 @@ function main() returns Text
     return greeting("da")
 
 function test_greeting() returns Bool
-    return greeting("da") == "Hej, verden!"
+    return greeting("da") equals "Hej, verden!"

@@ -2,23 +2,23 @@
 # exit code, so a subset check also verifies the native propagation contract.
 function failure_tag(name as Text) returns Text
     fails InvalidInput
-    let vocabulary = ["InvalidInput", "NotFound", "AlreadyExists", "NotAvailable", "ServiceUnavailable", "Conflict", "AlreadyCompleted", "QuotaExceeded", "NotAuthorized", "NotAuthenticated"]
-    variable index = 0
+    vocabulary is ["InvalidInput", "NotFound", "AlreadyExists", "NotAvailable", "ServiceUnavailable", "Conflict", "AlreadyCompleted", "QuotaExceeded", "NotAuthorized", "NotAuthenticated"]
+    variable index is 0
     while index < count(vocabulary)
         if vocabulary[index] == name
-            return slice("ABCDEFGHIJ", index, index + 1)
-        set index = index + 1
+            return slice("ABCDEFGHIJ", index, index plus 1)
+        increase index by 1
     fail InvalidInput
 
 function contains_tags(allowed as Text, requested as Text) returns Bool
-    variable index = 0
+    variable index is 0
     while index < byte_count(requested)
-        variable offset = 0
+        variable offset is 0
         while offset < byte_count(allowed) and byte_at(allowed, offset) != byte_at(requested, index)
-            set offset = offset + 1
+            increase offset by 1
         if offset == byte_count(allowed)
             return false
-        set index = index + 1
+        increase index by 1
     return true
 
 record Effects
@@ -28,43 +28,43 @@ record Effects
 
 function effects(source as Text, start as Integer) returns Effects
     fails InvalidInput
-    variable index = start
-    variable capabilities = ""
-    variable body = start
+    variable index is start
+    variable capabilities is ""
+    variable body is start
     while index < byte_count(source)
-        let line = source_line(source, index)
-        set index = line.next
+        line is source_line(source, index)
+        set index to line.next
         if line.first.spelling == "needs"
             require capabilities == "" and line.first.start == 4 otherwise InvalidInput
-            let capability = next_token(line.text, line.first.end)
-            let separator = next_token(line.text, capability.end)
+            capability is next_token(line.text, line.first.end)
+            separator is next_token(line.text, capability.end)
             if capability.spelling == "clock"
-                set capabilities = "c"
+                set capabilities to "c"
                 if separator.spelling != ""
-                    let second = next_token(line.text, separator.end)
+                    second is next_token(line.text, separator.end)
                     require separator.spelling == "," and second.spelling == "input" and next_token(line.text, second.end).spelling == "" otherwise InvalidInput
-                    set capabilities = "ci"
+                    set capabilities to "ci"
             else
                 require capability.spelling == "input" and separator.spelling == "" otherwise InvalidInput
-                set capabilities = "i"
-            set body = index
+                set capabilities to "i"
+            set body to index
         if line.first.spelling != "" and line.first.spelling != "needs"
             if line.first.spelling != "fails"
-                return Effects(capabilities = capabilities, tags = "", body = body)
+                return Effects(capabilities is capabilities, tags is "", body is body)
             require line.first.start == 4 otherwise InvalidInput
-            variable tags = ""
-            variable position = line.first.end
+            variable tags is ""
+            variable position is line.first.end
             while true
-                let name = next_token(line.text, position)
-                let tag = failure_tag(name.spelling)
+                name is next_token(line.text, position)
+                tag is failure_tag(name.spelling)
                 require contains_tags(tags, tag) == false otherwise InvalidInput
-                set tags = join([tags, tag])
-                let separator = next_token(line.text, name.end)
+                set tags to join([tags, tag])
+                separator is next_token(line.text, name.end)
                 if separator.spelling == ""
-                    return Effects(capabilities = capabilities, tags = tags, body = index)
+                    return Effects(capabilities is capabilities, tags is tags, body is index)
                 require separator.spelling == "," otherwise InvalidInput
-                set position = separator.end
-    return Effects(capabilities = capabilities, tags = "", body = body)
+                set position to separator.end
+    return Effects(capabilities is capabilities, tags is "", body is body)
 
 function outcome_type(ty as Text, tags as Text) returns Text
     if tags == ""
@@ -82,18 +82,18 @@ function with_result_slot(ty as Text, slot as Text, arguments as Text) returns T
     return join([ty, "* ", slot, ", ", arguments])
 
 function function_opening(signature as Header, output as Text) returns Text
-    variable output_type = output
-    variable parameters = signature.definition
+    variable output_type is output
+    variable parameters is signature.definition
     if indirect_result(output)
-        set output_type = "void"
-        set parameters = with_result_slot(output, "noalias %destination", parameters)
+        set output_type to "void"
+        set parameters to with_result_slot(output, "noalias %destination", parameters)
     return join(["define ", output_type, " @byg.", signature.name, "(", parameters, ") {\n"])
 
 function result_call(name as Text, ty as Text, callee as Text, arguments as Text, change slots as Text) returns Text
     if indirect_result(ty)
-        let slot = join([name, ".slot"])
-        set slots = join([slots, "  ", slot, " = alloca ", ty, "\n"])
-        let call = join(["  call void ", callee, "(", with_result_slot(ty, slot, arguments), ")\n"])
+        slot is join([name, ".slot"])
+        set slots to join([slots, "  ", slot, " = alloca ", ty, "\n"])
+        call is join(["  call void ", callee, "(", with_result_slot(ty, slot, arguments), ")\n"])
         return join([call, "  ", name, " = load ", ty, ", ", ty, "* ", slot, "\n"])
     return join(["  ", name, " = call ", ty, " ", callee, "(", arguments, ")\n"])
 
@@ -105,38 +105,38 @@ function return_value(ty as Text, operand as Text) returns Text
 function success_return(id as Text, ty as Text, operand as Text, tags as Text) returns Text
     if tags == ""
         return return_value(ty, operand)
-    let outcome = outcome_type(ty, tags)
-    let name = join(["%ok", id])
+    outcome is outcome_type(ty, tags)
+    name is join(["%ok", id])
     return join(["  ", name, " = insertvalue ", outcome, " zeroinitializer, ", ty, " ", operand, ", 1\n", return_value(outcome, name)])
 
 function failure_return(id as Text, ty as Text, status as Text) returns Text
-    let name = join(["%failed", id])
+    name is join(["%failed", id])
     return join(["  ", name, " = insertvalue ", ty, " zeroinitializer, i32 ", status, ", 0\n", return_value(ty, name)])
 
 function fail_statement(line as Line, start as Integer, allowed as Text, output as Text) returns Text
     fails InvalidInput
-    let name = next_token(line.text, start)
-    let tag = failure_tag(name.spelling)
+    name is next_token(line.text, start)
+    tag is failure_tag(name.spelling)
     require contains_tags(allowed, tag) and next_token(line.text, name.end).spelling == "" otherwise InvalidInput
     return failure_return(decimal(line.start), output, decimal(byte_at(tag, 0)))
 
 function propagate(id as Text, callee as Text, arguments as Text, output as Text, caller_type as Text, change slots as Text) returns Fragment
-    let ty = join(["{i32, ", output, "}"])
-    let call = result_call(join(["%outcome", id]), ty, callee, arguments, change slots)
-    let status = join(["%status", id])
-    let test = join(["  ", status, " = extractvalue ", ty, " %outcome", id, ", 0\n  %success", id, " = icmp eq i32 ", status, ", 0\n"])
-    let branch = join(["  br i1 %success", id, ", label %continue", id, ", label %propagate", id, "\npropagate", id, ":\n"])
-    let failed = failure_return(id, caller_type, status)
-    let name = join(["%v", id])
-    let extract = join(["continue", id, ":\n  ", name, " = extractvalue ", ty, " %outcome", id, ", 1\n"])
-    return Fragment(code = join([call, test, branch, failed, extract]), operand = name, kind = output)
+    ty is join(["{i32, ", output, "}"])
+    call is result_call(join(["%outcome", id]), ty, callee, arguments, change slots)
+    status is join(["%status", id])
+    test is join(["  ", status, " = extractvalue ", ty, " %outcome", id, ", 0\n  %success", id, " = icmp eq i32 ", status, ", 0\n"])
+    branch is join(["  br i1 %success", id, ", label %continue", id, ", label %propagate", id, "\npropagate", id, ":\n"])
+    failed is failure_return(id, caller_type, status)
+    name is join(["%v", id])
+    extract is join(["continue", id, ":\n  ", name, " = extractvalue ", ty, " %outcome", id, ", 1\n"])
+    return Fragment(code is join([call, test, branch, failed, extract]), operand is name, kind is output)
 
 function contract_check(id as Text, operand as Text, failure as Text) returns Text
     return join(["  br i1 ", operand, ", label %pass", id, ", label %fail", id, "\nfail", id, ":\n", failure, "pass", id, ":\n"])
 
 function otherwise_token(line as Line) returns Token
     fails InvalidInput
-    variable token = next_token(line.text, line.first.end)
+    variable token is next_token(line.text, line.first.end)
     while token.spelling != "" and token.spelling != "otherwise"
-        set token = next_token(line.text, token.end)
+        set token to next_token(line.text, token.end)
     return token

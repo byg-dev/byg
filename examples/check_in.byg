@@ -6,7 +6,7 @@ record Ticket
     admitted_at as Integer
 
 function unused(name as Text) returns Ticket
-    return Ticket(name = name, scanned_by = "", request_id = "", admitted_at = 0)
+    return Ticket(name is name, scanned_by is "", request_id is "", admitted_at is 0)
 
 function check_in(change tickets as Array of Ticket length 2, name as Text, scanner as Text, request_id as Text, now as Integer) returns Ticket
     fails InvalidInput, NotFound, AlreadyCompleted
@@ -18,17 +18,17 @@ function check_in(change tickets as Array of Ticket length 2, name as Text, scan
     for index, ticket in tickets
         if ticket.name equals name
             require ticket.admitted_at equals 0 otherwise AlreadyCompleted
-            set tickets[index].scanned_by = scanner
-            set tickets[index].request_id = request_id
-            set tickets[index].admitted_at = now
+            set tickets[index].scanned_by to scanner
+            set tickets[index].request_id to request_id
+            set tickets[index].admitted_at to now
             return tickets[index]
     fail NotFound
 
 function main() returns Text
     fails InvalidInput, NotFound, AlreadyCompleted
-    variable tickets = [unused("tickets/a"), unused("tickets/b")]
-    let first = check_in(change tickets, "tickets/b", "east", "one", 100)
-    let retry = check_in(change tickets, "tickets/b", "east", "one", 101)
+    variable tickets is [unused("tickets/a"), unused("tickets/b")]
+    first is check_in(change tickets, "tickets/b", "east", "one", 100)
+    retry is check_in(change tickets, "tickets/b", "east", "one", 101)
     require first.admitted_at equals retry.admitted_at
     match attempt check_in(change tickets, "tickets/b", "west", "two", 102)
         Success(extra)
@@ -47,8 +47,8 @@ function test_retry() returns Bool
 
 function test_request_cannot_be_reused() returns Bool
     fails InvalidInput, NotFound, AlreadyCompleted
-    variable tickets = [unused("tickets/a"), unused("tickets/b")]
-    let first = check_in(change tickets, "tickets/a", "east", "one", 100)
+    variable tickets is [unused("tickets/a"), unused("tickets/b")]
+    first is check_in(change tickets, "tickets/a", "east", "one", 100)
     match attempt check_in(change tickets, "tickets/b", "east", "one", 101)
         Success(extra)
             return false

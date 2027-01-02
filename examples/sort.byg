@@ -1,17 +1,17 @@
 function sort(change values as Array of Integer length 5) returns Integer
-    variable index = 1
+    variable index is 1
     while index is below count(values)
-        let item = values[index]
-        variable position = index
-        while position is above 0 and values[position - 1] is above item
-            set values[position] = values[position - 1]
-            set position = position - 1
-        set values[position] = item
-        set index = index + 1
+        item is values[index]
+        variable position is index
+        while position is above 0 and values[position minus 1] is above item
+            set values[position] to values[position minus 1]
+            decrease position by 1
+        set values[position] to item
+        increase index by 1
     return values[0]
 
 function main() returns Integer
-    variable values = [8, 42, -3, 42, 55]
-    let smallest = sort(change values)
+    variable values is [8, 42, -3, 42, 55]
+    smallest is sort(change values)
     require smallest equals -3 and values[4] equals 55
     return values[2]

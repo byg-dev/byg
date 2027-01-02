@@ -6,25 +6,25 @@ function is_variant(layouts as Layouts, layout as Integer) returns Bool
 function case_index(layouts as Layouts, layout as Integer, name as Text) returns Integer
     fails InvalidInput
     require is_variant(layouts, layout) otherwise InvalidInput
-    variable field = layouts.offsets[layout] + 1
-    while field < layouts.offsets[layout + 1]
+    variable field is layouts.offsets[layout] plus 1
+    while field < layouts.offsets[layout plus 1]
         if layouts.fields[field] == name
             return field
-        set field = field + 1
+        increase field by 1
     fail InvalidInput
 
 function variant_value(layouts as Layouts, field as Integer, id as Text, ty as Text, operand as Text) returns Fragment
     fails InvalidInput
-    variable layout = 0
-    while layout < layouts.size and field >= layouts.offsets[layout + 1]
-        set layout = layout + 1
+    variable layout is 0
+    while layout < layouts.size and field >= layouts.offsets[layout plus 1]
+        increase layout by 1
     require layout < layouts.size and ty == layouts.types[field] otherwise InvalidInput
-    let kind = layouts.names[layout]
-    let tag = decimal(field - layouts.offsets[layout])
-    let tagged = join(["%tagged", id])
-    let create = join(["  ", tagged, " = insertvalue ", kind, " zeroinitializer, i64 ", tag, ", 0\n"])
+    kind is layouts.names[layout]
+    tag is decimal(field minus layouts.offsets[layout])
+    tagged is join(["%tagged", id])
+    create is join(["  ", tagged, " = insertvalue ", kind, " zeroinitializer, i64 ", tag, ", 0\n"])
     if ty == ""
-        return Fragment(code = create, operand = tagged, kind = kind)
-    let name = join(["%case_value", id])
-    let insert = join(["  ", name, " = insertvalue ", kind, " ", tagged, ", ", ty, " ", operand, ", ", tag, "\n"])
-    return Fragment(code = join([create, insert]), operand = name, kind = kind)
+        return Fragment(code is create, operand is tagged, kind is kind)
+    name is join(["%case_value", id])
+    insert is join(["  ", name, " = insertvalue ", kind, " ", tagged, ", ", ty, " ", operand, ", ", tag, "\n"])
+    return Fragment(code is join([create, insert]), operand is name, kind is kind)
