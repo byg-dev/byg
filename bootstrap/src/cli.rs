@@ -52,6 +52,23 @@ pub fn run(args: &[String]) -> std::result::Result<Value, Vec<Diagnostic>> {
         .map(String::as_str)
         .filter(|a| *a != "--json")
         .collect();
+    if args == ["help", "api"] || (args.first() == Some(&"api") && args.contains(&"--help")) {
+        const API_HELP: &str = "byg api · offline Protobuf tools
+
+  byg api inspect contracts                     List methods, bindings and findings
+  byg api request contracts /v1/tickets/seat-4   Preview wire bytes and handler types
+  byg api test contracts get.byg /v1/tickets/seat-4
+      Run a trusted Get handler in the interpreter and two temporary native builds.
+  byg api docs contracts                        Write contracts/.byg/docs/api.md
+  byg api docs contracts --check                Report drift without writing
+  byg api changes previous contracts            Compare snapshots for review
+  byg api check contracts [--against previous]   Reject violations and incomplete evidence
+
+Each directory is a local Protobuf import root. No network calls.
+The bootstrap lacks full conformance evidence, so api check always rejects.
+Use --json for one v1 result. Exit 0 success, 1 rejection, 2 usage, 3 tool error, 130 interrupted.";
+        return Ok(json!({"text":API_HELP}));
+    }
     if matches!(args.as_slice(), ["doctor", "--help"] | ["help", "doctor"]) {
         const DOCTOR_HELP: &str = "byg doctor [--json]
 Verify the enclosing workspace lock, then compile and run an embedded UTF-8 check

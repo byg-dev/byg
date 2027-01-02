@@ -1,5 +1,7 @@
 //! Offline contract inspection. Only a complete evidence set can admit a build.
 mod changes;
+mod display;
+pub(crate) use display::render;
 mod handler;
 mod request;
 mod rules;

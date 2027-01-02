@@ -100,6 +100,10 @@ fn main() -> ExitCode {
         }
     } else if let Some(text) = data.get("text").and_then(|v| v.as_str()) {
         println!("{text}")
+    } else if command == "api"
+        && let Some(text) = api::render(&data)
+    {
+        println!("{text}")
     } else if let Some(value) = data.get("value") {
         if let Some(text) = value.as_str() {
             println!("{text}")

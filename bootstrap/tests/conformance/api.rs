@@ -491,3 +491,37 @@ fn docs_reject_symlinked_outputs_even_when_content_matches() {
         "BYG4004"
     );
 }
+
+#[test]
+fn offline_help_and_terminal_output_explain_the_verification_scope() {
+    let dir = fixture();
+    let d = dir.path();
+    let help = invoke(d, &["api", "--help"], 0);
+    assert!(
+        help["result"]["text"]
+            .as_str()
+            .expect("help")
+            .contains("api check always rejects")
+    );
+    let terminal = |args: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_byg"))
+            .args(args)
+            .current_dir(d)
+            .output()
+            .expect("run byg");
+        assert!(out.status.success());
+        assert!(out.stderr.is_empty());
+        let text = String::from_utf8(out.stdout).expect("text");
+        assert!(text.contains("Offline · API conformance incomplete"));
+        text
+    };
+    let inspect = terminal(&["api", "inspect", "contracts"]);
+    assert!(inspect.contains("GET  /v1/{name=tickets/*}"));
+    let preview = terminal(&["api", "request", "contracts", "/v1/tickets/seat-4"]);
+    assert!(preview.contains("function get_ticket(request as GetTicketRequest) returns Ticket"));
+    assert!(preview.contains("0a0e7469636b6574732f736561742d34"));
+    assert!(terminal(&["api", "docs", "contracts"]).contains("Wrote"));
+    assert!(
+        terminal(&["api", "changes", "contracts", "contracts"]).contains("Contract changes · 0")
+    );
+}
