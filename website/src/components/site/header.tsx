@@ -27,7 +27,7 @@ export function Header({ locale, path }: { locale: Locale; path: PagePath }) {
     {
       id: "explore",
       label: t("explore"),
-      links: (["agents", "reads", "edits", "status"] as const).map((id) => link(id, `${home}#${id}`)),
+      links: (["agents", "reads", "edits", "vision", "compare", "status"] as const).map((id) => link(id, `${home}#${id}`)),
     },
     {
       id: "resources",

@@ -8,7 +8,7 @@ export const LICENSE_URL = `${GITHUB_URL}/blob/main/LICENSE`;
 export const DOCS_URL = `${GITHUB_URL}/blob/main/bootstrap/README.md`;
 export const CLI_URL = `${GITHUB_URL}/blob/main/docs/CLI.md`;
 export const SPECIFICATION_URL = `${GITHUB_URL}/blob/main/docs/SPECIFICATION.md`;
-export const ISSUES_URL = `${GITHUB_URL}/issues`;
+export const CONTACT_EMAIL = "hello@byg.dev";
 
 /** Public GA4 measurement ID. Off in development. */
 export const GA_MEASUREMENT_ID = process.env.NODE_ENV === "production" ? "G-EWYFRT1M4Q" : "";
@@ -18,8 +18,8 @@ export const GA_MEASUREMENT_ID = process.env.NODE_ENV === "production" ? "G-EWYF
  * sitemap, language links and tests all read this list.
  */
 export const pages = [
-  { path: "/", lastModified: "2027-01-01" },
-  { path: "/privacy", lastModified: "2027-01-01" },
+  { path: "/", lastModified: "2027-01-02" },
+  { path: "/privacy", lastModified: "2027-01-02" },
 ] as const;
 
 export type PagePath = (typeof pages)[number]["path"];

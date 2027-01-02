@@ -2,25 +2,6 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-const KEYWORDS = /\b(function|returns|require|ensure|let|return|as)\b/;
-
-/** Byg source. Keywords are heavier, with no rainbow of colors. */
-export function BygSource({ code }: { code: string }) {
-  return (
-    <code translate="no">
-      {code.split(KEYWORDS).map((part, index) =>
-        index % 2 === 1 ? (
-          <span key={index} className="font-semibold text-foreground">
-            {part}
-          </span>
-        ) : (
-          part
-        ),
-      )}
-    </code>
-  );
-}
-
 /** A soft well inside a card. Long lines scroll here, never the page. */
 export function CodeWell({
   children,
@@ -35,7 +16,7 @@ export function CodeWell({
   className?: string;
 }) {
   return (
-    <div className={cn("flex min-w-0 items-start gap-2 rounded-xl bg-muted", className)}>
+    <div className={cn("flex min-w-0 gap-2 rounded-xl bg-muted", className)}>
       <pre
         tabIndex={0}
         role="region"
@@ -44,7 +25,7 @@ export function CodeWell({
       >
         {children}
       </pre>
-      {action ? <div className="p-2 sm:p-3">{action}</div> : null}
+      {action ? <div className="self-start p-2 sm:p-3">{action}</div> : null}
     </div>
   );
 }

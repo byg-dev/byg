@@ -18,7 +18,7 @@ const load = (locale) =>
 const sameEverywhere = ["hero.title", "hero.github", "agents.terminal", "agents.json", "privacyMeta.imageAlt"];
 const sameAsEnglish = {
   da: new Set([...sameEverywhere, "privacy.hosting.title", "markdown.links", "markdown.guide", "nav.menu", "nav.system", "nav.links.guide.title"]),
-  es: new Set(sameEverywhere),
+  es: new Set([...sameEverywhere, "compare.answers.no"]),
 };
 
 const placeholders = (message) => [...message.matchAll(/\{\s*([\w-]+)|<\/?([\w-]+)>/g)].map((m) => m[0]).sort();

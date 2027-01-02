@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl";
 
 import type { Locale } from "@/i18n/config";
-import { ISSUES_URL } from "@/lib/site";
+import { CONTACT_EMAIL } from "@/lib/site";
 import { ResetConsentButton } from "./analytics";
 import { PageShell } from "./page-shell";
 import { Surface } from "./surface";
@@ -25,11 +25,11 @@ export function PrivacyPage({ locale }: { locale: Locale }) {
               ) : null}
               {key === "contact" ? (
                 <a
-                  href={ISSUES_URL}
+                  href={`mailto:${CONTACT_EMAIL}`}
                   data-press
                   className="mt-3 inline-block cursor-pointer rounded font-medium text-brand-text outline-none transition-transform duration-150 ease-in-out hover:underline focus-visible:ring-[3px] focus-visible:ring-ring active:scale-[0.97]"
                 >
-                  {t("contact.link")}
+                  {CONTACT_EMAIL}
                 </a>
               ) : null}
             </section>

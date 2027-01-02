@@ -34,6 +34,14 @@
         "title": "Small edits",
         "body": "See which tests to run again"
       },
+      "vision": {
+        "title": "Our vision",
+        "body": "What Byg is for"
+      },
+      "compare": {
+        "title": "How it compares",
+        "body": "Byg beside four other languages"
+      },
       "status": {
         "title": "Where it stands",
         "body": "What works and what’s next"
@@ -61,22 +69,23 @@
     "title": "For builders.",
     "body": "Byg is an open-source, native programming language for people and AI agents.",
     "try": "Try Byg",
-    "github": "GitHub",
-    "demo": "A Byg function and its passing tests"
+    "github": "GitHub"
   },
   "agents": {
     "title": "Built for agents.",
     "body": "Writing code is the easy part now. Byg helps with the hard part, getting it right, by saying exactly what’s wrong and where.",
     "tabs": "Output format",
     "terminal": "Terminal",
-    "json": "JSON",
-    "source": "The line with the mistake"
+    "json": "JSON"
   },
   "reads": {
-    "title": "Reads clearly.",
-    "body": "The rules are in the code, in words you can read.",
-    "require": "must be true before it runs",
-    "ensure": "must be true when it’s done"
+    "title": "Two buyers. One ticket.",
+    "body": "Say who gets the ticket, for how long, and what the next buyer hears. That’s the whole rule.",
+    "label": "The reservation example",
+    "first": "First buyer",
+    "held": "Gets the ticket for 10 minutes",
+    "second": "Second buyer",
+    "proposed": "Proposed syntax. It doesn’t run yet."
   },
   "edits": {
     "title": "Small edits stay small.",
@@ -86,22 +95,82 @@
     "affected": "Affected",
     "unaffected": "Not affected"
   },
+  "native": {
+    "title": "Runs natively.",
+    "body": "Byg compiles through LLVM to a program your computer runs directly.",
+    "source": "Your code",
+    "program": "Your program"
+  },
+  "tests": {
+    "title": "Two ways to test.",
+    "body": "Run the same tests in an interpreter or as native code.",
+    "interpreter": "Interpreter",
+    "native": "Native"
+  },
+  "open": {
+    "title": "Open source.",
+    "body": "Built in public under the Apache 2.0 license.",
+    "link": "See the code"
+  },
+  "vision": {
+    "title": "Our vision",
+    "lead": "Agents will write most of the code. People still decide what it should do.",
+    "items": {
+      "read": {
+        "title": "Code people can check",
+        "body": "Read a rule and know what it does, even when an agent wrote it."
+      },
+      "platform": {
+        "title": "One platform",
+        "body": "Language, APIs, storage, tests and deployment, designed together."
+      },
+      "honest": {
+        "title": "Honest answers",
+        "body": "Byg should tell you what it has checked, and what it hasn’t."
+      }
+    },
+    "link": "Read the full design"
+  },
+  "compare": {
+    "title": "How Byg compares.",
+    "body": "Every language here does something well. This is what you get from the language and its official tools, without adding libraries.",
+    "feature": "Feature",
+    "answers": {
+      "yes": "Yes",
+      "partly": "Partly",
+      "no": "No"
+    },
+    "items": {
+      "native": "Compiles to a native program",
+      "memory": "Runs without a garbage collector",
+      "contracts": "Rules before and after a function runs",
+      "cases": "Won’t compile if you forget a case",
+      "json": "Compiler errors as JSON",
+      "affected": "Names the tests an edit affects",
+      "production": "Ready for production"
+    },
+    "note": "Checked January 2, 2027, against each language’s official documentation."
+  },
   "status": {
     "title": "Where it stands.",
     "body": "Byg is an early experiment. Here’s what works and what’s next.",
-    "today": "Works today",
-    "todayItems": {
-      "native": "Native programs, compiled through LLVM",
-      "types": "Records, variants and exhaustive matching",
-      "contracts": "Rules checked while the program runs",
-      "tests": "Tests in an interpreter and in native code",
-      "json": "JSON output from the compiler"
+    "feature": "Feature",
+    "stages": {
+      "today": "Today",
+      "early": "Early",
+      "planned": "Planned"
     },
-    "planned": "Planned",
-    "plannedItems": {
+    "earlyNote": "Early means it runs in local examples and tests.",
+    "items": {
+      "native": "Native programs through LLVM",
+      "types": "Records, variants and matching",
+      "contracts": "Rules checked while the program runs",
+      "json": "Compiler answers in JSON",
+      "affected": "Finding the tests an edit affects",
       "self": "A compiler written in Byg",
-      "services": "Services and generated APIs",
-      "data": "Storage, events and workflows",
+      "apis": "REST and Connect APIs",
+      "postgres": "PostgreSQL transactions",
+      "reserve": "Reservations across servers",
       "packages": "A package manager",
       "deploy": "Deployment and observability"
     },
@@ -170,11 +239,10 @@
       "button": "Choose again"
     },
     "contact": {
-      "title": "Questions",
-      "body": "Byg is maintained by the Byg project. Open an issue on GitHub if you have a question, but leave personal details out, because issues are public.",
-      "link": "Open an issue"
+      "title": "Who is responsible",
+      "body": "Happenings Group A/S in Denmark runs byg.dev and is responsible for the personal data described here. Write to us if you have a question or want to see, correct or delete your data. You can also complain to your data protection authority, which in Denmark is Datatilsynet."
     },
-    "updated": "Updated January 1, 2027"
+    "updated": "Updated January 2, 2027"
   },
   "notFound": {
     "title": "This page doesn’t exist.",
